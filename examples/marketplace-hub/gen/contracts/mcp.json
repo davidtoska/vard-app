@@ -1,0 +1,573 @@
+{
+  "service": {
+    "id": "marketplace-hub",
+    "name": "Marketplace Hub",
+    "version": "1.0.0"
+  },
+  "format": "srv/1",
+  "agent_clients": [
+    "support_agent"
+  ],
+  "tools": [
+    {
+      "name": "moderationQueue",
+      "kind": "view",
+      "description": "Read data view \"moderationQueue\" from entity \"Product\".",
+      "endpoint": "/v1/views/moderationQueue",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "statuses": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "active",
+                    "paused",
+                    "flagged",
+                    "archived"
+                  ]
+                }
+              },
+              "title_contains": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "featured_rank",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "orderDetail",
+      "kind": "view",
+      "description": "Read data view \"orderDetail\" from entity \"Order\".",
+      "endpoint": "/v1/views/orderDetail",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "statuses": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "confirmed",
+                    "shipped",
+                    "delivered",
+                    "cancelled",
+                    "refunded"
+                  ]
+                }
+              },
+              "order_number_prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "shipped_at",
+                    "total_cents",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "publicCatalog",
+      "kind": "view",
+      "description": "Read data view \"publicCatalog\" from entity \"Product\".",
+      "endpoint": "/v1/views/publicCatalog",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sku_prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "categories": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "featured_rank",
+                    "price_cents",
+                    "title",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "publicInquiries",
+      "kind": "view",
+      "description": "Read data view \"publicInquiries\" from entity \"PublicInquiry\".",
+      "endpoint": "/v1/views/publicInquiries",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "subject_contains": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "statuses": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "triaged",
+                    "resolved",
+                    "closed"
+                  ]
+                }
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "status"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "sellerProducts",
+      "kind": "view",
+      "description": "Read data view \"sellerProducts\" from entity \"Product\".",
+      "endpoint": "/v1/views/sellerProducts",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "title_contains": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sku_prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "statuses": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "active",
+                    "paused",
+                    "flagged",
+                    "archived"
+                  ]
+                }
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "featured_rank",
+                    "price_cents",
+                    "stock_qty",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "moderateProduct",
+      "kind": "command",
+      "description": "Execute command \"moderateProduct\".",
+      "endpoint": "/v1/commands/moderateProduct",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new_status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused",
+              "flagged",
+              "archived"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          },
+          "moderation_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 1000
+          },
+          "internal_evidence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "product_id",
+          "expected_version",
+          "new_status",
+          "action",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "openDispute",
+      "kind": "command",
+      "description": "Execute command \"openDispute\".",
+      "endpoint": "/v1/commands/openDispute",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "order_id",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "transitionOrderStatus",
+      "kind": "command",
+      "description": "Execute command \"transitionOrderStatus\".",
+      "endpoint": "/v1/commands/transitionOrderStatus",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "shipped",
+              "delivered",
+              "cancelled",
+              "refunded"
+            ]
+          },
+          "carrier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 80
+          },
+          "tracking_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 100
+          },
+          "support_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "order_id",
+          "expected_version",
+          "new_status"
+        ]
+      }
+    },
+    {
+      "name": "triageInquiry",
+      "kind": "command",
+      "description": "Execute command \"triageInquiry\".",
+      "endpoint": "/v1/commands/triageInquiry",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inquiry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new_status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "triaged",
+              "resolved",
+              "closed"
+            ]
+          },
+          "internal_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "inquiry_id",
+          "expected_version",
+          "new_status"
+        ]
+      }
+    }
+  ]
+}

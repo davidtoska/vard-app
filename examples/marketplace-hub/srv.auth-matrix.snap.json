@@ -1,0 +1,811 @@
+{
+  "format": "srv/1-auth-matrix",
+  "service": "marketplace-hub",
+  "matrix": {
+    "buyer_mobile:admin": {
+      "views": {
+        "buyerOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "support_note",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "ALLOWED",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:any_target",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "buyer_mobile:buyer": {
+      "views": {
+        "buyerOrders": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": ["support_note"]
+        },
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": ["support_note"]
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": ["internal_rating_note"]
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "ALLOWED",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:own_target",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "buyer_mobile:moderator": {
+      "views": {
+        "buyerOrders": "DENIED:Forbidden",
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": ["support_note"]
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "DENIED:Forbidden",
+        "placeOrder": "DENIED:Forbidden",
+        "postReview": "DENIED:Forbidden",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "DENIED:Forbidden",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "buyer_mobile:seller": {
+      "views": {
+        "buyerOrders": "DENIED:Forbidden",
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": ["internal_rating_note"]
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "DENIED:Forbidden",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "DENIED:Forbidden",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "buyer_mobile:support": {
+      "views": {
+        "buyerOrders": "DENIED:Forbidden",
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "support_note",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "ALLOWED",
+        "placeOrder": "DENIED:Forbidden",
+        "postReview": "DENIED:Forbidden",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:any_target",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "seller_web:admin": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "category_id",
+            "created_at",
+            "featured_rank",
+            "id",
+            "moderation_note",
+            "price_cents",
+            "seller_id",
+            "sku",
+            "status",
+            "store_id",
+            "title",
+            "version",
+            "wholesale_cost_cents"
+          ],
+          "omitted_fields": []
+        },
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "support_note",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "contact_email",
+            "contact_name",
+            "created_at",
+            "id",
+            "internal_note",
+            "message",
+            "product_id",
+            "status",
+            "subject",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "category_id",
+            "created_at",
+            "description",
+            "featured_rank",
+            "id",
+            "moderation_note",
+            "price_cents",
+            "seller_id",
+            "sku",
+            "status",
+            "stock_qty",
+            "store_id",
+            "title",
+            "version",
+            "wholesale_cost_cents"
+          ],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "createProduct": "ALLOWED",
+        "moderateProduct": "ALLOWED:any_target",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:any_target",
+        "triageInquiry": "ALLOWED:any_target"
+      }
+    },
+    "seller_web:buyer": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": "DENIED:Forbidden",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": ["support_note"]
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:Forbidden",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": ["internal_rating_note"]
+        },
+        "sellerProducts": "DENIED:Forbidden"
+      },
+      "commands": {
+        "createProduct": "DENIED:Forbidden",
+        "moderateProduct": "DENIED:Forbidden",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:own_target",
+        "triageInquiry": "DENIED:Forbidden"
+      }
+    },
+    "seller_web:moderator": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "category_id",
+            "created_at",
+            "featured_rank",
+            "id",
+            "moderation_note",
+            "price_cents",
+            "seller_id",
+            "sku",
+            "status",
+            "store_id",
+            "title",
+            "version"
+          ],
+          "omitted_fields": ["wholesale_cost_cents"]
+        },
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": ["support_note"]
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "contact_email",
+            "contact_name",
+            "created_at",
+            "id",
+            "message",
+            "product_id",
+            "status",
+            "subject",
+            "version"
+          ],
+          "omitted_fields": ["internal_note"]
+        },
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "category_id",
+            "created_at",
+            "description",
+            "featured_rank",
+            "id",
+            "moderation_note",
+            "price_cents",
+            "seller_id",
+            "sku",
+            "status",
+            "stock_qty",
+            "store_id",
+            "title",
+            "version"
+          ],
+          "omitted_fields": ["wholesale_cost_cents"]
+        }
+      },
+      "commands": {
+        "createProduct": "DENIED:Forbidden",
+        "moderateProduct": "ALLOWED:any_target",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "DENIED:Forbidden",
+        "postReview": "DENIED:Forbidden",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "DENIED:Forbidden",
+        "triageInquiry": "DENIED:Forbidden"
+      }
+    },
+    "seller_web:seller": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": "DENIED:Forbidden",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:Forbidden",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": ["internal_rating_note"]
+        },
+        "sellerProducts": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "createProduct": "ALLOWED",
+        "moderateProduct": "DENIED:Forbidden",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "ALLOWED",
+        "postReview": "ALLOWED",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "DENIED:Forbidden",
+        "triageInquiry": "DENIED:Forbidden"
+      }
+    },
+    "seller_web:support": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": "DENIED:Forbidden",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "buyer_id",
+            "created_at",
+            "currency",
+            "id",
+            "order_number",
+            "seller_id",
+            "shipped_at",
+            "shipping_address",
+            "shipping_tier_id",
+            "status",
+            "store_id",
+            "support_note",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "contact_email",
+            "contact_name",
+            "created_at",
+            "id",
+            "internal_note",
+            "message",
+            "product_id",
+            "status",
+            "subject",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "internal_rating_note",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "sellerProducts": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "category_id",
+            "created_at",
+            "description",
+            "featured_rank",
+            "id",
+            "moderation_note",
+            "price_cents",
+            "seller_id",
+            "sku",
+            "status",
+            "stock_qty",
+            "store_id",
+            "title",
+            "version"
+          ],
+          "omitted_fields": ["wholesale_cost_cents"]
+        }
+      },
+      "commands": {
+        "createProduct": "DENIED:Forbidden",
+        "moderateProduct": "DENIED:Forbidden",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "DENIED:Forbidden",
+        "postReview": "DENIED:Forbidden",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "ALLOWED:any_target",
+        "triageInquiry": "ALLOWED:any_target"
+      }
+    },
+    "storefront_public:anonymous": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": "DENIED:ClientNotAllowed",
+        "orderDetail": "DENIED:ClientNotAllowed",
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:ClientNotAllowed",
+        "publicStores": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "description",
+            "id",
+            "name",
+            "owner_id",
+            "slug",
+            "status"
+          ],
+          "omitted_fields": ["internal_rating_note"]
+        },
+        "sellerProducts": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:ClientNotAllowed",
+        "openDispute": "DENIED:ClientNotAllowed",
+        "placeOrder": "DENIED:ClientNotAllowed",
+        "postReview": "DENIED:ClientNotAllowed",
+        "submitPublicInquiry": "ALLOWED",
+        "transitionOrderStatus": "DENIED:ClientNotAllowed",
+        "triageInquiry": "DENIED:ClientNotAllowed"
+      }
+    },
+    "support_agent:buyer": {
+      "views": {
+        "buyerOrders": "DENIED:ClientNotAllowed",
+        "moderationQueue": "DENIED:Forbidden",
+        "orderDetail": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicInquiries": "DENIED:Forbidden",
+        "publicStores": "DENIED:ClientNotAllowed",
+        "sellerProducts": "DENIED:Forbidden"
+      },
+      "commands": {
+        "createProduct": "DENIED:ClientNotAllowed",
+        "moderateProduct": "DENIED:Forbidden",
+        "openDispute": "ALLOWED",
+        "placeOrder": "DENIED:ClientNotAllowed",
+        "postReview": "DENIED:ClientNotAllowed",
+        "submitPublicInquiry": "DENIED:ClientNotAllowed",
+        "transitionOrderStatus": "DENIED:Forbidden",
+        "triageInquiry": "DENIED:Forbidden"
+      }
+    }
+  }
+}

@@ -21,6 +21,120 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12))
 
+  examples/campus-lms:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
+  examples/clinic-care:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
+  examples/fleet-dispatch:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
+  examples/ledger-vault:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
+  examples/marketplace-hub:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
+  examples/nexus-erp:
+    dependencies:
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../../packages/srv-format
+      '@srv/spec':
+        specifier: workspace:*
+        version: link:../../packages/srv-spec
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../../packages/srv-sql
+    devDependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../../packages/srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../../packages/srv-codegen
+
   examples/taskhub:
     dependencies:
       '@srv/format':

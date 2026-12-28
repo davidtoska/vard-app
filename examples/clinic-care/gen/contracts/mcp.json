@@ -1,0 +1,208 @@
+{
+  "service": {
+    "id": "clinic_care",
+    "name": "Clinic Care Backend",
+    "version": "1.0.0"
+  },
+  "format": "srv/1",
+  "agent_clients": [
+    "triage_agent"
+  ],
+  "tools": [
+    {
+      "name": "listAppointments",
+      "kind": "view",
+      "description": "Read data view \"listAppointments\" from entity \"Appointment\".",
+      "endpoint": "/v1/views/listAppointments",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "patient_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "doctor_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "scheduled",
+                  "checked_in",
+                  "completed",
+                  "cancelled",
+                  "no_show",
+                  null
+                ]
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "start_at",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "listClinicRooms",
+      "kind": "view",
+      "description": "Read data view \"listClinicRooms\" from entity \"ClinicRoom\".",
+      "endpoint": "/v1/views/listClinicRooms",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "specialty_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "code",
+                    "floor",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "scheduleAppointment",
+      "kind": "command",
+      "description": "Execute command \"scheduleAppointment\".",
+      "endpoint": "/v1/commands/scheduleAppointment",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "patient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "doctor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "appointment_type_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "specialty_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 0,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "patient_id",
+          "doctor_id",
+          "appointment_type_id",
+          "specialty_id",
+          "start_at",
+          "end_at"
+        ]
+      }
+    }
+  ]
+}

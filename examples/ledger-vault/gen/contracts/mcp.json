@@ -1,0 +1,348 @@
+{
+  "service": {
+    "id": "ledger_vault",
+    "name": "LedgerVault Multi-Tenant Treasury",
+    "version": "1.0.0"
+  },
+  "format": "srv/1",
+  "agent_clients": [
+    "advisory_agent"
+  ],
+  "tools": [
+    {
+      "name": "getTransferByRef",
+      "kind": "view",
+      "description": "Read data view \"getTransferByRef\" from entity \"Transfer\".",
+      "endpoint": "/v1/views/getTransferByRef",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "reference_code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reference_code"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "reference_code"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "getTreasuryAccountByCode",
+      "kind": "view",
+      "description": "Read data view \"getTreasuryAccountByCode\" from entity \"TreasuryAccount\".",
+      "endpoint": "/v1/views/getTreasuryAccountByCode",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "code"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "listTransfers",
+      "kind": "view",
+      "description": "Read data view \"listTransfers\" from entity \"Transfer\".",
+      "endpoint": "/v1/views/listTransfers",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "organization_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "draft",
+                  "pending_approval",
+                  "approved",
+                  "rejected",
+                  "settled",
+                  "cancelled",
+                  null
+                ]
+              },
+              "statuses": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "pending_approval",
+                    "approved",
+                    "rejected",
+                    "settled",
+                    "cancelled"
+                  ]
+                }
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "USD",
+                  "EUR",
+                  "GBP",
+                  "CHF",
+                  null
+                ]
+              },
+              "reference_prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "amount_cents",
+                    "created_at",
+                    "settled_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "listTreasuryAccounts",
+      "kind": "view",
+      "description": "Read data view \"listTreasuryAccounts\" from entity \"TreasuryAccount\".",
+      "endpoint": "/v1/views/listTreasuryAccounts",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "organization_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "USD",
+                  "EUR",
+                  "GBP",
+                  "CHF",
+                  null
+                ]
+              },
+              "currencies": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "USD",
+                    "EUR",
+                    "GBP",
+                    "CHF"
+                  ]
+                }
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "active",
+                  "frozen",
+                  "closed",
+                  null
+                ]
+              },
+              "code_prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "code",
+                    "balance_cents",
+                    "created_at"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

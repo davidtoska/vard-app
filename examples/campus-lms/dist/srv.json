@@ -1,0 +1,4370 @@
+{
+  "format": "srv/1",
+  "service": {
+    "id": "campus-lms",
+    "name": "Campus LMS & Grading Platform",
+    "version": "1.0.0"
+  },
+  "clients": {
+    "campus_web": {
+      "label": "Campus Web Portal",
+      "auth": "session",
+      "actor_kind": "user",
+      "default_exposed": true
+    },
+    "registrar_service": {
+      "label": "Registrar Integration Service",
+      "auth": "api_key",
+      "actor_kind": "service",
+      "default_exposed": false
+    },
+    "student_mobile": {
+      "label": "Student Mobile App",
+      "auth": "bearer",
+      "actor_kind": "user",
+      "default_exposed": true
+    },
+    "study_agent": {
+      "label": "AI Study Assistant Agent",
+      "auth": "api_key",
+      "actor_kind": "agent",
+      "default_exposed": false
+    }
+  },
+  "auth": {
+    "roles": [
+      "student",
+      "ta",
+      "instructor",
+      "registrar",
+      "admin"
+    ],
+    "default_role": "student"
+  },
+  "types": {
+    "AppealStatus": {
+      "kind": "enum",
+      "values": [
+        "open",
+        "under_review",
+        "resolved",
+        "rejected"
+      ]
+    },
+    "CourseStatus": {
+      "kind": "enum",
+      "values": [
+        "draft",
+        "published",
+        "archived"
+      ]
+    },
+    "EnrollmentStatus": {
+      "kind": "enum",
+      "values": [
+        "enrolled",
+        "waitlisted",
+        "dropped",
+        "completed"
+      ]
+    },
+    "StaffRole": {
+      "kind": "enum",
+      "values": [
+        "ta",
+        "co_instructor"
+      ]
+    },
+    "SubmissionStatus": {
+      "kind": "enum",
+      "values": [
+        "submitted",
+        "graded",
+        "returned"
+      ]
+    },
+    "SubmissionType": {
+      "kind": "enum",
+      "values": [
+        "text",
+        "link",
+        "file"
+      ]
+    }
+  },
+  "choice_sets": {
+    "academic_term": {
+      "key": "academic_term",
+      "managed_by_roles": [
+        "admin",
+        "registrar"
+      ]
+    },
+    "department_group": {
+      "key": "department_group",
+      "managed_by_roles": [
+        "admin",
+        "registrar"
+      ]
+    },
+    "module_topic": {
+      "key": "module_topic",
+      "managed_by_roles": [
+        "admin",
+        "instructor"
+      ]
+    }
+  },
+  "entities": {
+    "Announcement": {
+      "table": "announcement",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "course_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Course",
+            "field": "id"
+          }
+        },
+        "author_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "body": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 4000
+          }
+        },
+        "pinned": {
+          "type": "bool",
+          "default": false
+        },
+        "published_at": {
+          "type": "timestamp",
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "actor.id"
+              },
+              "right": {
+                "lit": null
+              }
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "author": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "author_id",
+          "on_delete": "restrict"
+        },
+        "course": {
+          "kind": "belongs_to",
+          "target": "Course",
+          "foreign_key": "course_id",
+          "on_delete": "cascade"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id"
+          ]
+        },
+        {
+          "fields": [
+            "author_id"
+          ]
+        }
+      ]
+    },
+    "Assignment": {
+      "table": "assignment",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "module_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Module",
+            "field": "id"
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "instructions": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 4000
+          }
+        },
+        "max_points": {
+          "type": "int",
+          "default": 100,
+          "constraints": {
+            "min": 1,
+            "max": 1000
+          }
+        },
+        "due_at": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "grades_published": {
+          "type": "bool",
+          "default": false
+        },
+        "submission_type": {
+          "type": "SubmissionType",
+          "default": "text"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "actor.id"
+              },
+              "right": {
+                "lit": null
+              }
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "module": {
+          "kind": "belongs_to",
+          "target": "Module",
+          "foreign_key": "module_id",
+          "on_delete": "cascade"
+        },
+        "submissions": {
+          "kind": "has_many",
+          "target": "Submission",
+          "foreign_key": "assignment_id"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "module_id"
+          ]
+        }
+      ]
+    },
+    "AuditLog": {
+      "table": "audit_log",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "entity_type": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          }
+        },
+        "entity_id": {
+          "type": "uuid"
+        },
+        "action": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          }
+        },
+        "actor_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 500
+          }
+        },
+        "metadata": {
+          "type": "json",
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "registrar",
+                  "admin"
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "actor": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "actor_id",
+          "on_delete": "set_null"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "actor_id"
+          ]
+        }
+      ]
+    },
+    "Course": {
+      "table": "course",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "code": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "min_len": 2,
+            "max_len": 24
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "description": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 2000
+          }
+        },
+        "department_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Department",
+            "field": "id"
+          }
+        },
+        "term_id": {
+          "type": "uuid",
+          "choice_set": "academic_term",
+          "references": {
+            "entity": "_srv_option",
+            "field": "id"
+          }
+        },
+        "instructor_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "prerequisite_course_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "Course",
+            "field": "id"
+          }
+        },
+        "status": {
+          "type": "CourseStatus",
+          "default": "draft"
+        },
+        "capacity": {
+          "type": "int",
+          "default": 30,
+          "constraints": {
+            "min": 1,
+            "max": 500
+          }
+        },
+        "credits": {
+          "type": "int",
+          "default": 3,
+          "constraints": {
+            "min": 1,
+            "max": 12
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.status"
+                  },
+                  "right": {
+                    "lit": "published"
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.instructor_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "registrar",
+                      "admin"
+                    ]
+                  }
+                },
+                {
+                  "op": "exists",
+                  "relation": "staff",
+                  "alias": "s",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "s.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "announcements": {
+          "kind": "has_many",
+          "target": "Announcement",
+          "foreign_key": "course_id"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "department": {
+          "kind": "belongs_to",
+          "target": "Department",
+          "foreign_key": "department_id",
+          "on_delete": "restrict"
+        },
+        "enrollments": {
+          "kind": "has_many",
+          "target": "Enrollment",
+          "foreign_key": "course_id"
+        },
+        "instructor": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "instructor_id",
+          "on_delete": "restrict"
+        },
+        "modules": {
+          "kind": "has_many",
+          "target": "Module",
+          "foreign_key": "course_id"
+        },
+        "prerequisite_course": {
+          "kind": "belongs_to",
+          "target": "Course",
+          "foreign_key": "prerequisite_course_id",
+          "on_delete": "set_null"
+        },
+        "staff": {
+          "kind": "has_many",
+          "target": "CourseStaff",
+          "foreign_key": "course_id"
+        },
+        "term": {
+          "kind": "belongs_to",
+          "target": "_srv_option",
+          "foreign_key": "term_id",
+          "choice_set": "academic_term"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "department_id"
+          ]
+        },
+        {
+          "fields": [
+            "term_id"
+          ]
+        },
+        {
+          "fields": [
+            "instructor_id"
+          ]
+        },
+        {
+          "fields": [
+            "prerequisite_course_id"
+          ]
+        }
+      ],
+      "invariants": {
+        "no_self_prereq": {
+          "op": "or",
+          "args": [
+            {
+              "op": "is_null",
+              "arg": {
+                "var": "row.prerequisite_course_id"
+              }
+            },
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.prerequisite_course_id"
+              },
+              "right": {
+                "var": "row.id"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "CourseStaff": {
+      "table": "course_staff",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "course_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Course",
+            "field": "id"
+          }
+        },
+        "user_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "staff_role": {
+          "type": "StaffRole"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "actor.id"
+              },
+              "right": {
+                "lit": null
+              }
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "course": {
+          "kind": "belongs_to",
+          "target": "Course",
+          "foreign_key": "course_id",
+          "on_delete": "cascade"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "user": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "user_id",
+          "on_delete": "cascade"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id"
+          ]
+        },
+        {
+          "fields": [
+            "user_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id",
+            "user_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "Department": {
+      "table": "department",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "code": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "min_len": 2,
+            "max_len": 20
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "parent_department_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "Department",
+            "field": "id"
+          }
+        },
+        "group_id": {
+          "type": "uuid",
+          "nullable": true,
+          "choice_set": "department_group",
+          "references": {
+            "entity": "_srv_option",
+            "field": "id"
+          }
+        },
+        "chair_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "active": {
+          "type": "bool",
+          "default": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "actor.id"
+              },
+              "right": {
+                "lit": null
+              }
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "chair": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "chair_id",
+          "on_delete": "set_null"
+        },
+        "child_departments": {
+          "kind": "has_many",
+          "target": "Department",
+          "foreign_key": "parent_department_id"
+        },
+        "courses": {
+          "kind": "has_many",
+          "target": "Course",
+          "foreign_key": "department_id"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "group": {
+          "kind": "belongs_to",
+          "target": "_srv_option",
+          "foreign_key": "group_id",
+          "choice_set": "department_group"
+        },
+        "parent_department": {
+          "kind": "belongs_to",
+          "target": "Department",
+          "foreign_key": "parent_department_id",
+          "on_delete": "set_null"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "parent_department_id"
+          ]
+        },
+        {
+          "fields": [
+            "group_id"
+          ]
+        },
+        {
+          "fields": [
+            "chair_id"
+          ]
+        }
+      ],
+      "invariants": {
+        "no_self_parent": {
+          "op": "or",
+          "args": [
+            {
+              "op": "is_null",
+              "arg": {
+                "var": "row.parent_department_id"
+              }
+            },
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.parent_department_id"
+              },
+              "right": {
+                "var": "row.id"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Enrollment": {
+      "table": "enrollment",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "course_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Course",
+            "field": "id"
+          }
+        },
+        "student_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "status": {
+          "type": "EnrollmentStatus",
+          "default": "enrolled"
+        },
+        "waitlist_position": {
+          "type": "int",
+          "nullable": true,
+          "constraints": {
+            "min": 1
+          }
+        },
+        "enrolled_at": {
+          "type": "timestamp",
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.student_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "registrar",
+                      "admin"
+                    ]
+                  }
+                },
+                {
+                  "op": "exists",
+                  "relation": "course",
+                  "alias": "c",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "c.instructor_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                },
+                {
+                  "op": "exists",
+                  "relation": "course.staff",
+                  "alias": "s",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "s.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "course": {
+          "kind": "belongs_to",
+          "target": "Course",
+          "foreign_key": "course_id",
+          "on_delete": "cascade"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "student": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "student_id",
+          "on_delete": "restrict"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id"
+          ]
+        },
+        {
+          "fields": [
+            "student_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id",
+            "student_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "GradeAppeal": {
+      "table": "grade_appeal",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "submission_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Submission",
+            "field": "id"
+          }
+        },
+        "student_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "constraints": {
+            "min_len": 5,
+            "max_len": 2000
+          }
+        },
+        "status": {
+          "type": "AppealStatus",
+          "default": "open"
+        },
+        "resolution_note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 2000
+          }
+        },
+        "resolved_by_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.student_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "instructor",
+                      "registrar",
+                      "admin"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "resolved_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "resolved_by_id",
+          "on_delete": "set_null"
+        },
+        "student": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "student_id",
+          "on_delete": "restrict"
+        },
+        "submission": {
+          "kind": "belongs_to",
+          "target": "Submission",
+          "foreign_key": "submission_id",
+          "on_delete": "cascade"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "submission_id"
+          ]
+        },
+        {
+          "fields": [
+            "student_id"
+          ]
+        },
+        {
+          "fields": [
+            "resolved_by_id"
+          ]
+        }
+      ]
+    },
+    "Module": {
+      "table": "module",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "course_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Course",
+            "field": "id"
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "position": {
+          "type": "int",
+          "default": 1,
+          "constraints": {
+            "min": 1
+          }
+        },
+        "topic_id": {
+          "type": "uuid",
+          "nullable": true,
+          "choice_set": "module_topic",
+          "references": {
+            "entity": "_srv_option",
+            "field": "id"
+          }
+        },
+        "published": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.published"
+                  },
+                  "right": {
+                    "lit": true
+                  }
+                },
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "registrar",
+                      "admin",
+                      "instructor",
+                      "ta"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        }
+      },
+      "relations": {
+        "assignments": {
+          "kind": "has_many",
+          "target": "Assignment",
+          "foreign_key": "module_id"
+        },
+        "course": {
+          "kind": "belongs_to",
+          "target": "Course",
+          "foreign_key": "course_id",
+          "on_delete": "cascade"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "topic": {
+          "kind": "belongs_to",
+          "target": "_srv_option",
+          "foreign_key": "topic_id",
+          "choice_set": "module_topic"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "course_id"
+          ]
+        },
+        {
+          "fields": [
+            "topic_id"
+          ]
+        }
+      ]
+    },
+    "Submission": {
+      "table": "submission",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "created_by_id": {
+          "type": "uuid",
+          "system": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "assignment_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "Assignment",
+            "field": "id"
+          }
+        },
+        "student_id": {
+          "type": "uuid",
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "content": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 10000
+          }
+        },
+        "status": {
+          "type": "SubmissionStatus",
+          "default": "submitted"
+        },
+        "submitted_at": {
+          "type": "timestamp"
+        },
+        "score": {
+          "type": "float",
+          "nullable": true,
+          "constraints": {
+            "min": 0,
+            "max": 1000
+          }
+        },
+        "feedback": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 4000
+          }
+        },
+        "grade_published": {
+          "type": "bool",
+          "default": false
+        },
+        "graded_by_id": {
+          "type": "uuid",
+          "nullable": true,
+          "references": {
+            "entity": "User",
+            "field": "id"
+          }
+        },
+        "graded_at": {
+          "type": "timestamp",
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.student_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "registrar",
+                      "admin",
+                      "instructor"
+                    ]
+                  }
+                },
+                {
+                  "op": "exists",
+                  "relation": "assignment.module.course.staff",
+                  "alias": "s",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "s.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        },
+        "fields": {
+          "feedback": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "instructor",
+                    "ta",
+                    "registrar",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.student_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": true
+                    }
+                  }
+                ]
+              }
+            ],
+            "forbid": [
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "student"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "graded_at": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "instructor",
+                    "ta",
+                    "registrar",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.student_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": true
+                    }
+                  }
+                ]
+              }
+            ],
+            "forbid": [
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "student"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "graded_by_id": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "instructor",
+                    "ta",
+                    "registrar",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.student_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": true
+                    }
+                  }
+                ]
+              }
+            ],
+            "forbid": [
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "student"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "score": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "instructor",
+                    "ta",
+                    "registrar",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.student_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": true
+                    }
+                  }
+                ]
+              }
+            ],
+            "forbid": [
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "student"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.grade_published"
+                    },
+                    "right": {
+                      "lit": false
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "relations": {
+        "assignment": {
+          "kind": "belongs_to",
+          "target": "Assignment",
+          "foreign_key": "assignment_id",
+          "on_delete": "cascade"
+        },
+        "created_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "created_by_id"
+        },
+        "graded_by": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "graded_by_id",
+          "on_delete": "set_null"
+        },
+        "student": {
+          "kind": "belongs_to",
+          "target": "User",
+          "foreign_key": "student_id",
+          "on_delete": "restrict"
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "created_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "assignment_id"
+          ]
+        },
+        {
+          "fields": [
+            "student_id"
+          ]
+        },
+        {
+          "fields": [
+            "graded_by_id"
+          ]
+        },
+        {
+          "fields": [
+            "assignment_id",
+            "student_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "User": {
+      "table": "user",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "primary": true,
+          "generated": "uuidv7",
+          "system": true
+        },
+        "created_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "updated_at": {
+          "type": "timestamp",
+          "generated": "now",
+          "system": true
+        },
+        "version": {
+          "type": "int",
+          "default": 1,
+          "optimistic_lock": true,
+          "system": true
+        },
+        "email": {
+          "type": "email",
+          "unique": true
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "role": {
+          "type": "string",
+          "default": "student"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "actor.id"
+              },
+              "right": {
+                "lit": null
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "fields": {
+          "email": {
+            "permit": [
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "admin"
+                    }
+                  }
+                ]
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    }
+  },
+  "views": {
+    "assignmentSubmissions": {
+      "from": "Submission",
+      "access": {
+        "permit": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "actor.id"
+            },
+            "right": {
+              "lit": null
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile"
+      ],
+      "fields": [
+        "id",
+        "assignment_id",
+        "student_id",
+        "content",
+        "status",
+        "submitted_at",
+        "score",
+        "feedback",
+        "grade_published",
+        "graded_by_id",
+        "graded_at",
+        "version"
+      ],
+      "params": {
+        "assignment_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "status": {
+          "type": "SubmissionStatus",
+          "optional": true,
+          "nullable": true
+        },
+        "grade_published": {
+          "type": "bool",
+          "optional": true,
+          "nullable": true
+        },
+        "min_score": {
+          "type": "float",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "assignment_id",
+          "op": "eq",
+          "param": "assignment_id",
+          "optional": true
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "param": "status",
+          "optional": true
+        },
+        {
+          "field": "grade_published",
+          "op": "eq",
+          "param": "grade_published",
+          "optional": true
+        },
+        {
+          "field": "score",
+          "op": "gte",
+          "param": "min_score",
+          "optional": true
+        }
+      ],
+      "include": {
+        "assignment": {
+          "fields": [
+            "id",
+            "title",
+            "max_points",
+            "grades_published"
+          ]
+        },
+        "student": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "graded_by": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "sort_by": [
+        "submitted_at",
+        "score",
+        "status"
+      ]
+    },
+    "auditLogList": {
+      "from": "AuditLog",
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta",
+                "instructor"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "fields": [
+        "id",
+        "entity_type",
+        "entity_id",
+        "action",
+        "actor_id",
+        "summary",
+        "metadata",
+        "created_at"
+      ],
+      "params": {
+        "entity_type": {
+          "type": "string",
+          "optional": true,
+          "nullable": true
+        },
+        "action_prefix": {
+          "type": "string",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "entity_type",
+          "op": "eq",
+          "param": "entity_type",
+          "optional": true
+        },
+        {
+          "field": "action",
+          "op": "starts_with",
+          "param": "action_prefix",
+          "optional": true
+        }
+      ],
+      "include": {
+        "actor": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "sort_by": [
+        "created_at",
+        "action"
+      ]
+    },
+    "courseCatalog": {
+      "from": "Course",
+      "access": {
+        "permit": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "actor.id"
+            },
+            "right": {
+              "lit": null
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile",
+        "study_agent"
+      ],
+      "fields": [
+        "id",
+        "code",
+        "title",
+        "description",
+        "department_id",
+        "term_id",
+        "instructor_id",
+        "prerequisite_course_id",
+        "status",
+        "capacity",
+        "credits",
+        "version",
+        "created_at"
+      ],
+      "params": {
+        "search": {
+          "type": "string",
+          "optional": true,
+          "nullable": true
+        },
+        "department_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "term_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "statuses": {
+          "type": "CourseStatus",
+          "optional": true,
+          "nullable": true,
+          "array": true
+        }
+      },
+      "where": [
+        {
+          "field": "title",
+          "op": "contains",
+          "param": "search",
+          "optional": true
+        },
+        {
+          "field": "department_id",
+          "op": "eq",
+          "param": "department_id",
+          "optional": true
+        },
+        {
+          "field": "term_id",
+          "op": "eq",
+          "param": "term_id",
+          "optional": true
+        },
+        {
+          "field": "status",
+          "op": "in",
+          "param": "statuses",
+          "optional": true
+        }
+      ],
+      "include": {
+        "department": {
+          "fields": [
+            "id",
+            "code",
+            "name",
+            "parent_department_id"
+          ]
+        },
+        "term": {
+          "fields": [
+            "id",
+            "label",
+            "active"
+          ]
+        },
+        "instructor": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "prerequisite_course": {
+          "fields": [
+            "id",
+            "code",
+            "title"
+          ]
+        }
+      },
+      "sort_by": [
+        "code",
+        "title",
+        "credits",
+        "created_at"
+      ],
+      "query_limits": {
+        "max_depth": 3,
+        "default_limit": 25,
+        "max_limit": 100
+      }
+    },
+    "courseDeepOutline": {
+      "from": "Course",
+      "access": {
+        "permit": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "actor.id"
+            },
+            "right": {
+              "lit": null
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "campus_web",
+        "student_mobile",
+        "study_agent"
+      ],
+      "fields": [
+        "id",
+        "code",
+        "title",
+        "status",
+        "capacity",
+        "credits",
+        "version"
+      ],
+      "params": {
+        "code": {
+          "type": "string",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "code",
+          "op": "eq",
+          "param": "code",
+          "optional": true
+        }
+      ],
+      "include": {
+        "department": {
+          "fields": [
+            "id",
+            "code",
+            "name"
+          ]
+        },
+        "instructor": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "modules": {
+          "fields": [
+            "id",
+            "title",
+            "position",
+            "published"
+          ],
+          "limit": 30,
+          "sort_by": [
+            {
+              "field": "position",
+              "dir": "asc"
+            }
+          ],
+          "include": {
+            "assignments": {
+              "fields": [
+                "id",
+                "title",
+                "max_points",
+                "due_at",
+                "grades_published"
+              ],
+              "limit": 30,
+              "sort_by": [
+                {
+                  "field": "due_at",
+                  "dir": "asc"
+                }
+              ],
+              "include": {
+                "submissions": {
+                  "fields": [
+                    "id",
+                    "student_id",
+                    "status",
+                    "submitted_at",
+                    "score",
+                    "feedback",
+                    "grade_published",
+                    "graded_at",
+                    "graded_by_id"
+                  ],
+                  "limit": 50,
+                  "sort_by": [
+                    {
+                      "field": "submitted_at",
+                      "dir": "desc"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "sort_by": [
+        "code",
+        "title"
+      ],
+      "query_limits": {
+        "max_depth": 3,
+        "default_limit": 20,
+        "max_limit": 50
+      }
+    },
+    "courseWaitlist": {
+      "from": "Enrollment",
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "instructor",
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "fields": [
+        "id",
+        "course_id",
+        "student_id",
+        "status",
+        "waitlist_position",
+        "created_at"
+      ],
+      "params": {
+        "course_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "course_id",
+          "op": "eq",
+          "param": "course_id",
+          "optional": true
+        }
+      ],
+      "row_scope": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "waitlisted"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "include": {
+        "course": {
+          "fields": [
+            "id",
+            "code",
+            "title",
+            "capacity"
+          ]
+        },
+        "student": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "sort_by": [
+        "waitlist_position",
+        "created_at"
+      ]
+    },
+    "departmentHierarchy": {
+      "from": "Department",
+      "access": {
+        "permit": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "actor.id"
+            },
+            "right": {
+              "lit": null
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile",
+        "study_agent"
+      ],
+      "fields": [
+        "id",
+        "code",
+        "name",
+        "parent_department_id",
+        "group_id",
+        "chair_id",
+        "active",
+        "created_at"
+      ],
+      "params": {
+        "active": {
+          "type": "bool",
+          "optional": true,
+          "nullable": true
+        },
+        "parent_department_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "active",
+          "op": "eq",
+          "param": "active",
+          "optional": true
+        },
+        {
+          "field": "parent_department_id",
+          "op": "eq",
+          "param": "parent_department_id",
+          "optional": true
+        }
+      ],
+      "include": {
+        "parent_department": {
+          "fields": [
+            "id",
+            "code",
+            "name"
+          ]
+        },
+        "courses": {
+          "fields": [
+            "id",
+            "code",
+            "title",
+            "status",
+            "capacity",
+            "credits"
+          ],
+          "limit": 20,
+          "sort_by": [
+            {
+              "field": "code",
+              "dir": "asc"
+            }
+          ],
+          "include": {
+            "modules": {
+              "fields": [
+                "id",
+                "title",
+                "position",
+                "published"
+              ],
+              "limit": 20,
+              "sort_by": [
+                {
+                  "field": "position",
+                  "dir": "asc"
+                }
+              ],
+              "include": {
+                "assignments": {
+                  "fields": [
+                    "id",
+                    "title",
+                    "max_points",
+                    "due_at",
+                    "grades_published"
+                  ],
+                  "limit": 20,
+                  "sort_by": [
+                    {
+                      "field": "due_at",
+                      "dir": "asc"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "sort_by": [
+        "code",
+        "name",
+        "created_at"
+      ],
+      "query_limits": {
+        "max_depth": 3,
+        "default_limit": 20,
+        "max_limit": 100
+      }
+    },
+    "gradeAppealsQueue": {
+      "from": "GradeAppeal",
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta",
+                "instructor",
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "student_mobile"
+      ],
+      "fields": [
+        "id",
+        "submission_id",
+        "student_id",
+        "reason",
+        "status",
+        "resolution_note",
+        "resolved_by_id",
+        "version",
+        "created_at"
+      ],
+      "params": {
+        "status": {
+          "type": "AppealStatus",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "status",
+          "op": "eq",
+          "param": "status",
+          "optional": true
+        }
+      ],
+      "include": {
+        "submission": {
+          "fields": [
+            "id",
+            "assignment_id",
+            "score",
+            "status",
+            "grade_published"
+          ]
+        },
+        "student": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "resolved_by": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "sort_by": [
+        "created_at",
+        "status"
+      ]
+    },
+    "myEnrollments": {
+      "from": "Enrollment",
+      "access": {
+        "permit": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "actor.id"
+            },
+            "right": {
+              "lit": null
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile",
+        "study_agent"
+      ],
+      "fields": [
+        "id",
+        "course_id",
+        "student_id",
+        "status",
+        "waitlist_position",
+        "enrolled_at",
+        "version",
+        "created_at"
+      ],
+      "params": {
+        "course_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "status": {
+          "type": "EnrollmentStatus",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "where": [
+        {
+          "field": "course_id",
+          "op": "eq",
+          "param": "course_id",
+          "optional": true
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "param": "status",
+          "optional": true
+        }
+      ],
+      "include": {
+        "course": {
+          "fields": [
+            "id",
+            "code",
+            "title",
+            "status",
+            "capacity"
+          ]
+        },
+        "student": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "sort_by": [
+        "created_at",
+        "waitlist_position"
+      ]
+    }
+  },
+  "commands": {
+    "assignCourseStaff": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.instructor_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "course_code": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 24
+          }
+        },
+        "user_id": {
+          "type": "uuid"
+        },
+        "staff_role": {
+          "type": "StaffRole"
+        }
+      },
+      "output": {
+        "id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "user_id": {
+          "type": "uuid"
+        },
+        "staff_role": {
+          "type": "StaffRole"
+        }
+      },
+      "errors": {
+        "CourseNotFound": 404,
+        "UserNotFound": 404,
+        "AlreadyAssigned": 409
+      },
+      "reads": [
+        "CourseStaff",
+        "User"
+      ],
+      "writes": [
+        "AuditLog",
+        "CourseStaff"
+      ],
+      "emits": [],
+      "target": {
+        "name": "course",
+        "entity": "Course",
+        "by": "course_code",
+        "field": "code",
+        "not_found_error": "CourseNotFound"
+      }
+    },
+    "createCourse": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "code": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 24
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 2000
+          }
+        },
+        "department_id": {
+          "type": "uuid"
+        },
+        "term_id": {
+          "type": "uuid"
+        },
+        "instructor_id": {
+          "type": "uuid"
+        },
+        "prerequisite_course_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "capacity": {
+          "type": "int",
+          "default": 30,
+          "constraints": {
+            "min": 1,
+            "max": 500
+          }
+        },
+        "credits": {
+          "type": "int",
+          "default": 3,
+          "constraints": {
+            "min": 1,
+            "max": 12
+          }
+        }
+      },
+      "output": {
+        "id": {
+          "type": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "status": {
+          "type": "CourseStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {
+        "DuplicateCourseCode": 409,
+        "DepartmentNotFound": 404,
+        "PrerequisiteNotFound": 404
+      },
+      "reads": [
+        "Course",
+        "Department"
+      ],
+      "writes": [
+        "AuditLog",
+        "Course"
+      ],
+      "emits": []
+    },
+    "createDepartment": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "code": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 20
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "parent_department_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "group_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        },
+        "chair_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "output": {
+        "id": {
+          "type": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "errors": {
+        "DuplicateDepartmentCode": 409,
+        "ParentDepartmentNotFound": 404
+      },
+      "reads": [
+        "Department"
+      ],
+      "writes": [
+        "AuditLog",
+        "Department"
+      ],
+      "emits": []
+    },
+    "dropEnrollment": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.student_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "expected_version": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          }
+        }
+      },
+      "output": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "EnrollmentStatus"
+        },
+        "promoted_enrollment_id": {
+          "type": "uuid",
+          "nullable": true
+        }
+      },
+      "errors": {
+        "EnrollmentNotFound": 404,
+        "VersionConflict": 409,
+        "AlreadyDropped": 409
+      },
+      "reads": [
+        "Course",
+        "Enrollment"
+      ],
+      "writes": [
+        "AuditLog",
+        "Enrollment"
+      ],
+      "emits": [
+        "StudentDropped",
+        "WaitlistPromoted"
+      ],
+      "target": {
+        "name": "enrollment",
+        "entity": "Enrollment",
+        "by": "enrollment_id",
+        "lock": "for_update",
+        "optimistic_lock_param": "expected_version",
+        "not_found_error": "EnrollmentNotFound",
+        "conflict_error": "VersionConflict"
+      }
+    },
+    "enrollStudent": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta",
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service",
+        "student_mobile"
+      ],
+      "idempotency": "required",
+      "cache_domain_errors": true,
+      "input": {
+        "course_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid",
+          "optional": true,
+          "nullable": true
+        }
+      },
+      "output": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "EnrollmentStatus"
+        },
+        "waitlist_position": {
+          "type": "int",
+          "nullable": true
+        }
+      },
+      "errors": {
+        "CourseNotFound": 404,
+        "CourseNotPublished": 409,
+        "AlreadyEnrolled": 409,
+        "ForbiddenStudentTarget": 403
+      },
+      "reads": [
+        "Course",
+        "Enrollment"
+      ],
+      "writes": [
+        "AuditLog",
+        "Enrollment"
+      ],
+      "emits": [
+        "StudentEnrolled",
+        "StudentWaitlisted"
+      ],
+      "target": {
+        "name": "course",
+        "entity": "Course",
+        "by": "course_id",
+        "lock": "for_update",
+        "not_found_error": "CourseNotFound"
+      }
+    },
+    "fileGradeAppeal": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "service"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "student_mobile"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "constraints": {
+            "min_len": 5,
+            "max_len": 2000
+          }
+        }
+      },
+      "output": {
+        "appeal_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "AppealStatus"
+        }
+      },
+      "errors": {
+        "SubmissionNotFound": 404,
+        "NotSubmissionOwner": 403,
+        "GradeNotPublished": 409,
+        "AppealAlreadyOpen": 409
+      },
+      "reads": [
+        "GradeAppeal",
+        "Submission"
+      ],
+      "writes": [
+        "AuditLog",
+        "GradeAppeal"
+      ],
+      "emits": [
+        "GradeAppealCreated"
+      ]
+    },
+    "gradeSubmission": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "instructor",
+                "ta",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.student_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "registrar"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "expected_version": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          }
+        },
+        "score": {
+          "type": "float",
+          "constraints": {
+            "min": 0,
+            "max": 1000
+          }
+        },
+        "feedback": {
+          "type": "string",
+          "optional": true,
+          "nullable": true,
+          "constraints": {
+            "min_len": 0,
+            "max_len": 4000
+          }
+        }
+      },
+      "output": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "SubmissionStatus"
+        },
+        "score": {
+          "type": "float"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {
+        "SubmissionNotFound": 404,
+        "VersionConflict": 409,
+        "ScoreExceedsMax": 422,
+        "NotCourseStaff": 403
+      },
+      "reads": [
+        "Assignment",
+        "Course",
+        "CourseStaff",
+        "Module"
+      ],
+      "writes": [
+        "AuditLog",
+        "Submission"
+      ],
+      "emits": [
+        "SubmissionGraded"
+      ],
+      "target": {
+        "name": "submission",
+        "entity": "Submission",
+        "by": "submission_id",
+        "lock": "for_update",
+        "optimistic_lock_param": "expected_version",
+        "not_found_error": "SubmissionNotFound",
+        "on_not_found": "forbid",
+        "conflict_error": "VersionConflict"
+      }
+    },
+    "postAnnouncement": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "instructor",
+                "ta",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "student"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "student_mobile"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "course_id": {
+          "type": "uuid"
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 160
+          }
+        },
+        "body": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 4000
+          }
+        },
+        "pinned": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "output": {
+        "announcement_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "published_at": {
+          "type": "timestamp"
+        }
+      },
+      "errors": {
+        "CourseNotFound": 404,
+        "NotCourseStaff": 403
+      },
+      "reads": [
+        "CourseStaff"
+      ],
+      "writes": [
+        "Announcement",
+        "AuditLog"
+      ],
+      "emits": [
+        "AnnouncementPosted"
+      ],
+      "target": {
+        "name": "course",
+        "entity": "Course",
+        "by": "course_id",
+        "not_found_error": "CourseNotFound"
+      },
+      "uses_ports": [
+        "NotificationPort"
+      ]
+    },
+    "publishAssignmentGrades": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "instructor",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta",
+                "registrar"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "expected_version": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          }
+        }
+      },
+      "output": {
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "published_count": {
+          "type": "int"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {
+        "AssignmentNotFound": 404,
+        "VersionConflict": 409,
+        "NotCourseInstructor": 403
+      },
+      "reads": [
+        "Course",
+        "Module",
+        "Submission",
+        "User"
+      ],
+      "writes": [
+        "Assignment",
+        "AuditLog",
+        "Submission"
+      ],
+      "emits": [
+        "GradesPublished"
+      ],
+      "target": {
+        "name": "assignment",
+        "entity": "Assignment",
+        "by": "assignment_id",
+        "lock": "for_update",
+        "optimistic_lock_param": "expected_version",
+        "not_found_error": "AssignmentNotFound",
+        "conflict_error": "VersionConflict"
+      },
+      "uses_ports": [
+        "NotificationPort"
+      ]
+    },
+    "publishCourse": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.instructor_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "registrar",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "registrar_service"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "course_id": {
+          "type": "uuid"
+        },
+        "expected_version": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          }
+        }
+      },
+      "output": {
+        "id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "CourseStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {
+        "CourseNotFound": 404,
+        "VersionConflict": 409,
+        "CourseAlreadyPublished": 409
+      },
+      "reads": [],
+      "writes": [
+        "AuditLog",
+        "Course"
+      ],
+      "emits": [
+        "CoursePublished"
+      ],
+      "target": {
+        "name": "course",
+        "entity": "Course",
+        "by": "course_id",
+        "lock": "for_update",
+        "optimistic_lock_param": "expected_version",
+        "not_found_error": "CourseNotFound",
+        "conflict_error": "VersionConflict"
+      }
+    },
+    "resolveGradeAppeal": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "instructor",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.student_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta",
+                "registrar"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "appeal_id": {
+          "type": "uuid"
+        },
+        "expected_version": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          }
+        },
+        "status": {
+          "type": "AppealStatus"
+        },
+        "resolution_note": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 2000
+          }
+        }
+      },
+      "output": {
+        "appeal_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "AppealStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {
+        "AppealNotFound": 404,
+        "VersionConflict": 409,
+        "InvalidAppealStatus": 422,
+        "NotCourseInstructor": 403
+      },
+      "reads": [
+        "Assignment",
+        "Course",
+        "Module",
+        "Submission"
+      ],
+      "writes": [
+        "AuditLog",
+        "GradeAppeal"
+      ],
+      "emits": [
+        "GradeAppealResolved"
+      ],
+      "target": {
+        "name": "appeal",
+        "entity": "GradeAppeal",
+        "by": "appeal_id",
+        "lock": "for_update",
+        "optimistic_lock_param": "expected_version",
+        "not_found_error": "AppealNotFound",
+        "conflict_error": "VersionConflict"
+      }
+    },
+    "submitAssignment": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "student",
+                "ta"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "service"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "campus_web",
+        "student_mobile"
+      ],
+      "idempotency": "required",
+      "input": {
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "content": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 10000
+          }
+        }
+      },
+      "output": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "SubmissionStatus"
+        },
+        "submitted_at": {
+          "type": "timestamp"
+        }
+      },
+      "errors": {
+        "AssignmentNotFound": 404,
+        "NotEnrolled": 403,
+        "AlreadySubmitted": 409
+      },
+      "reads": [
+        "Assignment",
+        "Enrollment",
+        "Module",
+        "Submission"
+      ],
+      "writes": [
+        "AuditLog",
+        "Submission"
+      ],
+      "emits": [
+        "SubmissionCreated"
+      ]
+    }
+  },
+  "events": {
+    "AnnouncementPosted": {
+      "payload": {
+        "announcement_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "author_id": {
+          "type": "uuid"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "CoursePublished": {
+      "payload": {
+        "course_id": {
+          "type": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "published_by_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "GradeAppealCreated": {
+      "payload": {
+        "appeal_id": {
+          "type": "uuid"
+        },
+        "submission_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "GradeAppealResolved": {
+      "payload": {
+        "appeal_id": {
+          "type": "uuid"
+        },
+        "submission_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "AppealStatus"
+        },
+        "resolved_by_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "GradesPublished": {
+      "payload": {
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "published_count": {
+          "type": "int"
+        }
+      }
+    },
+    "StudentDropped": {
+      "payload": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "StudentEnrolled": {
+      "payload": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "StudentWaitlisted": {
+      "payload": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        },
+        "waitlist_position": {
+          "type": "int"
+        }
+      }
+    },
+    "SubmissionCreated": {
+      "payload": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "SubmissionGraded": {
+      "payload": {
+        "submission_id": {
+          "type": "uuid"
+        },
+        "assignment_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        },
+        "score": {
+          "type": "float"
+        },
+        "graded_by_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "WaitlistPromoted": {
+      "payload": {
+        "enrollment_id": {
+          "type": "uuid"
+        },
+        "course_id": {
+          "type": "uuid"
+        },
+        "student_id": {
+          "type": "uuid"
+        }
+      }
+    }
+  },
+  "ports": {
+    "NotificationPort": {
+      "methods": {
+        "sendEmail": {
+          "input": {
+            "to": {
+              "type": "email"
+            },
+            "subject": {
+              "type": "string",
+              "constraints": {
+                "min_len": 1,
+                "max_len": 200
+              }
+            },
+            "body": {
+              "type": "string",
+              "constraints": {
+                "min_len": 1,
+                "max_len": 4000
+              }
+            }
+          },
+          "output": {
+            "sent": {
+              "type": "bool"
+            }
+          }
+        }
+      }
+    }
+  },
+  "derived": {
+    "invalidation_map": {
+      "assignCourseStaff": [
+        "auditLogList"
+      ],
+      "createCourse": [
+        "auditLogList",
+        "courseCatalog",
+        "courseDeepOutline",
+        "courseWaitlist",
+        "departmentHierarchy",
+        "myEnrollments"
+      ],
+      "createDepartment": [
+        "auditLogList",
+        "courseCatalog",
+        "courseDeepOutline",
+        "departmentHierarchy"
+      ],
+      "dropEnrollment": [
+        "auditLogList",
+        "courseWaitlist",
+        "myEnrollments"
+      ],
+      "enrollStudent": [
+        "auditLogList",
+        "courseWaitlist",
+        "myEnrollments"
+      ],
+      "fileGradeAppeal": [
+        "auditLogList",
+        "gradeAppealsQueue"
+      ],
+      "gradeSubmission": [
+        "assignmentSubmissions",
+        "auditLogList",
+        "courseDeepOutline",
+        "gradeAppealsQueue"
+      ],
+      "postAnnouncement": [
+        "auditLogList"
+      ],
+      "publishAssignmentGrades": [
+        "assignmentSubmissions",
+        "auditLogList",
+        "courseDeepOutline",
+        "departmentHierarchy",
+        "gradeAppealsQueue"
+      ],
+      "publishCourse": [
+        "auditLogList",
+        "courseCatalog",
+        "courseDeepOutline",
+        "courseWaitlist",
+        "departmentHierarchy",
+        "myEnrollments"
+      ],
+      "resolveGradeAppeal": [
+        "auditLogList",
+        "gradeAppealsQueue"
+      ],
+      "submitAssignment": [
+        "assignmentSubmissions",
+        "auditLogList",
+        "courseDeepOutline",
+        "gradeAppealsQueue"
+      ]
+    }
+  }
+}
