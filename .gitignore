@@ -4,7 +4,7 @@ node_modules/
 # Build outputs & caches
 packages/*/dist/
 examples/*/dist/*
-!examples/taskhub/dist/srv.json
+!examples/*/dist/srv.json
 *.tsbuildinfo
 .turbo/
 coverage/
@@ -27,3 +27,4 @@ yarn-error.log*
 # OS & editor files
 .DS_Store
 Thumbs.db
+.idea/
