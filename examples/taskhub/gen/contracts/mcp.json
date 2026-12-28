@@ -1,0 +1,105 @@
+{
+  "service": {
+    "id": "acme.taskhub",
+    "name": "TaskHub",
+    "version": "1.0.0"
+  },
+  "format": "srv/1",
+  "agent_clients": [
+    "mcp_agent"
+  ],
+  "tools": [
+    {
+      "name": "projectTasks",
+      "kind": "view",
+      "description": "Read data view \"projectTasks\" from entity \"Task\".",
+      "endpoint": "/v1/views/projectTasks",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "project_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "todo",
+                  "in_progress",
+                  "done",
+                  "archived"
+                ]
+              }
+            },
+            "required": [
+              "project_id"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "createTask",
+      "kind": "command",
+      "description": "Execute command \"createTask\".",
+      "endpoint": "/v1/commands/createTask",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "internal_cost_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "project_id",
+          "title"
+        ]
+      }
+    }
+  ]
+}

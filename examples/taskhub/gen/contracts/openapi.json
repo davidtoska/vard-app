@@ -1,0 +1,532 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TaskHub",
+    "version": "1.0.0",
+    "x-srv-format": "srv/1",
+    "x-srv-service-id": "acme.taskhub"
+  },
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "summary": "Health check",
+        "responses": {
+          "200": {
+            "description": "Service is healthy"
+          }
+        }
+      }
+    },
+    "/v1/views/adminTaskAudit": {
+      "post": {
+        "operationId": "view_adminTaskAudit",
+        "summary": "Query view adminTaskAudit (from Task)",
+        "x-srv-clients": [
+          "admin"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {}
+                  },
+                  "sort_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "enum": [
+                            "id"
+                          ]
+                        },
+                        "dir": {
+                          "type": "string",
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "dir"
+                      ]
+                    }
+                  },
+                  "cursor": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paginated view response"
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)"
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)"
+          },
+          "422": {
+            "description": "ValidationError (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/v1/views/myAssignedTasks": {
+      "post": {
+        "operationId": "view_myAssignedTasks",
+        "summary": "Query view myAssignedTasks (from Task)",
+        "x-srv-clients": [
+          "admin",
+          "mobile",
+          "web"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {}
+                  },
+                  "sort_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "enum": [
+                            "id"
+                          ]
+                        },
+                        "dir": {
+                          "type": "string",
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "dir"
+                      ]
+                    }
+                  },
+                  "cursor": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paginated view response"
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)"
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)"
+          },
+          "422": {
+            "description": "ValidationError (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/v1/views/projectTasks": {
+      "post": {
+        "operationId": "view_projectTasks",
+        "summary": "Query view projectTasks (from Task)",
+        "x-srv-clients": [
+          "web",
+          "mobile",
+          "admin",
+          "mcp_agent"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "project_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "todo",
+                          "in_progress",
+                          "done",
+                          "archived"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "project_id"
+                    ]
+                  },
+                  "sort_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "enum": [
+                            "created_at",
+                            "status",
+                            "id"
+                          ]
+                        },
+                        "dir": {
+                          "type": "string",
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "dir"
+                      ]
+                    }
+                  },
+                  "cursor": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paginated view response"
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)"
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)"
+          },
+          "422": {
+            "description": "ValidationError (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/v1/commands/archiveTask": {
+      "post": {
+        "operationId": "command_archiveTask",
+        "summary": "Execute command archiveTask",
+        "x-srv-clients": [
+          "web",
+          "admin"
+        ],
+        "x-srv-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "task_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "task_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command executed",
+            "headers": {
+              "X-Srv-Invalidates": {
+                "description": "JSON array of invalidated view names",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "true when response was replayed from idempotency cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "task_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "todo",
+                            "in_progress",
+                            "done",
+                            "archived"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "const": "archiveTask"
+                        },
+                        "invalidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "MissingIdempotencyKey / InvalidIdempotencyKey (RFC 9457)"
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)"
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)"
+          },
+          "404": {
+            "description": "TaskNotFound (RFC 9457)"
+          },
+          "409": {
+            "description": "IdempotencyConflict / VersionConflict / domain conflict (RFC 9457)"
+          },
+          "422": {
+            "description": "ValidationError / IdempotencyKeyReused (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/v1/commands/createTask": {
+      "post": {
+        "operationId": "command_createTask",
+        "summary": "Execute command createTask",
+        "x-srv-clients": [
+          "web",
+          "mobile",
+          "admin",
+          "mcp_agent"
+        ],
+        "x-srv-idempotency": "optional",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "assignee_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "category_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "internal_cost_cents": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "title"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command executed",
+            "headers": {
+              "X-Srv-Invalidates": {
+                "description": "JSON array of invalidated view names",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "true when response was replayed from idempotency cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "task_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "const": "createTask"
+                        },
+                        "invalidates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "MissingIdempotencyKey / InvalidIdempotencyKey (RFC 9457)"
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)"
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)"
+          },
+          "404": {
+            "description": "ProjectNotFound (RFC 9457)"
+          },
+          "409": {
+            "description": "IdempotencyConflict / VersionConflict / domain conflict (RFC 9457)"
+          },
+          "422": {
+            "description": "ValidationError / IdempotencyKeyReused (RFC 9457)"
+          }
+        }
+      }
+    }
+  }
+}
