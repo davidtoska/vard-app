@@ -7,7 +7,6 @@ import {
   type PolicyBlock,
   SRV_OPTION_ENTITY,
   type SrvSpec,
-  validateSpec,
 } from "@srv/format";
 import {
   compilePolicy,
@@ -22,6 +21,7 @@ import {
   type RuntimeActor,
 } from "@srv/sql";
 import type { CliResult } from "./commands.js";
+import { loadValidSpec, readSpecJson } from "./spec-file.js";
 
 export interface TestAuthOptions {
   snapshotPath?: string;
@@ -488,18 +488,9 @@ export async function runTestAuth(
   specJsonPath: string,
   opts: TestAuthOptions = {},
 ): Promise<{ result: CliResult; report?: AuthTestReport }> {
-  const absSpec = resolve(specJsonPath);
-  if (!existsSync(absSpec)) {
-    return { result: { ok: false, exitCode: 1, message: `srv.json not found: ${absSpec}` } };
-  }
-  const spec = JSON.parse(readFileSync(absSpec, "utf8")) as SrvSpec;
-  const check = validateSpec(spec);
-  if (!check.valid) {
-    const lines = check.errors.map((e) => `  ERROR ${e.path} [${e.code}]: ${e.message}`);
-    return {
-      result: { ok: false, exitCode: 1, message: `Invalid spec:\n${lines.join("\n")}` },
-    };
-  }
+  const loaded = loadValidSpec(readSpecJson(specJsonPath), opts.json);
+  if (!loaded.ok) return { result: loaded.result };
+  const spec = loaded.spec;
 
   const db = createSqliteAdapter(":memory:");
   const invariants: AuthTestInvariant[] = [];
@@ -732,7 +723,9 @@ export async function runTestAuth(
     };
 
     // 4. Layer A: Unauthenticated deny checks
-    for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
       if (policyPermitsAnonymous(vdef.access)) continue;
       const hasAnonClient = Object.values(spec.clients).some((c) => c.auth === "none");
       if (hasAnonClient) {
@@ -786,7 +779,7 @@ export async function runTestAuth(
 
         // Views
         for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) =>
-          a.localeCompare(b),
+          a < b ? -1 : a > b ? 1 : 0,
         )) {
           const isClientAllowed = vdef.clients.includes(clientId);
           if (!isClientAllowed) {
@@ -893,7 +886,7 @@ export async function runTestAuth(
 
         // Commands
         for (const [cname, cdef] of Object.entries(spec.commands).sort(([a], [b]) =>
-          a.localeCompare(b),
+          a < b ? -1 : a > b ? 1 : 0,
         )) {
           if (!cdef.clients.includes(clientId)) {
             matrix[matrixKey]!.commands[cname] = "DENIED:ClientNotAllowed";

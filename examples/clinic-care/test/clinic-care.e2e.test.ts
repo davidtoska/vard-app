@@ -12,6 +12,7 @@ import type {
   ListInvoicesResponse,
   ListPatientsResponse,
 } from "../gen/types.js";
+import { SRV_SPEC } from "../gen/views.js";
 import { createDefaultTokenStore } from "../src/auth.js";
 import { handlers } from "../src/handlers/index.js";
 import { createStubInsuranceVerifyPort } from "../src/ports.js";
@@ -432,6 +433,87 @@ describe("clinic-care E2E", () => {
       "EncounterOpened",
       "InsuranceClaimVerified",
       "InvoicePaid",
+    ]);
+  });
+
+  it.each(["void", "draft"])("refuses payment of a %s invoice", async (status) => {
+    const now = new Date().toISOString();
+    const patientId = generateUuidV7();
+    const invoiceId = generateUuidV7();
+    const insert = (table: string, row: Record<string, unknown>) =>
+      harness.db.execute(
+        `INSERT INTO "${table}" (${Object.keys(row)
+          .map((k) => `"${k}"`)
+          .join(", ")}) VALUES (${Object.keys(row)
+          .map(() => "?")
+          .join(", ")})`,
+        Object.values(row),
+      );
+    const sys = { created_at: now, updated_at: now, version: 1, created_by_id: admin.id };
+    const required = (entity: string) =>
+      Object.fromEntries(
+        Object.entries(SRV_SPEC.entities[entity]!.fields)
+          .filter(([, f]) => !f.system && !f.nullable && f.default === undefined)
+          .map(([k, f]) => [k, f.type === "timestamp" ? now : f.type === "int" ? 100 : `${k}-1`]),
+      );
+    await insert("patient", {
+      id: patientId,
+      ...sys,
+      ...required("Patient"),
+      user_id: patientUserA.id,
+    });
+    await insert("invoice", {
+      id: invoiceId,
+      ...sys,
+      ...required("Invoice"),
+      patient_id: patientId,
+      status,
+    });
+    const res = await asBilling().command<{ code: string }>(
+      "payInvoice",
+      { invoice_id: invoiceId, expected_version: 1 },
+      { idempotencyKey: `pay-${status}` },
+    );
+    expect(res.body.code).toBe("InvoiceNotPayable");
+    expect(await harness.getOutbox()).toEqual([]);
+  });
+
+  it("lets patients book only for themselves, and never double-books a doctor", async () => {
+    const registered = await asNurse().command<CmdResp<{ patient_id: string }>>(
+      "registerPatient",
+      { user_id: patientUserA.id, mrn: "MRN-A", date_of_birth: "1990-01-01" },
+      { idempotencyKey: "reg-booking" },
+    );
+    expect(registered.status).toBe(200);
+    const patientA = registered.body.data.patient_id;
+    const book = async (
+      caller: ReturnType<typeof asPatientB>,
+      hour: string,
+      over: Record<string, unknown> = {},
+    ) => {
+      const res = await caller.command<{ code?: string }>("scheduleAppointment", {
+        patient_id: patientA,
+        doctor_id: doctor.id,
+        appointment_type_id: followUpOpt.id,
+        specialty_id: cardiologyOpt.id,
+        start_at: `2026-12-30T${hour}:00:00.000Z`,
+        end_at: `2026-12-30T${hour}:30:00.000Z`,
+        ...over,
+      });
+      return [res.status, res.body.code];
+    };
+    expect(await book(asPatientB(), "08")).toEqual([403, "Forbidden"]);
+    expect(await book(asPatientB(), "08", { patient_id: generateUuidV7() })).toEqual([
+      403,
+      "Forbidden",
+    ]);
+    expect(await book(asPatientA(), "08")).toEqual([200, undefined]);
+    expect(await book(asNurse(), "08")).toEqual([409, "DoctorConflict"]);
+    expect(await book(asNurse(), "09")).toEqual([200, undefined]);
+    expect(await book(asTriageAgent(), "10")).toEqual([200, undefined]);
+    expect(await book(asPatientA(), "11", { doctor_id: patientUserA.id })).toEqual([
+      404,
+      "DoctorNotFound",
     ]);
   });
 

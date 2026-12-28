@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS "_srv_options" (
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );
 
@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );
 
@@ -34,15 +34,18 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );
+
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
 
 CREATE TABLE IF NOT EXISTS "user" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
   "role" TEXT NOT NULL DEFAULT 'auditor',
@@ -51,9 +54,9 @@ CREATE TABLE IF NOT EXISTS "user" (
 
 CREATE TABLE IF NOT EXISTS "organization" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "name" TEXT NOT NULL,
   "slug" TEXT NOT NULL UNIQUE,
@@ -69,9 +72,9 @@ CREATE INDEX IF NOT EXISTS "idx_organization_created_by_id" ON "organization" ("
 
 CREATE TABLE IF NOT EXISTS "legal_entity" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "name" TEXT NOT NULL,
@@ -88,9 +91,9 @@ CREATE INDEX IF NOT EXISTS "idx_legal_entity_organization_id" ON "legal_entity" 
 
 CREATE TABLE IF NOT EXISTS "treasury_account" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "legal_entity_id" UUID NOT NULL,
@@ -98,9 +101,9 @@ CREATE TABLE IF NOT EXISTS "treasury_account" (
   "name" TEXT NOT NULL,
   "currency" TEXT NOT NULL,
   "account_type" TEXT NOT NULL,
-  "balance_cents" INTEGER NOT NULL DEFAULT 0,
-  "reserved_cents" INTEGER NOT NULL DEFAULT 0,
-  "daily_limit_cents" INTEGER NOT NULL DEFAULT 10000000,
+  "balance_cents" BIGINT NOT NULL DEFAULT 0,
+  "reserved_cents" BIGINT NOT NULL DEFAULT 0,
+  "daily_limit_cents" BIGINT NOT NULL DEFAULT 10000000,
   "category_id" UUID,
   "status" TEXT NOT NULL DEFAULT 'active',
   "tax_account_ref" TEXT,
@@ -123,9 +126,9 @@ CREATE INDEX IF NOT EXISTS "idx_treasury_account_category_id" ON "treasury_accou
 
 CREATE TABLE IF NOT EXISTS "counterparty" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "code" TEXT NOT NULL UNIQUE,
@@ -149,16 +152,16 @@ CREATE INDEX IF NOT EXISTS "idx_counterparty_category_id" ON "counterparty" ("ca
 
 CREATE TABLE IF NOT EXISTS "transfer" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "reference_code" TEXT NOT NULL UNIQUE,
   "from_account_id" UUID NOT NULL,
   "to_account_id" UUID NOT NULL,
   "counterparty_id" UUID,
-  "amount_cents" INTEGER NOT NULL,
+  "amount_cents" BIGINT NOT NULL,
   "currency" TEXT NOT NULL,
   "memo" TEXT,
   "purpose_id" UUID,
@@ -167,8 +170,8 @@ CREATE TABLE IF NOT EXISTS "transfer" (
   "compliance_ref" TEXT,
   "settlement_ref" TEXT,
   "approved_by_id" UUID,
-  "approved_at" TIMESTAMPTZ,
-  "settled_at" TIMESTAMPTZ,
+  "approved_at" TIMESTAMPTZ(3),
+  "settled_at" TIMESTAMPTZ(3),
   "rejected_reason" TEXT,
   CHECK ("currency" IN ('USD', 'EUR', 'GBP', 'CHF')),
   CHECK ("status" IN ('draft', 'pending_approval', 'approved', 'rejected', 'settled', 'cancelled')),
@@ -193,16 +196,16 @@ CREATE INDEX IF NOT EXISTS "idx_transfer_approved_by_id" ON "transfer" ("approve
 
 CREATE TABLE IF NOT EXISTS "approval_record" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "transfer_id" UUID NOT NULL,
   "approver_id" UUID NOT NULL,
   "decision" TEXT NOT NULL,
   "comment" TEXT,
-  "decided_at" TIMESTAMPTZ NOT NULL,
+  "decided_at" TIMESTAMPTZ(3) NOT NULL,
   CHECK ("decision" IN ('approved', 'rejected')),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
@@ -217,15 +220,15 @@ CREATE INDEX IF NOT EXISTS "idx_approval_record_approver_id" ON "approval_record
 
 CREATE TABLE IF NOT EXISTS "compliance_screening" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "transfer_id" UUID NOT NULL,
   "screening_ref" TEXT NOT NULL UNIQUE,
   "verdict" TEXT NOT NULL,
-  "risk_score" INTEGER NOT NULL,
+  "risk_score" BIGINT NOT NULL,
   "notes" TEXT,
   CHECK ("verdict" IN ('clear', 'review', 'blocked')),
   CONSTRAINT "chk_compliance_screening_valid_risk_score" CHECK ((("risk_score" >= 0) AND ("risk_score" <= 100))),
@@ -240,15 +243,15 @@ CREATE INDEX IF NOT EXISTS "idx_compliance_screening_transfer_id" ON "compliance
 
 CREATE TABLE IF NOT EXISTS "journal_entry" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "transfer_id" UUID NOT NULL,
   "entry_ref" TEXT NOT NULL UNIQUE,
   "description" TEXT NOT NULL,
-  "posted_at" TIMESTAMPTZ NOT NULL,
+  "posted_at" TIMESTAMPTZ(3) NOT NULL,
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
   FOREIGN KEY ("transfer_id") REFERENCES "transfer"("id") ON DELETE RESTRICT
@@ -260,17 +263,17 @@ CREATE INDEX IF NOT EXISTS "idx_journal_entry_transfer_id" ON "journal_entry" ("
 
 CREATE TABLE IF NOT EXISTS "ledger_line" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "journal_entry_id" UUID NOT NULL,
   "account_id" UUID NOT NULL,
   "direction" TEXT NOT NULL,
-  "amount_cents" INTEGER NOT NULL,
+  "amount_cents" BIGINT NOT NULL,
   "currency" TEXT NOT NULL,
-  "balance_after_cents" INTEGER NOT NULL,
+  "balance_after_cents" BIGINT NOT NULL,
   CHECK ("direction" IN ('debit', 'credit')),
   CHECK ("currency" IN ('USD', 'EUR', 'GBP', 'CHF')),
   CONSTRAINT "chk_ledger_line_positive_line_amount" CHECK (("amount_cents" > 0)),
@@ -287,9 +290,9 @@ CREATE INDEX IF NOT EXISTS "idx_ledger_line_account_id" ON "ledger_line" ("accou
 
 CREATE TABLE IF NOT EXISTS "org_membership" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "user_id" UUID NOT NULL,

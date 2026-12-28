@@ -21,6 +21,17 @@ function coerceOperand(val: Operand): ExprIR {
   return { lit: val };
 }
 
+const RESERVED_ALIASES = ["row", "actor", "input", "target", "loaded", "param"];
+
+function assertAlias(alias: string): string {
+  if (!/^[a-z][a-z0-9_]*$/.test(alias) || RESERVED_ALIASES.includes(alias)) {
+    throw new Error(
+      `Invalid exists() alias "${alias}". Use a snake_case name other than ${RESERVED_ALIASES.join(", ")}.`,
+    );
+  }
+  return alias;
+}
+
 function makeAliasProxy(alias: string): Record<string, ExprIR> {
   return new Proxy(
     {},
@@ -91,14 +102,14 @@ export const expr = {
   exists: (relation: string, alias: string, where: ExistsWhereArg): ExprIR => ({
     op: "exists",
     relation,
-    alias,
+    alias: assertAlias(alias),
     where: typeof where === "function" ? where(makeAliasProxy(alias)) : where,
   }),
   existsFrom: (root: string, relation: string, alias: string, where: ExistsWhereArg): ExprIR => ({
     op: "exists",
     root,
     relation,
-    alias,
+    alias: assertAlias(alias),
     where: typeof where === "function" ? where(makeAliasProxy(alias)) : where,
   }),
 };

@@ -16,9 +16,11 @@
       "endpoint": "/v1/views/projectTasks",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "params": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
               "project_id": {
                 "type": "string",
@@ -91,6 +93,7 @@
       "idempotency": "optional",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",

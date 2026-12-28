@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -52,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "organization" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -70,7 +73,7 @@ CREATE TABLE IF NOT EXISTS "organization" (
 CREATE INDEX IF NOT EXISTS "idx_organization_created_by_id" ON "organization" ("created_by_id");
 
 CREATE TABLE IF NOT EXISTS "legal_entity" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -89,7 +92,7 @@ CREATE INDEX IF NOT EXISTS "idx_legal_entity_created_by_id" ON "legal_entity" ("
 CREATE INDEX IF NOT EXISTS "idx_legal_entity_organization_id" ON "legal_entity" ("organization_id");
 
 CREATE TABLE IF NOT EXISTS "treasury_account" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -124,7 +127,7 @@ CREATE INDEX IF NOT EXISTS "idx_treasury_account_legal_entity_id" ON "treasury_a
 CREATE INDEX IF NOT EXISTS "idx_treasury_account_category_id" ON "treasury_account" ("category_id");
 
 CREATE TABLE IF NOT EXISTS "counterparty" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -150,7 +153,7 @@ CREATE INDEX IF NOT EXISTS "idx_counterparty_organization_id" ON "counterparty" 
 CREATE INDEX IF NOT EXISTS "idx_counterparty_category_id" ON "counterparty" ("category_id");
 
 CREATE TABLE IF NOT EXISTS "transfer" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -194,7 +197,7 @@ CREATE INDEX IF NOT EXISTS "idx_transfer_purpose_id" ON "transfer" ("purpose_id"
 CREATE INDEX IF NOT EXISTS "idx_transfer_approved_by_id" ON "transfer" ("approved_by_id");
 
 CREATE TABLE IF NOT EXISTS "approval_record" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -218,7 +221,7 @@ CREATE INDEX IF NOT EXISTS "idx_approval_record_transfer_id" ON "approval_record
 CREATE INDEX IF NOT EXISTS "idx_approval_record_approver_id" ON "approval_record" ("approver_id");
 
 CREATE TABLE IF NOT EXISTS "compliance_screening" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -241,7 +244,7 @@ CREATE INDEX IF NOT EXISTS "idx_compliance_screening_organization_id" ON "compli
 CREATE INDEX IF NOT EXISTS "idx_compliance_screening_transfer_id" ON "compliance_screening" ("transfer_id");
 
 CREATE TABLE IF NOT EXISTS "journal_entry" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -261,7 +264,7 @@ CREATE INDEX IF NOT EXISTS "idx_journal_entry_organization_id" ON "journal_entry
 CREATE INDEX IF NOT EXISTS "idx_journal_entry_transfer_id" ON "journal_entry" ("transfer_id");
 
 CREATE TABLE IF NOT EXISTS "ledger_line" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -288,7 +291,7 @@ CREATE INDEX IF NOT EXISTS "idx_ledger_line_journal_entry_id" ON "ledger_line" (
 CREATE INDEX IF NOT EXISTS "idx_ledger_line_account_id" ON "ledger_line" ("account_id");
 
 CREATE TABLE IF NOT EXISTS "org_membership" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

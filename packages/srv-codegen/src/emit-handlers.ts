@@ -17,7 +17,7 @@ export function emitHandlers(spec: SrvSpec): string {
   for (const portDef of Object.values(spec.ports ?? {})) {
     for (const mdef of Object.values(portDef.methods)) {
       for (const f of [...Object.values(mdef.input), ...Object.values(mdef.output)]) {
-        if (spec.types && f.type in spec.types) {
+        if (spec.types && Object.hasOwn(spec.types, f.type)) {
           typeImports.add(f.type);
         }
       }
@@ -33,6 +33,7 @@ export function emitHandlers(spec: SrvSpec): string {
 }
 
 export interface ReadRepo<Row> {
+  findByIdForUpdate(id: string): Promise<Row | null>;
   findById(id: string): Promise<Row | null>;
   findOne(where: Partial<Row>): Promise<Row | null>;
   findMany(where?: Partial<Row>, opts?: FindManyOptions<Row>): Promise<Row[]>;
@@ -42,7 +43,7 @@ export interface ReadRepo<Row> {
 
 export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
   insert(data: Partial<Row>): Promise<Row>;
-  update(id: string, patch: Partial<Row>): Promise<Row>;
+  update(id: string, patch: Partial<Row>, opts?: { expectedVersion?: number }): Promise<Row>;
   delete(id: string): Promise<void>;
 }
 `,

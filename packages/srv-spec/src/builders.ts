@@ -127,6 +127,9 @@ export interface ServiceDefinition {
   };
   user_entity?: {
     fields?: Record<string, FieldBuilder>;
+    relations?: Record<string, HasManyRelationInput>;
+    indexes?: Array<{ fields: string[]; unique?: boolean }>;
+    invariants?: Record<string, ExprIR>;
     visibility?: {
       row?: PolicyInput;
       fields?: Record<string, PolicyInput>;

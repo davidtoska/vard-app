@@ -2,9 +2,11 @@ import type { InitiateTransferHandler } from "../../gen/handlers.js";
 import { SrvDomainError } from "../../gen/types.js";
 
 export const initiateTransfer: InitiateTransferHandler = async (input, ctx) => {
-  const fromAccount = await ctx.tx.TreasuryAccount.findOne({
+  const source = await ctx.tx.TreasuryAccount.findOne({
     code: input.from_account_code,
   });
+  // Lock before reading the balance, so two transfers cannot reserve the same money.
+  const fromAccount = source && (await ctx.tx.TreasuryAccount.findByIdForUpdate(source.id));
   if (!fromAccount || fromAccount.organization_id !== input.organization_id) {
     throw new SrvDomainError(
       "AccountNotFound",

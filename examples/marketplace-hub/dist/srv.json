@@ -3257,7 +3257,9 @@
           "type": "InquiryStatus"
         }
       },
-      "errors": {},
+      "errors": {
+        "ProductNotFound": 404
+      },
       "reads": [
         "Product"
       ],

@@ -26,6 +26,15 @@ const orgMemberOfSelf = e.exists("memberships", "m", (m) => e.eq(m.user_id!, e.v
 
 const writeDenyRoles = [forbid.role("auditor"), forbid.actorKind("agent")];
 
+/** Used by commands that create something inside an organization. */
+const orgTarget = {
+  name: "organization",
+  entity: "Organization",
+  by: "organization_id",
+  on_not_found: "forbid",
+  not_found_error: "OrgNotFound",
+} as const;
+
 const OrgStatus = enumType("OrgStatus", ["active", "suspended"]);
 const OrgRole = enumType("OrgRole", ["owner", "member", "viewer"]);
 const KycStatus = enumType("KycStatus", ["pending", "verified", "restricted"]);
@@ -878,8 +887,12 @@ export default defineService({
 
     command("createTreasuryAccount", {
       clients: ["treasury_web"],
+      target: orgTarget,
       access: {
-        permit: [allow.role("treasurer", "admin")],
+        permit: [
+          allow.role("admin"),
+          allow.all(allow.role("treasurer"), allow.where(orgMemberOfSelf)),
+        ],
         forbid: writeDenyRoles,
       },
       idempotency: "required",
@@ -918,8 +931,12 @@ export default defineService({
 
     command("registerCounterparty", {
       clients: ["treasury_web"],
+      target: orgTarget,
       access: {
-        permit: [allow.role("analyst", "treasurer", "admin")],
+        permit: [
+          allow.role("admin"),
+          allow.all(allow.role("analyst", "treasurer"), allow.where(orgMemberOfSelf)),
+        ],
         forbid: writeDenyRoles,
       },
       reads: ["Organization"],
@@ -953,8 +970,12 @@ export default defineService({
 
     command("initiateTransfer", {
       clients: ["treasury_web", "exec_mobile"],
+      target: orgTarget,
       access: {
-        permit: [allow.role("treasurer", "admin")],
+        permit: [
+          allow.role("admin"),
+          allow.all(allow.role("treasurer"), allow.where(orgMemberOfSelf)),
+        ],
         forbid: writeDenyRoles,
       },
       idempotency: "required",
@@ -964,6 +985,7 @@ export default defineService({
       emits: ["TransferInitiated", "ComplianceScreened"],
       uses_ports: ["ComplianceCheckPort"],
       errors: {
+        OrgNotFound: 404,
         AccountNotFound: 404,
         SameAccountTransfer: 422,
         CurrencyMismatch: 422,
@@ -1106,6 +1128,7 @@ export default defineService({
         TransferNotFound: 404,
         TransferVersionConflict: 409,
         InvalidTransferState: 409,
+        AccountFrozen: 409,
         SettlementRejected: 409,
       },
       input: {

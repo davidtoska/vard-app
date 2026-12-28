@@ -1,3 +1,3 @@
 export { diffSpecs } from "./diff.js";
 export * from "./types.js";
-export { validateSpec } from "./validate.js";
+export { has, own, RESERVED_TYPE_NAMES, validateSpec } from "./validate.js";

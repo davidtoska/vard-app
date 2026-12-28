@@ -3041,7 +3041,10 @@
         "VersionConflict": 409,
         "VehicleNotFound": 404,
         "VehicleDecommissioned": 409,
-        "DriverNotFound": 404
+        "VehicleUnavailable": 409,
+        "VehicleOverCapacity": 422,
+        "DriverNotFound": 404,
+        "DriverUnavailable": 409
       },
       "reads": [
         "Dispatch",

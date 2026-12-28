@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -627,5 +628,23 @@ describe("@srv/format diffSpecs", () => {
           e.code === "INVALID_CONSTRAINT_RANGE",
       ),
     ).toBe(true);
+  });
+});
+
+describe("Format freeze", () => {
+  it("keeps srv-1.schema.json byte for byte", () => {
+    const text = readFileSync(new URL("../srv-1.schema.json", import.meta.url), "utf8");
+    const hash = createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex");
+    expect(hash, "srv/1 is frozen: a schema change requires srv/2").toBe(
+      "42d52dc8f3ca849219b7e56b0e78c6d88e820f9ce9b7489243a8afc992b8ef56",
+    );
+  });
+
+  it("accepts every committed example document without warnings", () => {
+    const examples = new URL("../../../examples/", import.meta.url);
+    for (const name of readdirSync(examples)) {
+      const doc = JSON.parse(readFileSync(new URL(`${name}/dist/srv.json`, examples), "utf8"));
+      expect(validateSpec(doc), name).toEqual({ valid: true, errors: [], warnings: [] });
+    }
   });
 });

@@ -700,6 +700,76 @@ describe("fleet-dispatch E2E", () => {
     }
   });
 
+  it("gives a vehicle and a driver one dispatch at a time, within capacity", async () => {
+    const { harness, actors, users, options } = await setupFleet();
+    try {
+      const run = async (name: string, input: Record<string, unknown>, key?: string) =>
+        actors.dispatcher.command<{ code?: string; data: { id: string } }>(name, input, {
+          idempotencyKey: key,
+        });
+      const id = async (name: string, input: Record<string, unknown>) => {
+        const res = await actors.admin.command<CmdEnvelope<{ id: string }>>(name, input);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        return res.body.data.id;
+      };
+      const depot = (code: string) =>
+        id("createDepot", {
+          code,
+          name: code,
+          region: "West",
+          latitude: 34,
+          longitude: -118,
+        });
+      const [from, to] = [await depot("D1"), await depot("D2")];
+      const vehicle = (n: number) =>
+        id("registerVehicle", {
+          vin: `1HGCM82633A00435${n}`,
+          plate_number: `AB-${n}`,
+          model: "Van",
+          home_depot_id: from,
+          capacity_kg: 1000,
+        });
+      const [v1, v2] = [await vehicle(1), await vehicle(2)];
+      for (const [code, kg] of [
+        ["SHP-1", 900],
+        ["SHP-2", 900],
+        ["SHP-3", 50_000],
+      ] as const) {
+        await id("createDispatch", {
+          shipment_code: code,
+          origin_depot_id: from,
+          destination_depot_id: to,
+          cargo_class_id: options.cargoRefrigerated.id,
+          weight_kg: kg,
+        });
+      }
+      const assign = async (code: string, version: number, vehicleId: string, driverId: string) => {
+        const res = await run(
+          "assignDispatch",
+          {
+            shipment_code: code,
+            expected_version: version,
+            vehicle_id: vehicleId,
+            driver_id: driverId,
+          },
+          `${code}-${version}-${vehicleId}-${driverId}`,
+        );
+        return res.body.code ?? res.status;
+      };
+      const [driverA, driverB] = [users.driverAUser.id, users.driverBUser.id];
+      expect(await assign("SHP-1", 1, v1, driverA)).toBe(200);
+      expect(await assign("SHP-2", 1, v1, driverB)).toBe("VehicleUnavailable");
+      expect(await assign("SHP-2", 1, v2, driverA)).toBe("DriverUnavailable");
+      expect(await assign("SHP-2", 1, v2, users.mechanicUser.id)).toBe("DriverNotFound");
+      expect(await assign("SHP-3", 1, v2, driverB)).toBe("VehicleOverCapacity");
+      // Moving a dispatch releases the vehicle it leaves.
+      expect(await assign("SHP-1", 2, v2, driverA)).toBe(200);
+      expect(await assign("SHP-2", 1, v1, driverB)).toBe(200);
+    } finally {
+      await harness.close();
+    }
+  });
+
   it("completes maintenance ticket lifecycle and restores vehicle availability", async () => {
     const { harness, actors, options } = await setupFleet();
     try {

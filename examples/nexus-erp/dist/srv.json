@@ -443,17 +443,49 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -724,17 +756,49 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -871,17 +935,49 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -2113,16 +2209,46 @@
               "op": "or",
               "args": [
                 {
-                  "op": "in",
-                  "left": {
-                    "var": "actor.role"
-                  },
-                  "right": {
-                    "lit": [
-                      "hr_manager",
-                      "sys_admin"
-                    ]
-                  }
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "sys_admin"
+                      }
+                    },
+                    {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "eq",
+                          "left": {
+                            "var": "actor.role"
+                          },
+                          "right": {
+                            "lit": "hr_manager"
+                          }
+                        },
+                        {
+                          "op": "exists",
+                          "relation": "tenant.memberships",
+                          "alias": "tm",
+                          "where": {
+                            "op": "eq",
+                            "left": {
+                              "var": "tm.user_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "op": "exists",
@@ -3238,16 +3364,46 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -3378,16 +3534,46 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4207,16 +4393,46 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4354,17 +4570,49 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "hr_manager",
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "hr_manager",
+                          "finance_controller"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4511,17 +4759,49 @@
               "op": "or",
               "args": [
                 {
-                  "op": "in",
-                  "left": {
-                    "var": "actor.role"
-                  },
-                  "right": {
-                    "lit": [
-                      "hr_manager",
-                      "finance_controller",
-                      "sys_admin"
-                    ]
-                  }
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "sys_admin"
+                      }
+                    },
+                    {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "in",
+                          "left": {
+                            "var": "actor.role"
+                          },
+                          "right": {
+                            "lit": [
+                              "hr_manager",
+                              "finance_controller"
+                            ]
+                          }
+                        },
+                        {
+                          "op": "exists",
+                          "relation": "tenant.memberships",
+                          "alias": "tm",
+                          "where": {
+                            "op": "eq",
+                            "left": {
+                              "var": "tm.user_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "op": "exists",
@@ -8258,16 +8538,46 @@
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -9295,7 +9605,26 @@
         "gross_cents",
         "tax_cents",
         "net_cents"
-      ]
+      ],
+      "row_scope": {
+        "permit": [
+          {
+            "op": "exists",
+            "relation": "employee",
+            "alias": "me",
+            "where": {
+              "op": "eq",
+              "left": {
+                "var": "me.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": []
+      }
     },
     "myTenants": {
       "from": "Tenant",
@@ -10298,16 +10627,49 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10356,6 +10718,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "WarehouseNotFound": 404,
         "ProductNotFound": 404,
         "InsufficientStock": 422
@@ -10371,22 +10734,62 @@
       ],
       "emits": [
         "StockAdjusted"
-      ]
+      ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "approveLeaveRequest": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": [
@@ -10454,16 +10857,49 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": [
@@ -10528,17 +10964,50 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10596,17 +11065,50 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10648,13 +11150,21 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerCodeTaken": 409
       },
       "reads": [],
       "writes": [
         "Customer"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createDepartment": {
       "access": {
@@ -10761,16 +11271,49 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10816,29 +11359,70 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "SkuTaken": 409
       },
       "reads": [],
       "writes": [
         "Product"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createPurchaseOrder": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10877,6 +11461,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "VendorNotFound": 404
       },
       "reads": [
@@ -10885,22 +11470,62 @@
       "writes": [
         "PurchaseOrder"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createSalesOrder": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10947,6 +11572,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerNotFound": 404,
         "ProductNotFound": 404
       },
@@ -10959,6 +11585,13 @@
         "SalesOrderLine"
       ],
       "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "TaxEnginePort"
       ]
@@ -11036,16 +11669,49 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11096,7 +11762,9 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "PositionNotFound": 404,
+        "DepartmentNotFound": 404,
         "SalaryOutOfBand": 422
       },
       "reads": [
@@ -11111,6 +11779,13 @@
       "emits": [
         "EmployeeHired"
       ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "NotificationPort"
       ]
@@ -11119,17 +11794,50 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sales_rep",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sales_rep",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11168,6 +11876,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerNotFound": 404
       },
       "reads": [
@@ -11176,19 +11885,45 @@
       "writes": [
         "CustomerInvoice"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "openSupportTicket": {
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11238,6 +11973,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "TicketNumberTaken": 409
       },
       "reads": [],
@@ -11245,22 +11981,62 @@
         "SupportTicket",
         "TicketComment"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "postJournalEntry": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11313,6 +12089,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "FiscalYearClosed": 422,
         "AccountNotFound": 404
       },
@@ -11327,22 +12104,62 @@
       ],
       "emits": [
         "JournalPosted"
-      ]
+      ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "recordPayment": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11416,19 +12233,52 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "warehouse_ops",
-                "finance_controller",
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "warehouse_ops",
+                    "finance_controller",
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11481,17 +12331,50 @@
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11527,6 +12410,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "SubsidiaryNotFound": 404,
         "AlreadyRun": 409
       },
@@ -11542,6 +12426,13 @@
       "emits": [
         "PayrollCompleted"
       ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "TaxEnginePort"
       ]
@@ -11550,13 +12441,32 @@
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11603,6 +12513,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "EmployeeNotFound": 404
       },
       "reads": [
@@ -11612,19 +12523,45 @@
         "ExpenseItem",
         "ExpenseReport"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "submitLeaveRequest": {
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11666,6 +12603,7 @@
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "EmployeeNotFound": 404,
         "InvalidLeaveWindow": 422
       },
@@ -11675,7 +12613,14 @@
       "writes": [
         "LeaveRequest"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     }
   },
   "events": {
@@ -11875,6 +12820,38 @@
   },
   "derived": {
     "invalidation_map": {
+      "addTenantMember": [
+        "assetRegister",
+        "auditLogs",
+        "complianceOverview",
+        "customerInvoices",
+        "customerList",
+        "customerQuotes",
+        "departmentPositions",
+        "employeeDirectory",
+        "expenseReports",
+        "journalEntries",
+        "leadBoard",
+        "myLeaveRequests",
+        "myPayslips",
+        "myTenants",
+        "openRequisitions",
+        "payrollRuns",
+        "productCatalog",
+        "projectBoard",
+        "publicCatalogPreview",
+        "purchaseOrders",
+        "salesOrders",
+        "salesPipeline",
+        "stockLevels",
+        "stockMovements",
+        "supportTickets",
+        "tenantDepartments",
+        "tenantOrgTree",
+        "vendorBills",
+        "vendorDirectory",
+        "warehouseOverview"
+      ],
       "adjustInventory": [
         "stockLevels",
         "stockMovements",
@@ -11909,13 +12886,43 @@
         "salesOrders"
       ],
       "createTenant": [
+        "assetRegister",
         "auditLogs",
+        "complianceOverview",
+        "customerInvoices",
+        "customerList",
+        "customerQuotes",
+        "departmentPositions",
+        "employeeDirectory",
+        "expenseReports",
+        "journalEntries",
+        "leadBoard",
+        "myLeaveRequests",
+        "myPayslips",
         "myTenants",
-        "tenantOrgTree"
+        "openRequisitions",
+        "payrollRuns",
+        "productCatalog",
+        "projectBoard",
+        "publicCatalogPreview",
+        "purchaseOrders",
+        "salesOrders",
+        "salesPipeline",
+        "stockLevels",
+        "stockMovements",
+        "supportTickets",
+        "tenantDepartments",
+        "tenantOrgTree",
+        "vendorBills",
+        "vendorDirectory",
+        "warehouseOverview"
       ],
       "hireEmployee": [
         "auditLogs",
         "employeeDirectory",
+        "myLeaveRequests",
+        "myPayslips",
+        "payrollRuns",
         "tenantDepartments",
         "tenantOrgTree"
       ],

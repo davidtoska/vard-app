@@ -6,6 +6,10 @@ export const hireEmployee: HireEmployeeHandler = async (input, ctx) => {
   if (!position || position.tenant_id !== input.tenant_id) {
     throw new SrvDomainError("PositionNotFound", 404, "Position not found.");
   }
+  const department = await ctx.tx.Department.findById(input.department_id);
+  if (!department || department.tenant_id !== input.tenant_id) {
+    throw new SrvDomainError("DepartmentNotFound", 404, "Department not found.");
+  }
   if (
     input.base_salary_cents < position.min_salary_cents ||
     input.base_salary_cents > position.max_salary_cents

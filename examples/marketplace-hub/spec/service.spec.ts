@@ -682,6 +682,7 @@ export const service = defineService({
       reads: ["Product"],
       writes: ["PublicInquiry"],
       emits: ["InquirySubmitted"],
+      errors: { ProductNotFound: 404 },
       input: {
         product_id: f.ref("Product").nullable().optional(),
         contact_email: f.email(),

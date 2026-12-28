@@ -4,7 +4,7 @@ import {
   type SrvSpec,
   type ViewIncludeDef,
 } from "@srv/format";
-import { fieldToJsonSchema } from "./util.js";
+import { byCodeUnit, fieldToJsonSchema } from "./util.js";
 
 function problemResponseRef(description: string) {
   return {
@@ -33,7 +33,7 @@ function buildIncludeJsonSchema(
     const fdef = fields[fname];
     if (!fdef) continue;
     props[fname] = fieldToJsonSchema(fdef, spec);
-    if (!(fname in fieldPolicies)) {
+    if (!Object.hasOwn(fieldPolicies, fname)) {
       required.push(fname);
     }
   }
@@ -54,6 +54,7 @@ function buildIncludeJsonSchema(
 
   return {
     type: "object",
+    additionalProperties: false,
     properties: props,
     ...(required.length > 0 ? { required } : {}),
   };
@@ -83,6 +84,21 @@ function buildSecuritySchemes(spec: SrvSpec): Record<string, unknown> {
     };
   }
   return schemes;
+}
+
+const SECURITY_SCHEME_NAMES: Record<string, string> = {
+  session: "sessionAuth",
+  bearer: "bearerAuth",
+  api_key: "apiKeyAuth",
+};
+
+/** One alternative per auth method of the allowed clients; {} means no credentials are needed. */
+function buildSecurity(spec: SrvSpec, clients: string[]): Array<Record<string, string[]>> {
+  const auths = new Set(clients.map((cid) => spec.clients[cid]?.auth ?? "none"));
+  return [...auths].sort(byCodeUnit).map((auth) => {
+    const scheme = SECURITY_SCHEME_NAMES[auth];
+    return scheme ? { [scheme]: [] } : {};
+  });
 }
 
 export function emitOpenApi(spec: SrvSpec): string {
@@ -119,7 +135,7 @@ export function emitOpenApi(spec: SrvSpec): string {
     },
   };
 
-  for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) => byCodeUnit(a, b))) {
     const fromEnt = spec.entities[vdef.from]!;
     const fieldPolicies = fromEnt.visibility.fields ?? {};
     const paramProps: Record<string, unknown> = {};
@@ -135,7 +151,7 @@ export function emitOpenApi(spec: SrvSpec): string {
       const fdef = fromEnt.fields[fname];
       if (!fdef) continue;
       itemProps[fname] = fieldToJsonSchema(fdef, spec);
-      if (!(fname in fieldPolicies)) {
+      if (!Object.hasOwn(fieldPolicies, fname)) {
         itemReq.push(fname);
       }
     }
@@ -151,13 +167,14 @@ export function emitOpenApi(spec: SrvSpec): string {
     }
 
     const hasRequiredParams = paramReq.length > 0;
-    const maxLimit = vdef.query_limits?.max_limit ?? fromEnt.query_limits?.max_limit ?? 100;
+    const maxLimit = (vdef.query_limits ?? fromEnt.query_limits)?.max_limit ?? 100;
 
     paths[`/v1/views/${vname}`] = {
       post: {
         operationId: `view_${vname}`,
         summary: `Query view ${vname} (from ${vdef.from})`,
         "x-srv-clients": vdef.clients,
+        security: buildSecurity(spec, vdef.clients),
         requestBody: {
           required: hasRequiredParams,
           content: {
@@ -167,6 +184,7 @@ export function emitOpenApi(spec: SrvSpec): string {
                 properties: {
                   params: {
                     type: "object",
+                    additionalProperties: false,
                     properties: paramProps,
                     ...(hasRequiredParams ? { required: paramReq } : {}),
                   },
@@ -231,9 +249,7 @@ export function emitOpenApi(spec: SrvSpec): string {
     };
   }
 
-  for (const [cname, cdef] of Object.entries(spec.commands).sort(([a], [b]) =>
-    a.localeCompare(b),
-  )) {
+  for (const [cname, cdef] of Object.entries(spec.commands).sort(([a], [b]) => byCodeUnit(a, b))) {
     const inProps: Record<string, unknown> = {};
     const inReq: string[] = [];
     for (const [k, fdef] of Object.entries(cdef.input)) {
@@ -298,7 +314,7 @@ export function emitOpenApi(spec: SrvSpec): string {
 
     for (const [errCode, status] of Object.entries(cdef.errors)) {
       const s = String(status);
-      if (!(s in responses)) {
+      if (!Object.hasOwn(responses, s)) {
         responses[s] = problemResponseRef(`${errCode} (RFC 9457)`);
       }
     }
@@ -308,6 +324,7 @@ export function emitOpenApi(spec: SrvSpec): string {
         operationId: `command_${cname}`,
         summary: `Execute command ${cname}`,
         "x-srv-clients": cdef.clients,
+        security: buildSecurity(spec, cdef.clients),
         "x-srv-idempotency": cdef.idempotency,
         parameters:
           cdef.idempotency !== "none"
@@ -326,6 +343,7 @@ export function emitOpenApi(spec: SrvSpec): string {
             "application/json": {
               schema: {
                 type: "object",
+                additionalProperties: false,
                 properties: inProps,
                 ...(inReq.length > 0 ? { required: inReq } : {}),
               },
@@ -377,6 +395,7 @@ export function emitOpenApi(spec: SrvSpec): string {
             },
           },
           "401": problemResponseRef("Unauthorized (RFC 9457)"),
+          "403": problemResponseRef("Forbidden / ClientNotAllowed (RFC 9457)"),
           "404": problemResponseRef("ChoiceSetNotFound (RFC 9457)"),
         },
       },
@@ -562,6 +581,7 @@ export function emitOpenApi(spec: SrvSpec): string {
               required: ["field", "message"],
             },
           },
+          error_id: { type: "string", format: "uuid" },
         },
         required: ["type", "title", "status", "detail", "code"],
       },

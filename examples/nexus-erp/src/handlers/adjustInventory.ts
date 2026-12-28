@@ -10,10 +10,12 @@ export const adjustInventory: AdjustInventoryHandler = async (input, ctx) => {
   if (!product || product.tenant_id !== input.tenant_id) {
     throw new SrvDomainError("ProductNotFound", 404, "Product not found.");
   }
-  let stock = await ctx.tx.InventoryStock.findOne({
+  const known = await ctx.tx.InventoryStock.findOne({
     warehouse_id: wh.id,
     product_id: product.id,
   });
+  // Lock before reading the quantity, so two adjustments cannot start from the same number.
+  let stock = known && (await ctx.tx.InventoryStock.findByIdForUpdate(known.id));
   const currentQty = stock?.on_hand_qty ?? 0;
   const delta = input.movement_type === "outbound" ? -input.quantity : input.quantity;
   const nextQty = currentQty + delta;

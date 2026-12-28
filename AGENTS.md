@@ -9,16 +9,15 @@ This repository implements the **frozen** `srv/1` backend DSL (`format: "srv/1"`
    - `srv check dist/srv.json --json`
    - `srv gen --spec-json dist/srv.json --out gen --dialect sqlite`
 3. When evolving an existing spec, run:
-   - `srv diff <old.srv.json> dist/srv.json --fail-on-security-review`
+   - `srv diff --base-git HEAD dist/srv.json --fail-on-security-review`
    - Any `AGENT_EXPOSED`, `PUBLIC_ACCESS_ADDED`, `AUTH_METHOD_WEAKENED`, `CHOICE_SET_ROLES_WIDENED`, or `POLICY_WIDENED` change requires explicit human approval.
 4. Implement or update command business logic ONLY in `src/handlers/*.ts`.
 5. Test handlers through the real 10-step pipeline using `createTestHarness` from `gen/testing.ts` (in-memory SQLite, zero mocks).
 6. Verify before finishing:
-   - `pnpm.cmd -r build` (or `pnpm -r build` outside PowerShell)
-   - `pnpm.cmd typecheck`
-   - `pnpm.cmd lint`
+   - `pnpm check` (`pnpm.cmd check` in PowerShell): build, generated files up to date, types, lint, tests
    - `srv test-auth dist/srv.json --snapshot srv.auth-matrix.snap.json`
-   - `pnpm.cmd test`
+   - After a change in `packages/srv-codegen` or `packages/srv-spec`: `pnpm gen:all` first, and review the diff in `gen/`.
+   - In this repository `srv` is `node packages/srv-cli/bin/srv.js`, or `pnpm --filter <app> srv:build` and the matching scripts.
 
 ## Forbidden Without Explicit Human Approval
 - Do NOT hand-edit `gen/*` or `dist/srv.json` (auto-generated).

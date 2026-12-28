@@ -494,6 +494,86 @@ describe("ledger-vault E2E", () => {
     }
   });
 
+  it("lets only members create accounts, counterparties and transfers in an organization", async () => {
+    const { ports } = makeMockedPorts();
+    const w = await seedStandardWorld(ports);
+    try {
+      const as = (u: { id: string }, role: "treasurer" | "analyst") =>
+        w.h.asActor({ id: u.id, role, clientId: "treasury_web" });
+      const strangerAnalyst = await w.h.seedUser({
+        email: "analyst.b@vault.test",
+        name: "Analyst B",
+        role: "analyst",
+      });
+      const { organization_id, legal_entity_id } = w.orgs.orgA;
+      const calls = [
+        [
+          "createTreasuryAccount",
+          {
+            organization_id,
+            legal_entity_id,
+            code: "ALP-NEW",
+            name: "New",
+            currency: "USD",
+            account_type: "operating",
+          },
+          as(w.users.treasurerB, "treasurer"),
+          as(w.users.treasurerA, "treasurer"),
+        ],
+        [
+          "registerCounterparty",
+          {
+            organization_id,
+            code: "CP-NEW",
+            name: "New",
+            routing_code: "021000021",
+            account_number_last4: "1234",
+            country: "US",
+            bank_iban: "US89370400440532013000",
+          },
+          as(strangerAnalyst, "analyst"),
+          as(w.users.analystA, "analyst"),
+        ],
+        [
+          "initiateTransfer",
+          {
+            organization_id,
+            reference_code: "TRF-NEW",
+            from_account_code: "ALP-OPS-01",
+            to_account_code: "ALP-RES-01",
+            amount_cents: 1_000,
+            currency: "USD",
+          },
+          as(w.users.treasurerB, "treasurer"),
+          as(w.users.treasurerA, "treasurer"),
+        ],
+      ] as const;
+      const reserved = async () =>
+        (
+          await w.h.db.query<{ reserved_cents: number }>(
+            `SELECT reserved_cents FROM "treasury_account" WHERE code = 'ALP-OPS-01'`,
+          )
+        )[0]?.reserved_cents;
+      for (const [name, input, stranger, member] of calls) {
+        const denied = await stranger.command(name, input, { idempotencyKey: `out-${name}` });
+        expect(denied.status, name).toBe(403);
+        expect(await reserved()).toBe(0);
+        const ok = await member.command(name, input, { idempotencyKey: `in-${name}` });
+        expect(ok.status, name).toBe(200);
+      }
+      // An unknown organization looks the same as one you are not a member of.
+      const [name, input, , member] = calls[0];
+      const unknown = await member.command<{ detail: string }>(
+        name,
+        { ...input, organization_id: w.users.admin.id },
+        { idempotencyKey: "unknown-org" },
+      );
+      expect(unknown.status).toBe(403);
+    } finally {
+      await w.h.close();
+    }
+  });
+
   it("enforces Separation of Duties (forbid.owner('created_by_id')) on approval and rejection", async () => {
     const { ports } = makeMockedPorts();
     const w = await seedStandardWorld(ports);
@@ -959,6 +1039,48 @@ describe("ledger-vault E2E", () => {
     }
   });
 
+  it("does not settle from an account that was frozen after approval, and sends no wire", async () => {
+    const { ports, executeWire } = makeMockedPorts();
+    const w = await seedStandardWorld(ports);
+    try {
+      const caller = (id: string, role: "treasurer" | "approver" | "admin") =>
+        w.h.asActor({ id, role, clientId: "treasury_web" });
+      const treasurer = caller(w.users.treasurerA.id, "treasurer");
+      const steps = [
+        await treasurer.command(
+          "initiateTransfer",
+          {
+            organization_id: w.orgs.orgA.organization_id,
+            reference_code: "TRF-FRZ-0001",
+            from_account_code: "ALP-OPS-01",
+            to_account_code: "ALP-RES-01",
+            amount_cents: 100,
+            currency: "USD",
+          },
+          { idempotencyKey: "frz-1" },
+        ),
+        await caller(w.users.approverA.id, "approver").command(
+          "approveTransfer",
+          { reference_code: "TRF-FRZ-0001", expected_version: 1 },
+          { idempotencyKey: "frz-2" },
+        ),
+      ];
+      expect(steps.map((s) => s.status)).toEqual([200, 200]);
+      await w.h.db.execute(`UPDATE "treasury_account" SET "status" = 'frozen' WHERE "code" = ?`, [
+        "ALP-OPS-01",
+      ]);
+      const settle = await treasurer.command<{ code: string }>(
+        "settleTransfer",
+        { reference_code: "TRF-FRZ-0001", expected_version: 2 },
+        { idempotencyKey: "frz-3" },
+      );
+      expect(settle.body.code).toBe("AccountFrozen");
+      expect(executeWire).not.toHaveBeenCalled();
+    } finally {
+      await w.h.close();
+    }
+  });
+
   it("caches WireSettlementPort domain error rejection on replay", async () => {
     const { ports, executeWire } = makeMockedPorts({
       WireSettlementPort: {
@@ -1032,7 +1154,7 @@ describe("ledger-vault E2E", () => {
     expect(run.result.exitCode).toBe(0);
     expect(run.report.valid).toBe(true);
     expect(run.report.snapshotStatus).toBe("matched");
-    expect(run.report.invariants.length).toBe(117);
+    expect(run.report.invariants.length).toBe(121);
     expect(run.report.invariants.every((inv) => inv.ok)).toBe(true);
 
     const snap = JSON.parse(readFileSync(snapPath, "utf8")) as {

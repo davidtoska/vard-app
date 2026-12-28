@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS "_srv_options" (
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );
 
@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );
 
@@ -34,15 +34,18 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );
+
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
 
 CREATE TABLE IF NOT EXISTS "user" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
   "role" TEXT NOT NULL DEFAULT 'buyer',
@@ -51,9 +54,9 @@ CREATE TABLE IF NOT EXISTS "user" (
 
 CREATE TABLE IF NOT EXISTS "store" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "owner_id" UUID NOT NULL,
   "slug" TEXT NOT NULL UNIQUE,
@@ -71,9 +74,9 @@ CREATE INDEX IF NOT EXISTS "idx_store_owner_id" ON "store" ("owner_id");
 
 CREATE TABLE IF NOT EXISTS "order" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "buyer_id" UUID NOT NULL,
   "store_id" UUID NOT NULL,
@@ -81,10 +84,10 @@ CREATE TABLE IF NOT EXISTS "order" (
   "shipping_tier_id" UUID NOT NULL,
   "order_number" TEXT NOT NULL UNIQUE,
   "status" TEXT NOT NULL DEFAULT 'pending',
-  "total_cents" INTEGER NOT NULL,
+  "total_cents" BIGINT NOT NULL,
   "currency" TEXT NOT NULL DEFAULT 'USD',
   "shipping_address" TEXT NOT NULL,
-  "shipped_at" TIMESTAMPTZ,
+  "shipped_at" TIMESTAMPTZ(3),
   "support_note" TEXT,
   CHECK ("status" IN ('pending', 'confirmed', 'shipped', 'delivered', 'cancelled', 'refunded')),
   CONSTRAINT "chk_order_total_non_negative" CHECK (("total_cents" >= 0)),
@@ -103,9 +106,9 @@ CREATE INDEX IF NOT EXISTS "idx_order_shipping_tier_id" ON "order" ("shipping_ti
 
 CREATE TABLE IF NOT EXISTS "dispute" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "order_id" UUID NOT NULL,
   "opened_by_id" UUID NOT NULL,
@@ -124,9 +127,9 @@ CREATE INDEX IF NOT EXISTS "idx_dispute_opened_by_id" ON "dispute" ("opened_by_i
 
 CREATE TABLE IF NOT EXISTS "product" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "store_id" UUID NOT NULL,
   "seller_id" UUID NOT NULL,
@@ -135,10 +138,10 @@ CREATE TABLE IF NOT EXISTS "product" (
   "title" TEXT NOT NULL,
   "description" TEXT,
   "status" TEXT NOT NULL DEFAULT 'draft',
-  "price_cents" INTEGER NOT NULL,
-  "wholesale_cost_cents" INTEGER,
-  "stock_qty" INTEGER NOT NULL DEFAULT 0,
-  "featured_rank" INTEGER,
+  "price_cents" BIGINT NOT NULL,
+  "wholesale_cost_cents" BIGINT,
+  "stock_qty" BIGINT NOT NULL DEFAULT 0,
+  "featured_rank" BIGINT,
   "moderation_note" TEXT,
   CHECK ("status" IN ('draft', 'active', 'paused', 'flagged', 'archived')),
   CONSTRAINT "chk_product_price_non_negative" CHECK (("price_cents" >= 0)),
@@ -156,9 +159,9 @@ CREATE INDEX IF NOT EXISTS "idx_product_category_id" ON "product" ("category_id"
 
 CREATE TABLE IF NOT EXISTS "moderation_action" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "product_id" UUID NOT NULL,
   "moderator_id" UUID NOT NULL,
@@ -176,15 +179,15 @@ CREATE INDEX IF NOT EXISTS "idx_moderation_action_moderator_id" ON "moderation_a
 
 CREATE TABLE IF NOT EXISTS "order_item" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "order_id" UUID NOT NULL,
   "product_id" UUID NOT NULL,
-  "quantity" INTEGER NOT NULL,
-  "unit_price_cents" INTEGER NOT NULL,
-  "line_total_cents" INTEGER NOT NULL,
+  "quantity" BIGINT NOT NULL,
+  "unit_price_cents" BIGINT NOT NULL,
+  "line_total_cents" BIGINT NOT NULL,
   CONSTRAINT "chk_order_item_line_total_non_negative" CHECK (("line_total_cents" >= 0)),
   CONSTRAINT "chk_order_item_quantity_positive" CHECK (("quantity" >= 1)),
   CONSTRAINT "chk_order_item_unit_price_non_negative" CHECK (("unit_price_cents" >= 0)),
@@ -199,9 +202,9 @@ CREATE INDEX IF NOT EXISTS "idx_order_item_product_id" ON "order_item" ("product
 
 CREATE TABLE IF NOT EXISTS "public_inquiry" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "product_id" UUID,
   "contact_email" TEXT NOT NULL,
   "contact_name" TEXT NOT NULL,
@@ -217,13 +220,13 @@ CREATE INDEX IF NOT EXISTS "idx_public_inquiry_product_id" ON "public_inquiry" (
 
 CREATE TABLE IF NOT EXISTS "review" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "product_id" UUID NOT NULL,
   "author_id" UUID NOT NULL,
-  "rating" INTEGER NOT NULL,
+  "rating" BIGINT NOT NULL,
   "title" TEXT NOT NULL,
   "body" TEXT,
   "status" TEXT NOT NULL DEFAULT 'published',
@@ -241,16 +244,16 @@ CREATE INDEX IF NOT EXISTS "idx_review_author_id" ON "review" ("author_id");
 
 CREATE TABLE IF NOT EXISTS "seller_payout" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "store_id" UUID NOT NULL,
   "seller_id" UUID NOT NULL,
-  "amount_cents" INTEGER NOT NULL,
+  "amount_cents" BIGINT NOT NULL,
   "currency" TEXT NOT NULL DEFAULT 'USD',
   "reference_code" TEXT NOT NULL UNIQUE,
-  "paid_at" TIMESTAMPTZ,
+  "paid_at" TIMESTAMPTZ(3),
   CONSTRAINT "chk_seller_payout_amount_non_negative" CHECK (("amount_cents" >= 0)),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("store_id") REFERENCES "store"("id") ON DELETE RESTRICT,
@@ -263,16 +266,16 @@ CREATE INDEX IF NOT EXISTS "idx_seller_payout_seller_id" ON "seller_payout" ("se
 
 CREATE TABLE IF NOT EXISTS "shipment" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "order_id" UUID NOT NULL,
   "shipping_tier_id" UUID NOT NULL,
   "carrier" TEXT NOT NULL,
   "tracking_number" TEXT NOT NULL UNIQUE,
-  "dispatched_at" TIMESTAMPTZ,
-  "delivered_at" TIMESTAMPTZ,
+  "dispatched_at" TIMESTAMPTZ(3),
+  "delivered_at" TIMESTAMPTZ(3),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("order_id") REFERENCES "order"("id") ON DELETE CASCADE,
   FOREIGN KEY ("shipping_tier_id") REFERENCES "_srv_options"("id")

@@ -29,6 +29,8 @@ export interface ProblemDetails {
   detail: string;
   code: string;
   errors?: Array<{ field: string; message: string }>;
+  /** Present on 500 responses; the same id is passed to onError. */
+  error_id?: string;
 }
 
 export interface SrvOptionRow {
@@ -835,6 +837,13 @@ export class ClinicalNoteNotFoundError extends SrvDomainError {
   }
 }
 
+export class DoctorConflictError extends SrvDomainError {
+  constructor(message = "DoctorConflict") {
+    super("DoctorConflict", 409, message);
+    this.name = "DoctorConflictError";
+  }
+}
+
 export class DoctorNotFoundError extends SrvDomainError {
   constructor(message = "DoctorNotFound") {
     super("DoctorNotFound", 404, message);
@@ -909,6 +918,13 @@ export class InvoiceNotFoundError extends SrvDomainError {
   constructor(message = "InvoiceNotFound") {
     super("InvoiceNotFound", 404, message);
     this.name = "InvoiceNotFoundError";
+  }
+}
+
+export class InvoiceNotPayableError extends SrvDomainError {
+  constructor(message = "InvoiceNotPayable") {
+    super("InvoiceNotPayable", 409, message);
+    this.name = "InvoiceNotPayableError";
   }
 }
 

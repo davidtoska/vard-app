@@ -30,6 +30,8 @@ export interface ProblemDetails {
   detail: string;
   code: string;
   errors?: Array<{ field: string; message: string }>;
+  /** Present on 500 responses; the same id is passed to onError. */
+  error_id?: string;
 }
 
 export interface SrvOptionRow {
@@ -2151,6 +2153,13 @@ export class CustomerNotFoundError extends SrvDomainError {
   constructor(message = "CustomerNotFound") {
     super("CustomerNotFound", 404, message);
     this.name = "CustomerNotFoundError";
+  }
+}
+
+export class DepartmentNotFoundError extends SrvDomainError {
+  constructor(message = "DepartmentNotFound") {
+    super("DepartmentNotFound", 404, message);
+    this.name = "DepartmentNotFoundError";
   }
 }
 

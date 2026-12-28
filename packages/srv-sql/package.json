@@ -1,6 +1,7 @@
 {
   "name": "@srv/sql",
   "version": "1.0.0",
+  "private": true,
   "description": "ExprIR-to-SQL compiler, Guarded CTE engine with __vis_* side-channel protection, DDL generator (SQLite & PostgreSQL 18), and DB adapters.",
   "type": "module",
   "main": "./dist/index.js",
@@ -20,5 +21,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   }
 }

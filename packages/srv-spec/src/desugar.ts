@@ -3,8 +3,10 @@ import {
   type CommandDef,
   type EntityDef,
   type EventDef,
+  type ExprIR,
   type FieldDef,
   type IndexDef,
+  type PolicyBlock,
   type PortDef,
   type RelationDef,
   SRV_OPTION_ENTITY,
@@ -15,6 +17,111 @@ import {
 import type { EntityInput, ServiceDefinition } from "./builders.js";
 import type { FieldBuilder } from "./fields.js";
 import { allow, desugarPolicy } from "./policy.js";
+import { assertShape, type Shape, suggest, toJsonValue } from "./shape.js";
+
+const SHAPES = {
+  service: {
+    required: ["service", "clients", "auth", "entities", "views", "commands"],
+    optional: ["user_entity", "types", "events", "ports"],
+  },
+  user_entity: {
+    required: [],
+    optional: ["fields", "relations", "indexes", "invariants", "visibility"],
+  },
+  entity: {
+    required: ["name", "fields", "visibility"],
+    optional: [
+      "__kind",
+      "table",
+      "track_creator",
+      "relations",
+      "indexes",
+      "invariants",
+      "query_limits",
+    ],
+  },
+  visibility: { required: ["row"], optional: ["fields"] },
+  view: {
+    required: ["name", "from", "access", "fields"],
+    optional: [
+      "__kind",
+      "clients",
+      "params",
+      "where",
+      "row_scope",
+      "include",
+      "sort_by",
+      "query_limits",
+    ],
+  },
+  where: { required: ["field", "op", "param"], optional: ["optional"] },
+  command: {
+    required: ["name", "access", "input", "output"],
+    optional: [
+      "__kind",
+      "clients",
+      "idempotency",
+      "idempotency_ttl_seconds",
+      "cache_domain_errors",
+      "errors",
+      "target",
+      "reads",
+      "writes",
+      "emits",
+      "uses_ports",
+    ],
+  },
+  target: {
+    required: ["name", "entity", "by", "not_found_error"],
+    optional: ["field", "lock", "optimistic_lock_param", "on_not_found", "conflict_error"],
+  },
+  index: { required: ["fields"], optional: ["unique"] },
+} satisfies Record<string, Shape>;
+
+/** Columns every entity gets. Redefining one would silently drop its system behavior. */
+const SYSTEM_FIELDS = ["id", "created_at", "updated_at", "version", "created_by_id"];
+const BUILTIN_USER_FIELDS = ["email", "name", "role"];
+
+function assertNotReserved(entity: string, field: string, reserved: readonly string[]): void {
+  if (reserved.includes(field)) {
+    throw new Error(
+      `Field "${field}" on entity "${entity}" is built in and cannot be redefined. Give the column another name.`,
+    );
+  }
+}
+
+function assertNoRelationCollision(
+  entity: string,
+  fields: Record<string, FieldDef>,
+  relations: Record<string, RelationDef>,
+): void {
+  for (const [rname, rdef] of Object.entries(relations)) {
+    if (Object.hasOwn(fields, rname)) {
+      throw new Error(
+        `Entity "${entity}" has both a field "${rname}" and a relation "${rname}" (from "${rdef.foreign_key}"). Rename the field.`,
+      );
+    }
+  }
+}
+
+function addHasMany(
+  entity: string,
+  relations: Record<string, RelationDef>,
+  inputs: EntityInput["relations"],
+): void {
+  for (const [rname, rinput] of Object.entries(inputs ?? {})) {
+    if (Object.hasOwn(relations, rname)) {
+      throw new Error(
+        `Relation "${rname}" on entity "${entity}" collides with the belongs_to relation derived from "${relations[rname]!.foreign_key}". Rename the has_many relation.`,
+      );
+    }
+    relations[rname] = {
+      kind: "has_many",
+      target: entityName(rinput.target),
+      foreign_key: rinput.foreignKey,
+    };
+  }
+}
 
 function toSnakeCase(name: string): string {
   return name
@@ -39,7 +146,12 @@ function fieldBuilderToDef(
   fb: FieldBuilder,
   mode: "entity" | "param" | "io",
   enumNames: Set<string>,
+  entityNames: Set<string>,
+  where: string,
 ): FieldDef {
+  if (fb?.__kind !== "field") {
+    throw new Error(`${where} must be a field builder such as f.string().`);
+  }
   const d = fb._data;
   const def: FieldDef = {
     type: d.type,
@@ -48,6 +160,10 @@ function fieldBuilderToDef(
   if (d.isRef && d.refTargetName) {
     if (d.refTargetKind === "enum" || enumNames.has(d.refTargetName)) {
       def.type = d.refTargetName;
+    } else if (!entityNames.has(d.refTargetName)) {
+      throw new Error(
+        `${where} references unknown entity or enum "${d.refTargetName}".${suggest(d.refTargetName, [...entityNames, ...enumNames])}`,
+      );
     } else {
       def.type = "uuid";
     }
@@ -56,7 +172,11 @@ function fieldBuilderToDef(
   if (mode === "entity") {
     if (d.nullable) def.nullable = true;
     if (d.unique) def.unique = true;
-    if (d.optimisticLock) def.optimistic_lock = true;
+    if (d.optimisticLock) {
+      throw new Error(
+        `${where}: .optimisticLock() is not needed. Every entity already has "version" as its lock field, and optimistic_lock_param is compared with it.`,
+      );
+    }
     if (d.renamedFrom) def.renamed_from = d.renamedFrom;
     if (d.deprecated) def.deprecated = true;
   } else {
@@ -102,6 +222,62 @@ function collectIncludedEntities(
   }
 }
 
+/** Adds every entity an exists() in the expression traverses. */
+function collectExistsEntities(
+  spec: SrvSpec,
+  start: string,
+  node: ExprIR,
+  aliases: Map<string, string>,
+  acc: Set<string>,
+): void {
+  if ("lit" in node || "var" in node) return;
+  switch (node.op) {
+    case "and":
+    case "or":
+      for (const a of node.args) collectExistsEntities(spec, start, a, aliases, acc);
+      return;
+    case "not":
+    case "is_null":
+      collectExistsEntities(spec, start, node.arg, aliases, acc);
+      return;
+    case "exists": {
+      let cur = (node.root && aliases.get(node.root)) || start;
+      for (const hop of node.relation.split(".")) {
+        const relations = spec.entities[cur]?.relations;
+        const rel = relations && Object.hasOwn(relations, hop) ? relations[hop] : undefined;
+        if (!rel) return;
+        acc.add(rel.target);
+        if (rel.target === SRV_OPTION_ENTITY) return;
+        cur = rel.target;
+      }
+      collectExistsEntities(spec, start, node.where, new Map(aliases).set(node.alias, cur), acc);
+      return;
+    }
+    default:
+      collectExistsEntities(spec, start, node.left, aliases, acc);
+      collectExistsEntities(spec, start, node.right, aliases, acc);
+  }
+}
+
+/** Every entity whose rows can change what a view returns: data it reads and policies it applies. */
+function collectViewDependencies(spec: SrvSpec, viewDef: ViewDef): Set<string> {
+  const read = new Set<string>([viewDef.from]);
+  collectIncludedEntities(spec, viewDef.from, viewDef.include, read);
+  const deps = new Set(read);
+  const visit = (start: string, policy: PolicyBlock | undefined) => {
+    for (const node of [...(policy?.permit ?? []), ...(policy?.forbid ?? [])]) {
+      collectExistsEntities(spec, start, node, new Map(), deps);
+    }
+  };
+  visit(viewDef.from, viewDef.row_scope);
+  for (const name of read) {
+    const visibility = spec.entities[name]?.visibility;
+    visit(name, visibility?.row);
+    for (const policy of Object.values(visibility?.fields ?? {})) visit(name, policy);
+  }
+  return deps;
+}
+
 function isEntityInput(def: ServiceDefinition | SrvSpec): def is ServiceDefinition {
   return !("format" in def && def.format === "srv/1");
 }
@@ -131,7 +307,25 @@ function uniqueSorted(values: string[]): string[] {
  */
 export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
   if (!isEntityInput(def)) {
-    return def;
+    return toJsonValue(def) as SrvSpec;
+  }
+
+  assertShape("defineService()", def, SHAPES.service);
+  for (const ent of def.entities) {
+    assertShape(`entity("${ent.name}")`, ent, SHAPES.entity);
+    assertShape(`entity("${ent.name}").visibility`, ent.visibility, SHAPES.visibility);
+    for (const idx of ent.indexes ?? []) {
+      assertShape(`entity("${ent.name}").indexes[]`, idx, SHAPES.index);
+    }
+  }
+  if (def.user_entity) assertShape("user_entity", def.user_entity, SHAPES.user_entity);
+  for (const v of def.views) {
+    assertShape(`view("${v.name}")`, v, SHAPES.view);
+    for (const w of v.where ?? []) assertShape(`view("${v.name}").where[]`, w, SHAPES.where);
+  }
+  for (const c of def.commands) {
+    assertShape(`command("${c.name}")`, c, SHAPES.command);
+    if (c.target) assertShape(`command("${c.name}").target`, c.target, SHAPES.target);
   }
 
   assertUniqueNames(def.types, "enum type", "types");
@@ -142,18 +336,27 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
   assertUniqueNames(def.ports, "port", "ports");
 
   const enumNames = new Set((def.types ?? []).map((t) => t.name));
-  const choiceSets: Record<string, ChoiceSetDef> = {};
+  const entityNames = new Set(["User", ...def.entities.map((ent) => ent.name)]);
+  const choiceRoleLists = new Map<string, string[][]>();
 
   const registerChoiceSet = (key: string, managedByRoles?: string[]) => {
-    const existing = choiceSets[key];
-    if (!existing) {
-      choiceSets[key] = {
-        key,
-        managed_by_roles: uniqueSorted(managedByRoles ? [...managedByRoles] : ["admin"]),
-      };
-    } else if (managedByRoles && managedByRoles.length > 0) {
-      existing.managed_by_roles = uniqueSorted([...existing.managed_by_roles, ...managedByRoles]);
+    const lists = choiceRoleLists.get(key) ?? [];
+    if (managedByRoles !== undefined) lists.push(uniqueSorted(managedByRoles));
+    choiceRoleLists.set(key, lists);
+  };
+
+  /** Converts a builder and records the choice set it mentions, wherever in the spec it is used. */
+  const toDef = (fb: FieldBuilder, mode: "entity" | "param" | "io", where: string): FieldDef => {
+    const out = fieldBuilderToDef(fb, mode, enumNames, entityNames, where);
+    if (fb._data.choiceSetKey) {
+      registerChoiceSet(fb._data.choiceSetKey, fb._data.choiceManagedByRoles);
     }
+    if (mode === "entity" && fb._data.onDelete && !where.endsWith('_id"')) {
+      throw new Error(
+        `${where} uses .onDelete(), which only takes effect on columns named "<relation>_id". Rename the field.`,
+      );
+    }
+    return out;
   };
 
   // Default clients (all with default_exposed: true)
@@ -176,6 +379,11 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
 
   // Check if User is explicitly defined; otherwise synthesize built-in User entity
   const hasExplicitUser = def.entities.some((e) => e.name === "User");
+  if (hasExplicitUser && def.user_entity) {
+    throw new Error(
+      'user_entity is ignored when entities contains an explicit entity("User"). Move its fields and visibility into entity("User", ...).',
+    );
+  }
   if (!hasExplicitUser) {
     const userFields: Record<string, FieldDef> = {
       id: { type: "uuid", primary: true, generated: "uuidv7", system: true },
@@ -192,9 +400,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
 
     if (def.user_entity?.fields) {
       for (const [fname, fb] of Object.entries(def.user_entity.fields)) {
-        const fdef = fieldBuilderToDef(fb, "entity", enumNames);
+        assertNotReserved("User", fname, [...SYSTEM_FIELDS, ...BUILTIN_USER_FIELDS]);
+        const fdef = toDef(fb, "entity", `Field "User.${fname}"`);
         if (fb._data.choiceSetKey) {
-          registerChoiceSet(fb._data.choiceSetKey, fb._data.choiceManagedByRoles);
           fdef.references = { entity: SRV_OPTION_ENTITY, field: "id" };
           if (fname.endsWith("_id")) {
             userRelations[fname.slice(0, -3)] = {
@@ -209,6 +417,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
         } else if (
           fb._data.isRef &&
           fb._data.refTargetName &&
+          fb._data.refTargetKind !== "enum" &&
           !enumNames.has(fb._data.refTargetName)
         ) {
           fdef.references = { entity: fb._data.refTargetName, field: "id" };
@@ -224,6 +433,12 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
         }
         userFields[fname] = fdef;
       }
+    }
+
+    addHasMany("User", userRelations, def.user_entity?.relations);
+    assertNoRelationCollision("User", userFields, userRelations);
+    for (const idx of def.user_entity?.indexes ?? []) {
+      userIndexes.push({ fields: [...idx.fields], ...(idx.unique ? { unique: true } : {}) });
     }
 
     const userFieldVis: Record<string, ReturnType<typeof desugarPolicy>> = {
@@ -248,6 +463,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     };
     if (Object.keys(userRelations).length > 0) builtInUser.relations = sortKeys(userRelations);
     if (userIndexes.length > 0) builtInUser.indexes = userIndexes;
+    if (def.user_entity?.invariants && Object.keys(def.user_entity.invariants).length > 0) {
+      builtInUser.invariants = sortKeys(def.user_entity.invariants);
+    }
     entities.User = builtInUser;
   }
 
@@ -288,10 +506,10 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     }
 
     for (const [fname, fb] of Object.entries(ent.fields)) {
-      const fdef = fieldBuilderToDef(fb, "entity", enumNames);
+      assertNotReserved(ent.name, fname, SYSTEM_FIELDS);
+      const fdef = toDef(fb, "entity", `Field "${ent.name}.${fname}"`);
 
       if (fb._data.choiceSetKey) {
-        registerChoiceSet(fb._data.choiceSetKey, fb._data.choiceManagedByRoles);
         fdef.references = { entity: SRV_OPTION_ENTITY, field: "id" };
         if (fname.endsWith("_id")) {
           const relName = fname.slice(0, -3);
@@ -330,15 +548,8 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
       fields[fname] = fdef;
     }
 
-    if (ent.relations) {
-      for (const [rname, rinput] of Object.entries(ent.relations)) {
-        relations[rname] = {
-          kind: "has_many",
-          target: entityName(rinput.target),
-          foreign_key: rinput.foreignKey,
-        };
-      }
-    }
+    addHasMany(ent.name, relations, ent.relations);
+    assertNoRelationCollision(ent.name, fields, relations);
 
     if (ent.indexes) {
       for (const idx of ent.indexes) {
@@ -351,6 +562,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
       for (const [fname, pol] of Object.entries(ent.visibility.fields)) {
         visFields[fname] = desugarPolicy(pol, "entity");
       }
+    }
+    if (ent.name === "User" && fields.email && !visFields.email) {
+      visFields.email = desugarPolicy(allow.any(allow.self(), allow.role("admin")), "entity");
     }
 
     const entityDef: EntityDef = {
@@ -383,10 +597,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     if (v.params && Object.keys(v.params).length > 0) {
       const params: Record<string, FieldDef> = {};
       for (const [pname, fb] of Object.entries(v.params)) {
-        params[pname] = fieldBuilderToDef(fb, "param", enumNames);
-        if (fb._data.choiceSetKey) {
-          registerChoiceSet(fb._data.choiceSetKey, fb._data.choiceManagedByRoles);
-        }
+        params[pname] = toDef(fb, "param", `Param "${v.name}.${pname}"`);
       }
       viewDef.params = params;
     }
@@ -402,7 +613,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
       viewDef.row_scope = desugarPolicy(v.row_scope, "view_scope");
     }
     if (v.include && Object.keys(v.include).length > 0) {
-      viewDef.include = structuredClone(v.include);
+      viewDef.include = v.include;
     }
     if (v.sort_by && v.sort_by.length > 0) {
       viewDef.sort_by = [...v.sort_by];
@@ -418,7 +629,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
   for (const ev of def.events ?? []) {
     const payload: Record<string, FieldDef> = {};
     for (const [pname, fb] of Object.entries(ev.payload)) {
-      payload[pname] = fieldBuilderToDef(fb, "io", enumNames);
+      payload[pname] = toDef(fb, "io", `Payload field "${ev.name}.${pname}"`);
     }
     events[ev.name] = { payload };
   }
@@ -430,10 +641,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     for (const [mname, mdef] of Object.entries(p.methods)) {
       const input: Record<string, FieldDef> = {};
       const output: Record<string, FieldDef> = {};
-      for (const [k, fb] of Object.entries(mdef.input))
-        input[k] = fieldBuilderToDef(fb, "io", enumNames);
-      for (const [k, fb] of Object.entries(mdef.output))
-        output[k] = fieldBuilderToDef(fb, "io", enumNames);
+      const at = `Port field "${p.name}.${mname}`;
+      for (const [k, fb] of Object.entries(mdef.input)) input[k] = toDef(fb, "io", `${at}.${k}"`);
+      for (const [k, fb] of Object.entries(mdef.output)) output[k] = toDef(fb, "io", `${at}.${k}"`);
       methods[mname] = { input, output };
     }
     ports[p.name] = { methods };
@@ -444,14 +654,11 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
   for (const c of def.commands) {
     const input: Record<string, FieldDef> = {};
     for (const [k, fb] of Object.entries(c.input)) {
-      input[k] = fieldBuilderToDef(fb, "io", enumNames);
-      if (fb._data.choiceSetKey) {
-        registerChoiceSet(fb._data.choiceSetKey, fb._data.choiceManagedByRoles);
-      }
+      input[k] = toDef(fb, "io", `Input "${c.name}.${k}"`);
     }
     const output: Record<string, FieldDef> = {};
     for (const [k, fb] of Object.entries(c.output)) {
-      output[k] = fieldBuilderToDef(fb, "io", enumNames);
+      output[k] = toDef(fb, "io", `Output "${c.name}.${k}"`);
     }
 
     const cmdDef: CommandDef = {
@@ -497,6 +704,18 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     commands[c.name] = cmdDef;
   }
 
+  const choiceSets: Record<string, ChoiceSetDef> = {};
+  for (const [key, lists] of choiceRoleLists) {
+    const first = lists[0] ?? ["admin"];
+    const other = lists.find((l) => l.join(",") !== first.join(","));
+    if (other) {
+      throw new Error(
+        `Choice set "${key}" has conflicting managed_by_roles: [${first.join(", ")}] and [${other.join(", ")}]. Use one list.`,
+      );
+    }
+    choiceSets[key] = { key, managed_by_roles: first };
+  }
+
   // Assemble canonical spec
   const spec: SrvSpec = {
     format: "srv/1",
@@ -515,20 +734,15 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     ...(Object.keys(ports).length > 0 ? { ports: sortKeys(ports) } : {}),
   };
 
-  // Auto-derive invalidation_map by intersecting command.writes with view.from & view.include
+  // Auto-derive invalidation_map by intersecting command.writes with everything a view depends on
   const invalidationMap: Record<string, string[]> = {};
   for (const [cmdName, cmdDef] of Object.entries(spec.commands)) {
     const writesSet = new Set(cmdDef.writes);
     if (writesSet.size === 0) continue;
     const affected: string[] = [];
     for (const [viewName, viewDef] of Object.entries(spec.views)) {
-      const readEntities = new Set<string>([viewDef.from]);
-      collectIncludedEntities(spec, viewDef.from, viewDef.include, readEntities);
-      for (const re of readEntities) {
-        if (writesSet.has(re)) {
-          affected.push(viewName);
-          break;
-        }
+      if ([...collectViewDependencies(spec, viewDef)].some((name) => writesSet.has(name))) {
+        affected.push(viewName);
       }
     }
     if (affected.length > 0) {
@@ -539,5 +753,5 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     spec.derived = { invalidation_map: sortKeys(invalidationMap) };
   }
 
-  return spec;
+  return toJsonValue(spec) as SrvSpec;
 }

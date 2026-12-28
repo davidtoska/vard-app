@@ -88,17 +88,27 @@
       };
     }
 
+    // Strings become text nodes, so data from the server is never parsed as HTML.
+    function el(tag, props = {}, ...children) {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children);
+      return node;
+    }
+    const badge = (text) => el("span", { className: "badge" }, text);
+    const muted = (text) => el("span", { className: "muted" }, text);
+
     function showError(text) {
-      $("msg").innerHTML = text ? `<div class="error">${text}</div>` : "";
+      $("msg").replaceChildren(...(text ? [el("div", { className: "error" }, text)] : []));
     }
 
     async function loadOptions() {
       const res = await fetch("/v1/system/options/task_category", { headers: headers() });
       if (!res.ok) return;
       const data = await res.json();
-      const sel = $("category");
-      sel.innerHTML = `<option value="">(Ingen kategori)</option>` +
-        data.items.map(o => `<option value="${o.id}">${o.label}</option>`).join("");
+      $("category").replaceChildren(
+        el("option", { value: "" }, "(Ingen kategori)"),
+        ...data.items.map((o) => el("option", { value: o.id }, o.label)),
+      );
     }
 
     async function loadTasks() {
@@ -111,35 +121,37 @@
       const data = await res.json();
       if (!res.ok) {
         showError(`${data.code}: ${data.detail}`);
-        $("rows").innerHTML = "";
+        $("rows").replaceChildren();
         return;
       }
-      $("rows").innerHTML = data.items.map(t => {
-        const costCell = !("internal_cost_cents" in t)
-          ? `<span class="muted">(utelatt)</span>`
-          : t.internal_cost_cents === null
-            ? `<span class="muted">null</span>`
-            : `${t.internal_cost_cents}`;
-        const emailCell = !t.assignee
-          ? `<span class="muted">—</span>`
-          : !("email" in t.assignee)
-            ? `${t.assignee.name} <span class="muted">(e-post skjult)</span>`
-            : `${t.assignee.name} (${t.assignee.email})`;
-        const catCell = t.category
-          ? `<span class="badge">${t.category.label}${t.category.active ? "" : " (arkivert)"}</span>`
-          : `<span class="muted">—</span>`;
-        const canArchive = t.status !== "archived";
-        return `<tr>
-          <td><code>${t.id.slice(0, 8)}</code></td>
-          <td>${t.title}</td>
-          <td><span class="badge">${t.status}</span></td>
-          <td>${catCell}</td>
-          <td>${emailCell}</td>
-          <td>${costCell}</td>
-          <td>${t.version}</td>
-          <td>${canArchive ? `<button class="secondary" onclick="archive('${t.id}', ${t.version})">Arkiver</button>` : ""}</td>
-        </tr>`;
-      }).join("");
+      $("rows").replaceChildren(...data.items.map(taskRow));
+    }
+
+    function taskRow(t) {
+      const cost = !("internal_cost_cents" in t)
+        ? muted("(utelatt)")
+        : t.internal_cost_cents === null ? muted("null") : String(t.internal_cost_cents);
+      const assignee = !t.assignee
+        ? [muted("—")]
+        : !("email" in t.assignee)
+          ? [`${t.assignee.name} `, muted("(e-post skjult)")]
+          : [`${t.assignee.name} (${t.assignee.email})`];
+      const category = t.category
+        ? badge(`${t.category.label}${t.category.active ? "" : " (arkivert)"}`)
+        : muted("—");
+      const action = t.status === "archived"
+        ? []
+        : [el("button", { className: "secondary", onclick: () => archive(t.id, t.version) }, "Arkiver")];
+      return el("tr", {},
+        el("td", {}, el("code", {}, t.id.slice(-8))),
+        el("td", {}, t.title),
+        el("td", {}, badge(t.status)),
+        el("td", {}, category),
+        el("td", {}, ...assignee),
+        el("td", {}, cost),
+        el("td", {}, String(t.version)),
+        el("td", {}, ...action),
+      );
     }
 
     async function createTask() {
@@ -166,7 +178,7 @@
       await loadTasks();
     }
 
-    window.archive = async (taskId, version) => {
+    async function archive(taskId, version) {
       showError("");
       const res = await fetch("/v1/commands/archiveTask", {
         method: "POST",
@@ -183,7 +195,7 @@
       $("inv-log").className = "log";
       $("inv-log").textContent = invEntries.slice(0, 5).join("\n");
       await loadTasks();
-    };
+    }
 
     $("token").onchange = () => { loadOptions(); loadTasks(); };
     $("refresh").onclick = () => { loadOptions(); loadTasks(); };

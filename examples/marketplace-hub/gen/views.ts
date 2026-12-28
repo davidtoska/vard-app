@@ -3268,7 +3268,9 @@ export const SRV_SPEC: SrvSpec = {
           "type": "InquiryStatus"
         }
       },
-      "errors": {},
+      "errors": {
+        "ProductNotFound": 404
+      },
       "reads": [
         "Product"
       ],
@@ -3679,6 +3681,34 @@ export interface ViewExecContext {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RFC3339_RE = /^(\d{4}-\d{2}-\d{2})[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
+const MAX_ARRAY_ITEMS = 1000;
+
+/** The one stored form of a timestamp: UTC with milliseconds, so string order is time order. */
+export function canonicalTimestamp(val: unknown): string | null {
+  const day = typeof val === "string" ? RFC3339_RE.exec(val)?.[1] : undefined;
+  if (day === undefined) return null;
+  const midnight = new Date(`${day}T00:00:00.000Z`);
+  // Date rolls 2027-02-30 over to 2 March, so the calendar day is compared as well.
+  if (Number.isNaN(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return null;
+  const ms = Date.parse(val as string);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+export function canonicalizeTimestamps(
+  schema: Record<string, FieldDef>,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...data };
+  for (const [name, def] of Object.entries(schema)) {
+    if (def.type !== "timestamp") continue;
+    const v = out[name];
+    if (Array.isArray(v)) out[name] = v.map((x) => canonicalTimestamp(x) ?? x);
+    else if (typeof v === "string") out[name] = canonicalTimestamp(v) ?? v;
+  }
+  return out;
+}
+
 const REGEX_CACHE = new Map<string, RegExp>();
 
 function getCompiledRegex(pattern: string): RegExp {
@@ -3697,7 +3727,7 @@ function validateScalarValue(
   types: SrvSpec["types"],
   errors: Array<{ field: string; message: string }>,
 ): void {
-  const enumDef = types?.[def.type];
+  const enumDef = types && Object.hasOwn(types, def.type) ? types[def.type] : undefined;
   if (enumDef) {
     if (typeof val !== "string" || !enumDef.values.includes(val)) {
       errors.push({
@@ -3721,8 +3751,8 @@ function validateScalarValue(
       }
       break;
     case "timestamp":
-      if (typeof val !== "string" || Number.isNaN(Date.parse(val))) {
-        errors.push({ field: name, message: `Field "${name}" must be a valid ISO timestamp.` });
+      if (canonicalTimestamp(val) === null) {
+        errors.push({ field: name, message: `Field "${name}" must be an RFC 3339 timestamp with time zone.` });
       }
       break;
     case "string":
@@ -3741,8 +3771,8 @@ function validateScalarValue(
       }
       break;
     case "int":
-      if (typeof val !== "number" || !Number.isInteger(val)) {
-        errors.push({ field: name, message: `Field "${name}" must be an integer.` });
+      if (typeof val !== "number" || !Number.isSafeInteger(val)) {
+        errors.push({ field: name, message: `Field "${name}" must be an integer within ±(2^53 - 1).` });
       } else {
         if (def.constraints?.min !== undefined && val < def.constraints.min) {
           errors.push({ field: name, message: `Minimum value is ${def.constraints.min}.` });
@@ -3753,7 +3783,7 @@ function validateScalarValue(
       }
       break;
     case "float":
-      if (typeof val !== "number" || Number.isNaN(val)) {
+      if (typeof val !== "number" || !Number.isFinite(val)) {
         errors.push({ field: name, message: `Field "${name}" must be a number.` });
       } else {
         if (def.constraints?.min !== undefined && val < def.constraints.min) {
@@ -3776,11 +3806,11 @@ export function applyFieldDefaults(
   schema: Record<string, FieldDef>,
   data: Record<string, unknown>,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...data };
+  const out: Record<string, unknown> = {};
   for (const [name, def] of Object.entries(schema)) {
-    if (out[name] === undefined && def.default !== undefined) {
-      out[name] = def.default;
-    }
+    const v = Object.hasOwn(data, name) ? data[name] : undefined;
+    if (v !== undefined) out[name] = v;
+    else if (def.default !== undefined) out[name] = def.default;
   }
   return out;
 }
@@ -3792,7 +3822,7 @@ export function validateFieldValues(
 ): Array<{ field: string; message: string }> {
   const errors: Array<{ field: string; message: string }> = [];
   for (const [name, def] of Object.entries(schema)) {
-    const val = data[name];
+    const val = Object.hasOwn(data, name) ? data[name] : undefined;
     const isOptional = def.optional === true || def.nullable === true;
     if (val === undefined) {
       if (!isOptional && def.default === undefined) {
@@ -3811,12 +3841,21 @@ export function validateFieldValues(
         errors.push({ field: name, message: `Field "${name}" must be an array.` });
         continue;
       }
+      if (val.length > MAX_ARRAY_ITEMS) {
+        errors.push({ field: name, message: `At most ${MAX_ARRAY_ITEMS} items are allowed.` });
+        continue;
+      }
       for (let i = 0; i < val.length; i++) {
         validateScalarValue(`${name}[${i}]`, val[i], def, types, errors);
       }
       continue;
     }
     validateScalarValue(name, val, def, types, errors);
+  }
+  for (const key of Object.keys(data)) {
+    if (!Object.hasOwn(schema, key)) {
+      errors.push({ field: key, message: `Unknown field "${key}".` });
+    }
   }
   return errors;
 }
@@ -3833,7 +3872,7 @@ export async function executeView<T = Record<string, unknown>>(
   },
   ctx: ViewExecContext,
 ): Promise<T> {
-  const view = SRV_SPEC.views[viewName];
+  const view = Object.hasOwn(SRV_SPEC.views, viewName) ? SRV_SPEC.views[viewName] : undefined;
   if (!view) {
     throw new SrvDomainError("ViewNotFound", 404, `View "${viewName}" does not exist.`);
   }
@@ -3850,13 +3889,12 @@ export async function executeView<T = Record<string, unknown>>(
   if (typeof rawParams !== "object" || rawParams === null || Array.isArray(rawParams)) {
     throw new SrvDomainError("ValidationError", 422, "View params must be a JSON object.");
   }
-  const params = view.params ? applyFieldDefaults(view.params, rawParams) : rawParams;
-  if (view.params) {
-    const errs = validateFieldValues(view.params, params, SRV_SPEC.types);
-    if (errs.length > 0) {
-      throw new SrvDomainError("ValidationError", 422, "Invalid view parameters.", errs);
-    }
+  const paramSchema = view.params ?? {};
+  const errs = validateFieldValues(paramSchema, rawParams, SRV_SPEC.types);
+  if (errs.length > 0) {
+    throw new SrvDomainError("ValidationError", 422, "Invalid view parameters.", errs);
   }
+  const params = canonicalizeTimestamps(paramSchema, applyFieldDefaults(paramSchema, rawParams));
   if (req.limit !== undefined && (typeof req.limit !== "number" || !Number.isInteger(req.limit) || req.limit < 1)) {
     throw new SrvDomainError("ValidationError", 422, "limit must be a positive integer.", [
       { field: "limit", message: "Expected an integer >= 1." },
@@ -3874,6 +3912,12 @@ export async function executeView<T = Record<string, unknown>>(
       ]);
     }
     const allowedSort = new Set(view.sort_by ?? ["id"]);
+    const fields = new Set(req.sort_by.map((s) => s?.field));
+    if (fields.size !== req.sort_by.length) {
+      throw new SrvDomainError("ValidationError", 422, "sort_by repeats a field.", [
+        { field: "sort_by", message: "Each field can be used once." },
+      ]);
+    }
     for (let i = 0; i < req.sort_by.length; i++) {
       const s = req.sort_by[i];
       if (!s || typeof s !== "object" || typeof s.field !== "string" || !allowedSort.has(s.field)) {
@@ -3920,7 +3964,7 @@ export async function executeView<T = Record<string, unknown>>(
     );
     return result as unknown as T;
   } catch (err) {
-    if (err instanceof Error && (err.message.includes("cursor") || err.message.includes("JSON"))) {
+    if (err instanceof Error && err.message === "Invalid pagination cursor.") {
       throw new SrvDomainError("ValidationError", 422, "Invalid pagination cursor.", [
         { field: "cursor", message: "Cursor could not be decoded." },
       ]);

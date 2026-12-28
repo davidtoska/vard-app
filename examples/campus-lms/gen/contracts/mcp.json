@@ -16,9 +16,11 @@
       "endpoint": "/v1/views/courseCatalog",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "params": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
               "search": {
                 "type": [
@@ -102,9 +104,11 @@
       "endpoint": "/v1/views/courseDeepOutline",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "params": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
               "code": {
                 "type": [
@@ -158,9 +162,11 @@
       "endpoint": "/v1/views/departmentHierarchy",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "params": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
               "active": {
                 "type": [
@@ -222,9 +228,11 @@
       "endpoint": "/v1/views/myEnrollments",
       "inputSchema": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "params": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
               "course_id": {
                 "type": [

@@ -7,7 +7,7 @@ export function createDefaultPorts(): ServicePorts {
       async screenTransfer(input) {
         const isHighRisk = input.amount_cents >= 500_000_000;
         return {
-          screening_ref: `SCR-${generateUuidV7().slice(0, 8).toUpperCase()}`,
+          screening_ref: `SCR-${generateUuidV7().slice(-12).toUpperCase()}`,
           verdict: isHighRisk ? "review" : "clear",
           risk_score: isHighRisk ? 65 : 12,
           notes: isHighRisk
@@ -19,7 +19,7 @@ export function createDefaultPorts(): ServicePorts {
     WireSettlementPort: {
       async executeWire(input) {
         return {
-          settlement_ref: `WIRE-${input.reference_code}-${generateUuidV7().slice(0, 6).toUpperCase()}`,
+          settlement_ref: `WIRE-${input.reference_code}-${generateUuidV7().slice(-12).toUpperCase()}`,
           accepted: true,
           failure_reason: null,
         };

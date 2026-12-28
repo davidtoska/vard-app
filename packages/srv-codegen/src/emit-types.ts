@@ -4,7 +4,7 @@ import {
   type SrvSpec,
   type ViewIncludeDef,
 } from "@srv/format";
-import { fieldToTsType, GENERATED_HEADER, pascalCase } from "./util.js";
+import { byCodeUnit, errorClassName, fieldToTsType, GENERATED_HEADER, pascalCase } from "./util.js";
 
 function emitIncludeShape(
   spec: SrvSpec,
@@ -21,7 +21,7 @@ function emitIncludeShape(
     const fdef = fields[fname];
     const base = fdef ? fieldToTsType(fdef, spec) : "unknown";
     const full = fdef?.nullable ? `${base} | null` : base;
-    const optMark = fname in fieldPolicies ? "?" : "";
+    const optMark = Object.hasOwn(fieldPolicies, fname) ? "?" : "";
     lines.push(`${indent}  ${fname}${optMark}: ${full};`);
   }
 
@@ -85,6 +85,8 @@ export interface ProblemDetails {
   detail: string;
   code: string;
   errors?: Array<{ field: string; message: string }>;
+  /** Present on 500 responses; the same id is passed to onError. */
+  error_id?: string;
 }
 
 export interface SrvOptionRow {
@@ -174,7 +176,7 @@ export class SrvDomainError extends Error {
       const fdef = fromEnt.fields[fname]!;
       const ts = fieldToTsType(fdef, spec);
       const full = fdef.nullable ? `${ts} | null` : ts;
-      const optMark = fname in fieldPolicies ? "?" : "";
+      const optMark = Object.hasOwn(fieldPolicies, fname) ? "?" : "";
       itemLines.push(`  ${fname}${optMark}: ${full};`);
     }
     for (const [relName, incDef] of Object.entries(vdef.include ?? {})) {
@@ -238,9 +240,9 @@ export class SrvDomainError extends Error {
 
   // Typed error classes
   for (const [errCode, status] of [...emittedErrors.entries()].sort((a, b) =>
-    a[0].localeCompare(b[0]),
+    byCodeUnit(a[0], b[0]),
   )) {
-    const clsName = errCode.endsWith("Error") ? errCode : `${errCode}Error`;
+    const clsName = errorClassName(errCode);
     out.push(`export class ${clsName} extends SrvDomainError {
   constructor(message = ${JSON.stringify(errCode)}) {
     super(${JSON.stringify(errCode)}, ${status}, message);

@@ -12,7 +12,7 @@ export function pascalCase(str: string): string {
 
 export function fieldToTsType(field: FieldDef, spec: SrvSpec): string {
   const base =
-    spec.types && field.type in spec.types
+    spec.types && Object.hasOwn(spec.types, field.type)
       ? field.type
       : (() => {
           switch (field.type) {
@@ -37,7 +37,8 @@ export function fieldToTsType(field: FieldDef, spec: SrvSpec): string {
 
 export function fieldToJsonSchema(field: FieldDef, spec: SrvSpec): Record<string, unknown> {
   const itemSchema: Record<string, unknown> = {};
-  const enumDef = spec.types?.[field.type];
+  const enumDef =
+    spec.types && Object.hasOwn(spec.types, field.type) ? spec.types[field.type] : undefined;
   if (enumDef) {
     itemSchema.type = "string";
     itemSchema.enum = enumDef.values;
@@ -95,4 +96,85 @@ export function fieldToJsonSchema(field: FieldDef, spec: SrvSpec): Record<string
     }
   }
   return itemSchema;
+}
+
+/** Locale-independent ordering, so generated files are identical on every machine. */
+export function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** A choice set has no client list of its own; who may read it follows from where it is used. */
+export function choiceSetReaders(spec: SrvSpec): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const setKey of Object.keys(spec.choice_sets ?? {})) {
+    const clients = new Set<string>();
+    for (const [cid, c] of Object.entries(spec.clients)) {
+      if (c.default_exposed) clients.add(cid);
+    }
+    const uses = (fields: Record<string, FieldDef>) =>
+      Object.values(fields).some((f) => f.choice_set === setKey);
+    for (const view of Object.values(spec.views)) {
+      const entity = spec.entities[view.from];
+      if (entity && uses(entity.fields)) for (const cid of view.clients) clients.add(cid);
+    }
+    for (const cmd of Object.values(spec.commands)) {
+      if (uses(cmd.input)) for (const cid of cmd.clients) clients.add(cid);
+    }
+    out[setKey] = [...clients].sort();
+  }
+  return out;
+}
+
+export const errorClassName = (code: string): string =>
+  code.endsWith("Error") ? code : `${code}Error`;
+
+const CORE_TYPE_NAMES = [
+  "AuthMethod",
+  "ActorKind",
+  "Role",
+  "ActorRole",
+  "ClientId",
+  "Actor",
+  "AuthResult",
+  "PageInfo",
+  "ProblemDetails",
+  "SrvOptionRow",
+  "SrvDomainError",
+  "ChoiceSetKey",
+];
+
+/** Stops generation with both origins named, instead of leaving TS2300 in a generated file. */
+export function assertGeneratedNames(spec: SrvSpec): void {
+  const seen = new Map<string, string>(
+    ["Array", "Promise", "Partial", "Record", "Error"].map((n) => [n, "a global type"]),
+  );
+  const claim = (name: string, origin: string) => {
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+      throw new Error(
+        `Cannot generate code: ${origin} gives ${JSON.stringify(name)}, which is not a valid identifier.`,
+      );
+    }
+    const other = seen.get(name);
+    if (other !== undefined && other !== origin) {
+      throw new Error(
+        `Cannot generate code: type name "${name}" is produced by both ${other} and ${origin}.`,
+      );
+    }
+    seen.set(name, origin);
+  };
+  const claimAll = (prefix: string, suffixes: string[], origin: string) => {
+    for (const suffix of suffixes) claim(`${prefix}${suffix}`, origin);
+  };
+  for (const n of CORE_TYPE_NAMES) claim(n, "the generated core types");
+  for (const t of Object.keys(spec.types ?? {})) claim(t, `enum type "${t}"`);
+  for (const e of Object.keys(spec.entities)) claim(`${e}Row`, `entity "${e}"`);
+  for (const v of Object.keys(spec.views)) {
+    claimAll(pascalCase(v), ["Params", "Request", "Item", "Response"], `view "${v}"`);
+  }
+  for (const [c, cdef] of Object.entries(spec.commands)) {
+    claimAll(pascalCase(c), ["Input", "Output", "Response"], `command "${c}"`);
+    for (const code of Object.keys(cdef.errors))
+      claim(errorClassName(code), `error code "${code}"`);
+  }
+  for (const ev of Object.keys(spec.events ?? {})) claim(`${ev}Payload`, `event "${ev}"`);
 }

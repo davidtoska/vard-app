@@ -791,8 +791,20 @@ export default defineService({
     command("scheduleAppointment", {
       clients: ["clinic_web", "patient_mobile", "triage_agent"],
       idempotency: "optional",
+      target: {
+        name: "patient",
+        entity: "Patient",
+        by: "patient_id",
+        on_not_found: "forbid",
+        not_found_error: "PatientNotFound",
+      },
       access: {
-        permit: [allow.role("admin", "doctor", "nurse", "patient"), allow.actorKind("agent")],
+        permit: [
+          allow.role("admin", "doctor", "nurse"),
+          allow.actorKind("agent"),
+          // A patient books in their own record only.
+          allow.all(allow.role("patient"), allow.where(e.eq("target.user_id", "actor.id"))),
+        ],
         forbid: [forbid.role("billing")],
       },
       input: {
@@ -813,6 +825,7 @@ export default defineService({
         PatientNotFound: 404,
         DoctorNotFound: 404,
         RoomNotFound: 404,
+        DoctorConflict: 409,
         RoomConflict: 409,
         InvalidTimeWindow: 422,
       },
@@ -1076,6 +1089,7 @@ export default defineService({
         InvoiceNotFound: 404,
         VersionConflict: 409,
         InvoiceAlreadyPaid: 409,
+        InvoiceNotPayable: 409,
       },
       writes: ["Invoice"],
       emits: ["InvoicePaid"],

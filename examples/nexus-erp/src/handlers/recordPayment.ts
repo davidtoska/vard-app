@@ -3,6 +3,9 @@ import { SrvDomainError } from "../../gen/types.js";
 
 export const recordPayment: RecordPaymentHandler = async (input, ctx) => {
   const invoice = ctx.target.invoice;
+  if (invoice.tenant_id !== input.tenant_id) {
+    throw new SrvDomainError("InvoiceNotFound", 404, "Invoice not found.");
+  }
   const charge = await ctx.ports.PaymentGatewayPort.charge({
     reference: input.reference_code,
     amount_cents: input.amount_cents,

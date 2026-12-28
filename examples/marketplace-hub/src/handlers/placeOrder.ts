@@ -8,7 +8,7 @@ export const placeOrder: PlaceOrderHandler = async (input, ctx) => {
     throw new SrvDomainError("StoreNotFound", 404, "Store not found.");
   }
 
-  const product = await ctx.tx.Product.findById(input.product_id);
+  const product = await ctx.tx.Product.findByIdForUpdate(input.product_id);
   if (!product) {
     throw new SrvDomainError("ProductNotFound", 404, "Product not found.");
   }
@@ -34,7 +34,7 @@ export const placeOrder: PlaceOrderHandler = async (input, ctx) => {
   });
 
   const totalCents = product.price_cents * input.quantity;
-  const orderNumber = `ORD-${generateUuidV7().slice(0, 8).toUpperCase()}`;
+  const orderNumber = `ORD-${generateUuidV7().slice(-12).toUpperCase()}`;
 
   const order = await ctx.tx.Order.insert({
     buyer_id: ctx.actor.id!,

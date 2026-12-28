@@ -10,45 +10,48 @@ export const scheduleAppointment: ScheduleAppointmentHandler = async (input, ctx
     );
   }
 
-  const patient = await ctx.tx.Patient.findById(input.patient_id);
-  if (!patient) {
-    throw new SrvDomainError("PatientNotFound", 404, `Patient "${input.patient_id}" not found.`);
-  }
+  const overlapsRequest = (appt: { start_at: string; end_at: string }) =>
+    Date.parse(input.start_at) < Date.parse(appt.end_at) &&
+    Date.parse(input.end_at) > Date.parse(appt.start_at);
 
-  const doctor = await ctx.tx.User.findById(input.doctor_id);
-  if (!doctor) {
+  // Lock the doctor and the room, so two overlapping bookings cannot both pass the checks below.
+  const doctor = await ctx.tx.User.findByIdForUpdate(input.doctor_id);
+  if (doctor?.role !== "doctor") {
     throw new SrvDomainError("DoctorNotFound", 404, `Doctor "${input.doctor_id}" not found.`);
+  }
+  const doctorBookings = await ctx.tx.Appointment.findMany({
+    doctor_id: doctor.id,
+    status: "scheduled",
+  });
+  if (doctorBookings.some(overlapsRequest)) {
+    throw new SrvDomainError(
+      "DoctorConflict",
+      409,
+      `Doctor "${doctor.id}" is already booked for the requested time window.`,
+    );
   }
 
   if (input.room_id) {
-    const room = await ctx.tx.ClinicRoom.findById(input.room_id);
+    const room = await ctx.tx.ClinicRoom.findByIdForUpdate(input.room_id);
     if (!room) {
       throw new SrvDomainError("RoomNotFound", 404, `ClinicRoom "${input.room_id}" not found.`);
     }
-
-    const existing = await ctx.tx.Appointment.findMany({
-      room_id: input.room_id,
+    const roomBookings = await ctx.tx.Appointment.findMany({
+      room_id: room.id,
       status: "scheduled",
     });
-    const newStart = Date.parse(input.start_at);
-    const newEnd = Date.parse(input.end_at);
-    const overlaps = existing.some((appt) => {
-      const aStart = Date.parse(appt.start_at);
-      const aEnd = Date.parse(appt.end_at);
-      return newStart < aEnd && newEnd > aStart;
-    });
-    if (overlaps) {
+    if (roomBookings.some(overlapsRequest)) {
       throw new SrvDomainError(
         "RoomConflict",
         409,
-        `Room "${input.room_id}" is already booked for the requested time window.`,
+        `Room "${room.id}" is already booked for the requested time window.`,
       );
     }
   }
 
   const created = await ctx.tx.Appointment.insert({
     created_by_id: ctx.actor.id!,
-    patient_id: input.patient_id,
+    patient_id: ctx.target.patient.id,
     doctor_id: input.doctor_id,
     room_id: input.room_id ?? null,
     appointment_type_id: input.appointment_type_id,

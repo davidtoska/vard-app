@@ -1,5 +1,4 @@
 import type { SrvSpec } from "@srv/format";
-import { generateDDL } from "@srv/sql";
 import { GENERATED_HEADER } from "./util.js";
 
 export function emitTesting(spec: SrvSpec): string {
@@ -7,8 +6,7 @@ export function emitTesting(spec: SrvSpec): string {
   const portsImport = hasPorts ? ", ServicePorts" : "";
   const portsField = hasPorts ? "  ports: ServicePorts;\n" : "";
   const portsArg = hasPorts ? "    ports: config.ports,\n" : "";
-  const sqliteDdl = generateDDL(spec, "sqlite");
-  const hasUser = "User" in spec.entities;
+  const hasUser = Object.hasOwn(spec.entities, "User");
   const userDefaultRole = spec.auth.default_role;
 
   const seedUserMethod = hasUser
@@ -26,10 +24,10 @@ export function emitTesting(spec: SrvSpec): string {
           else if (fdef.nullable) row[fname] = null;
         }
       }
-      const cols = Object.keys(row).filter((k) => k in userEnt.fields);
+      const cols = Object.keys(row).filter((k) => Object.hasOwn(userEnt.fields, k));
       const colSql = cols.map((c) => \`"\${c}"\`).join(", ");
       const ph = cols.map(() => "?").join(", ");
-      await db.execute(\`INSERT INTO "user" (\${colSql}) VALUES (\${ph})\`, cols.map((c) => row[c]));
+      await db.execute(\`INSERT INTO "\${userEnt.table}" (\${colSql}) VALUES (\${ph})\`, cols.map((c) => row[c]));
       return row as { id: string; email: string; name: string; role: Role } & Record<string, unknown>;
     },`
     : `    async seedUser(_u: { id?: string; email: string; name: string; role?: Role }) {
@@ -38,16 +36,17 @@ export function emitTesting(spec: SrvSpec): string {
 
   return `${GENERATED_HEADER}import { createSqliteAdapter, generateUuidV7 } from "@srv/sql";
 import type { CommandHandlers${portsImport} } from "./handlers.js";
-import { createServer } from "./router.js";
+import { createServer, type ServerConfig } from "./router.js";
+import { SQLITE_DDL } from "./schema.js";
 import type { ActorKind, AuthMethod, AuthResult, ClientId, Role } from "./types.js";
 import { SRV_SPEC } from "./views.js";
 
 const TEST_AUTH_HEADER = "x-srv-test-auth";
-const SQLITE_DDL = ${JSON.stringify(sqliteDdl)};
 
 export interface TestHarnessConfig {
   handlers: CommandHandlers;
-${portsField}}
+${portsField}  onError?: ServerConfig["onError"];
+}
 
 export interface TestActorSpec {
   id: string | null;
@@ -99,6 +98,7 @@ export async function createTestHarness(config: TestHarnessConfig) {
       }
     },
     handlers: config.handlers,
+    onError: config.onError,
 ${portsArg}  });
 
   const makeHeaders = (

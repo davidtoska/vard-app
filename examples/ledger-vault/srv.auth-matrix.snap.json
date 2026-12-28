@@ -162,7 +162,7 @@
         "createOrganization": "DENIED:ClientNotAllowed",
         "createTreasuryAccount": "DENIED:ClientNotAllowed",
         "freezeAccount": "ALLOWED:any_target",
-        "initiateTransfer": "ALLOWED",
+        "initiateTransfer": "ALLOWED:any_target",
         "registerCounterparty": "DENIED:ClientNotAllowed",
         "rejectTransfer": "ALLOWED:any_target",
         "settleTransfer": "DENIED:ClientNotAllowed"
@@ -456,7 +456,7 @@
         "createOrganization": "DENIED:ClientNotAllowed",
         "createTreasuryAccount": "DENIED:ClientNotAllowed",
         "freezeAccount": "DENIED:Forbidden",
-        "initiateTransfer": "ALLOWED",
+        "initiateTransfer": "DENIED:Forbidden",
         "registerCounterparty": "DENIED:ClientNotAllowed",
         "rejectTransfer": "DENIED:Forbidden",
         "settleTransfer": "DENIED:ClientNotAllowed"
@@ -1041,10 +1041,10 @@
         "addOrgMember": "ALLOWED",
         "approveTransfer": "ALLOWED:any_target",
         "createOrganization": "ALLOWED",
-        "createTreasuryAccount": "ALLOWED",
+        "createTreasuryAccount": "ALLOWED:any_target",
         "freezeAccount": "ALLOWED:any_target",
-        "initiateTransfer": "ALLOWED",
-        "registerCounterparty": "ALLOWED",
+        "initiateTransfer": "ALLOWED:any_target",
+        "registerCounterparty": "ALLOWED:any_target",
         "rejectTransfer": "ALLOWED:any_target",
         "settleTransfer": "ALLOWED:any_target"
       }
@@ -1101,7 +1101,7 @@
         "createTreasuryAccount": "DENIED:Forbidden",
         "freezeAccount": "DENIED:Forbidden",
         "initiateTransfer": "DENIED:Forbidden",
-        "registerCounterparty": "ALLOWED",
+        "registerCounterparty": "DENIED:Forbidden",
         "rejectTransfer": "DENIED:Forbidden",
         "settleTransfer": "DENIED:Forbidden"
       }
@@ -1335,10 +1335,10 @@
         "addOrgMember": "DENIED:Forbidden",
         "approveTransfer": "DENIED:Forbidden",
         "createOrganization": "DENIED:Forbidden",
-        "createTreasuryAccount": "ALLOWED",
+        "createTreasuryAccount": "DENIED:Forbidden",
         "freezeAccount": "DENIED:Forbidden",
-        "initiateTransfer": "ALLOWED",
-        "registerCounterparty": "ALLOWED",
+        "initiateTransfer": "DENIED:Forbidden",
+        "registerCounterparty": "DENIED:Forbidden",
         "rejectTransfer": "DENIED:Forbidden",
         "settleTransfer": "DENIED:Forbidden"
       }

@@ -10,8 +10,7 @@
     "srv:test-auth": "node ../../packages/srv-cli/dist/bin.js test-auth dist/srv.json --snapshot srv.auth-matrix.snap.json",
     "srv:dev": "node ../../packages/srv-cli/dist/bin.js dev --spec spec/service.spec.ts --out dist/srv.json --gen gen --dialect sqlite",
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/src/server.js"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@srv/format": "workspace:*",

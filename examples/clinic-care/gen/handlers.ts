@@ -8,6 +8,7 @@ export interface FindManyOptions<Row> {
 }
 
 export interface ReadRepo<Row> {
+  findByIdForUpdate(id: string): Promise<Row | null>;
   findById(id: string): Promise<Row | null>;
   findOne(where: Partial<Row>): Promise<Row | null>;
   findMany(where?: Partial<Row>, opts?: FindManyOptions<Row>): Promise<Row[]>;
@@ -17,7 +18,7 @@ export interface ReadRepo<Row> {
 
 export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
   insert(data: Partial<Row>): Promise<Row>;
-  update(id: string, patch: Partial<Row>): Promise<Row>;
+  update(id: string, patch: Partial<Row>, opts?: { expectedVersion?: number }): Promise<Row>;
   delete(id: string): Promise<void>;
 }
 
@@ -148,6 +149,9 @@ export type RegisterPatientHandler = (
 export interface ScheduleAppointmentContext {
   actor: Actor;
   client: "clinic_web" | "patient_mobile" | "triage_agent";
+  target: {
+    patient: PatientRow;
+  };
   tx: {
     Appointment: ReadWriteRepo<AppointmentRow>;
     ClinicRoom: ReadRepo<ClinicRoomRow>;

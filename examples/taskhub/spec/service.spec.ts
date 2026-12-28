@@ -26,6 +26,16 @@ const Project = entity("Project", {
   },
 });
 
+// Same rule as Project.visibility.row, seen from a Task row.
+const projectReadable = allow.any(
+  allow.role("admin"),
+  allow.where(
+    e.exists("project", "p", () =>
+      e.or(e.eq(e.col("p", "is_private"), false), e.eq(e.col("p", "created_by_id"), "actor.id")),
+    ),
+  ),
+);
+
 const Task = entity("Task", {
   fields: {
     // *_id convention: auto-creates column, FK, index, and relation (`project`, `assignee`, `category`)
@@ -45,7 +55,7 @@ const Task = entity("Task", {
   visibility: {
     // Base row security enforced across ALL views and includes
     row: {
-      permit: allow.authenticated(),
+      permit: allow.all(allow.authenticated(), projectReadable),
       forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archived"))),
     },
     // Field-level security: only assignee or admin may see cost (omitted otherwise)
@@ -124,7 +134,15 @@ const TaskArchived = event("TaskArchived", {
 
 // 5. Commands (generated security/protocol pipeline, manual handler in src/handlers/)
 const createTask = command("createTask", {
-  access: allow.role("member", "admin"),
+  access: {
+    permit: allow.role("member", "admin"),
+    // Private project: only the owner or an admin may add tasks.
+    forbid: forbid.all(
+      forbid.where(e.eq("target.is_private", true)),
+      forbid.where(e.neq("target.created_by_id", "actor.id")),
+      forbid.where(e.neq("actor.role", "admin")),
+    ),
+  },
   clients: ["web", "mobile", "admin", "mcp_agent"],
   idempotency: "optional",
   input: {

@@ -60,6 +60,10 @@
                 "message"
               ]
             }
+          },
+          "error_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -175,6 +179,17 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -184,6 +199,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "reference_code": {
                         "type": "string"
@@ -376,6 +392,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -426,6 +443,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -476,6 +494,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -516,6 +535,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -539,6 +559,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -581,6 +602,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -626,6 +648,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -757,6 +780,17 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -766,6 +800,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "code": {
                         "type": "string"
@@ -912,6 +947,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -958,6 +994,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -981,6 +1018,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1118,6 +1156,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1127,6 +1173,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "organization_id": {
                         "type": [
@@ -1278,6 +1325,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1383,6 +1431,17 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1392,6 +1451,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "organization_id": {
                         "type": [
@@ -1495,6 +1555,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1546,6 +1607,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1670,6 +1732,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1679,6 +1749,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "status": {
                         "type": [
@@ -1798,6 +1869,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1918,6 +1990,17 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1927,6 +2010,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "organization_id": {
                         "type": [
@@ -2170,6 +2254,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2220,6 +2305,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2270,6 +2356,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2310,6 +2397,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2333,6 +2421,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -2375,6 +2464,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -2518,6 +2608,17 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -2527,6 +2628,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "organization_id": {
                         "type": [
@@ -2725,6 +2827,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2771,6 +2874,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2878,6 +2982,11 @@
         "x-srv-clients": [
           "treasury_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -2895,6 +3004,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "organization_id": {
                     "type": "string",
@@ -3073,6 +3183,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3090,6 +3208,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "reference_code": {
                     "type": "string",
@@ -3269,6 +3388,11 @@
         "x-srv-clients": [
           "treasury_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3286,6 +3410,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "name": {
                     "type": "string",
@@ -3473,6 +3598,11 @@
         "x-srv-clients": [
           "treasury_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3490,6 +3620,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "organization_id": {
                     "type": "string",
@@ -3714,6 +3845,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3731,6 +3870,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "code": {
                     "type": "string",
@@ -3908,6 +4048,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3925,6 +4073,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "organization_id": {
                     "type": "string",
@@ -4115,7 +4264,7 @@
             }
           },
           "404": {
-            "description": "AccountNotFound (RFC 9457)",
+            "description": "OrgNotFound (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4154,6 +4303,11 @@
         "x-srv-clients": [
           "treasury_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4171,6 +4325,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "organization_id": {
                     "type": "string",
@@ -4372,6 +4527,14 @@
           "exec_mobile",
           "treasury_web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4389,6 +4552,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "reference_code": {
                     "type": "string",
@@ -4567,6 +4731,14 @@
           "settlement_service",
           "treasury_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -4584,6 +4756,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "reference_code": {
                     "type": "string",
@@ -4808,6 +4981,16 @@
           },
           "401": {
             "description": "Unauthorized (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {

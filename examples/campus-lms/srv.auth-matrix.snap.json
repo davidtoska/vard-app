@@ -136,21 +136,8 @@
       "views": {
         "assignmentSubmissions": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "assignment_id",
-            "content",
-            "feedback",
-            "grade_published",
-            "graded_at",
-            "graded_by_id",
-            "id",
-            "score",
-            "status",
-            "student_id",
-            "submitted_at",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "auditLogList": "DENIED:Forbidden",
@@ -189,18 +176,8 @@
         },
         "gradeAppealsQueue": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "created_at",
-            "id",
-            "reason",
-            "resolution_note",
-            "resolved_by_id",
-            "status",
-            "student_id",
-            "submission_id",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myEnrollments": {
@@ -641,21 +618,8 @@
       "views": {
         "assignmentSubmissions": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "assignment_id",
-            "content",
-            "feedback",
-            "grade_published",
-            "graded_at",
-            "graded_by_id",
-            "id",
-            "score",
-            "status",
-            "student_id",
-            "submitted_at",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "auditLogList": "DENIED:Forbidden",
@@ -1077,21 +1041,8 @@
       "views": {
         "assignmentSubmissions": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "assignment_id",
-            "content",
-            "feedback",
-            "grade_published",
-            "graded_at",
-            "graded_by_id",
-            "id",
-            "score",
-            "status",
-            "student_id",
-            "submitted_at",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "auditLogList": "DENIED:ClientNotAllowed",
@@ -1125,18 +1076,8 @@
         },
         "gradeAppealsQueue": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "created_at",
-            "id",
-            "reason",
-            "resolution_note",
-            "resolved_by_id",
-            "status",
-            "student_id",
-            "submission_id",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myEnrollments": {

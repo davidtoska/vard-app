@@ -8,6 +8,7 @@ export interface FindManyOptions<Row> {
 }
 
 export interface ReadRepo<Row> {
+  findByIdForUpdate(id: string): Promise<Row | null>;
   findById(id: string): Promise<Row | null>;
   findOne(where: Partial<Row>): Promise<Row | null>;
   findMany(where?: Partial<Row>, opts?: FindManyOptions<Row>): Promise<Row[]>;
@@ -17,7 +18,7 @@ export interface ReadRepo<Row> {
 
 export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
   insert(data: Partial<Row>): Promise<Row>;
-  update(id: string, patch: Partial<Row>): Promise<Row>;
+  update(id: string, patch: Partial<Row>, opts?: { expectedVersion?: number }): Promise<Row>;
   delete(id: string): Promise<void>;
 }
 
@@ -89,6 +90,9 @@ export type CreateOrganizationHandler = (
 export interface CreateTreasuryAccountContext {
   actor: Actor;
   client: "treasury_web";
+  target: {
+    organization: OrganizationRow;
+  };
   tx: {
     LegalEntity: ReadRepo<LegalEntityRow>;
     Organization: ReadRepo<OrganizationRow>;
@@ -127,6 +131,9 @@ export type FreezeAccountHandler = (
 export interface InitiateTransferContext {
   actor: Actor;
   client: "exec_mobile" | "treasury_web";
+  target: {
+    organization: OrganizationRow;
+  };
   tx: {
     ComplianceScreening: ReadWriteRepo<ComplianceScreeningRow>;
     Counterparty: ReadRepo<CounterpartyRow>;
@@ -151,6 +158,9 @@ export type InitiateTransferHandler = (
 export interface RegisterCounterpartyContext {
   actor: Actor;
   client: "treasury_web";
+  target: {
+    organization: OrganizationRow;
+  };
   tx: {
     Counterparty: ReadWriteRepo<CounterpartyRow>;
     Organization: ReadRepo<OrganizationRow>;

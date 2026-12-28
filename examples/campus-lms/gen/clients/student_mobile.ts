@@ -60,17 +60,9 @@ export function createStudentMobileClient(config: ClientConfig) {
     }
     const data = (await res.json()) as T;
     if (checkInvalidates && config.onInvalidate) {
-      const hdr = res.headers.get("X-Srv-Invalidates");
-      if (hdr) {
-        try {
-          const parsed = JSON.parse(hdr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            config.onInvalidate(parsed.map(String));
-          }
-        } catch {
-          // ignore malformed header
-        }
-      }
+      // The body carries the same list as X-Srv-Invalidates, and is readable across origins.
+      const names = (data as { meta?: { invalidates?: unknown } }).meta?.invalidates;
+      if (Array.isArray(names) && names.length > 0) config.onInvalidate(names.map(String));
     }
     return data;
   };

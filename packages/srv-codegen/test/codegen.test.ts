@@ -320,3 +320,46 @@ describe("@srv/codegen", () => {
     expect(projTool.inputSchema.properties.sort_by).toBeDefined();
   });
 });
+
+describe("generated names and contracts", () => {
+  const withSpec = (change: (spec: ReturnType<typeof taskHubSpec>) => void) => {
+    const spec = structuredClone(taskHubSpec());
+    change(spec);
+    return () => generateAll(spec);
+  };
+
+  it("names both origins when two generated types collide", () => {
+    expect(
+      withSpec((s) => {
+        s.types!.ProjectRow = { kind: "enum", values: ["a"] };
+      }),
+    ).toThrow(/"ProjectRow" is produced by both enum type "ProjectRow" and entity "Project"/);
+    expect(
+      withSpec((s) => {
+        Object.assign(Object.values(s.commands)[0]!.errors, { Quota: 409, QuotaError: 409 });
+      }),
+    ).toThrow(/QuotaError/);
+  });
+
+  it("puts security, closed inputs and the real page limit in the contracts", () => {
+    const spec = structuredClone(taskHubSpec());
+    spec.entities.Task!.query_limits = { max_limit: 7 };
+    const files = generateAll(spec);
+    const openapi = JSON.parse(files.get("contracts/openapi.json")!);
+    const view = openapi.paths["/v1/views/projectTasks"].post;
+    const schema = view.requestBody.content["application/json"].schema.properties;
+    expect(view.security).toEqual([{ apiKeyAuth: [] }, { bearerAuth: [] }, { sessionAuth: [] }]);
+    expect(schema.params.additionalProperties).toBe(false);
+    expect(schema.limit.maximum).toBe(7);
+    const mcp = JSON.parse(files.get("contracts/mcp.json")!);
+    const tool = mcp.tools.find((t: { name: string }) => t.name === "projectTasks");
+    expect(tool.inputSchema.properties.limit.maximum).toBe(7);
+  });
+
+  it("only gives the option methods to clients the router lets in", () => {
+    const files = generateAll(taskHubSpec());
+    expect(files.get("clients/web.ts")).toContain("/v1/system/options/create");
+    expect(files.get("clients/mcp_agent.ts")).not.toContain("/v1/system/options/create");
+    expect(files.get("schema.ts")).toContain("export const SQLITE_DDL");
+  });
+});

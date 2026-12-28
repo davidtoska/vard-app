@@ -1,6 +1,7 @@
 {
   "name": "@srv/codegen",
   "version": "1.0.0",
+  "private": true,
   "description": "Deterministic code generator for srv/1: schema.sql, types.ts, views.ts, handlers.ts, router.ts, per-client SDKs, OpenAPI 3.1, and MCP manifest.",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,5 +22,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   }
 }

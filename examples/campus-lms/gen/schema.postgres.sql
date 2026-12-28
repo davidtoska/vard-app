@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS "_srv_options" (
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );
 
@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );
 
@@ -34,15 +34,18 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );
+
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
 
 CREATE TABLE IF NOT EXISTS "user" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
   "role" TEXT NOT NULL DEFAULT 'student',
@@ -51,9 +54,9 @@ CREATE TABLE IF NOT EXISTS "user" (
 
 CREATE TABLE IF NOT EXISTS "department" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "code" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
@@ -75,9 +78,9 @@ CREATE INDEX IF NOT EXISTS "idx_department_chair_id" ON "department" ("chair_id"
 
 CREATE TABLE IF NOT EXISTS "course" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "code" TEXT NOT NULL UNIQUE,
   "title" TEXT NOT NULL,
@@ -87,8 +90,8 @@ CREATE TABLE IF NOT EXISTS "course" (
   "instructor_id" UUID NOT NULL,
   "prerequisite_course_id" UUID,
   "status" TEXT NOT NULL DEFAULT 'draft',
-  "capacity" INTEGER NOT NULL DEFAULT 30,
-  "credits" INTEGER NOT NULL DEFAULT 3,
+  "capacity" BIGINT NOT NULL DEFAULT 30,
+  "credits" BIGINT NOT NULL DEFAULT 3,
   CHECK ("status" IN ('draft', 'published', 'archived')),
   CONSTRAINT "chk_course_no_self_prereq" CHECK ((("prerequisite_course_id" IS NULL) OR ("prerequisite_course_id" <> "id"))),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
@@ -106,16 +109,16 @@ CREATE INDEX IF NOT EXISTS "idx_course_prerequisite_course_id" ON "course" ("pre
 
 CREATE TABLE IF NOT EXISTS "announcement" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "course_id" UUID NOT NULL,
   "author_id" UUID NOT NULL,
   "title" TEXT NOT NULL,
   "body" TEXT NOT NULL,
   "pinned" BOOLEAN NOT NULL DEFAULT FALSE,
-  "published_at" TIMESTAMPTZ,
+  "published_at" TIMESTAMPTZ(3),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("course_id") REFERENCES "course"("id") ON DELETE CASCADE,
   FOREIGN KEY ("author_id") REFERENCES "user"("id") ON DELETE RESTRICT
@@ -127,13 +130,13 @@ CREATE INDEX IF NOT EXISTS "idx_announcement_author_id" ON "announcement" ("auth
 
 CREATE TABLE IF NOT EXISTS "module" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "course_id" UUID NOT NULL,
   "title" TEXT NOT NULL,
-  "position" INTEGER NOT NULL DEFAULT 1,
+  "position" BIGINT NOT NULL DEFAULT 1,
   "topic_id" UUID,
   "published" BOOLEAN NOT NULL DEFAULT FALSE,
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
@@ -147,15 +150,15 @@ CREATE INDEX IF NOT EXISTS "idx_module_topic_id" ON "module" ("topic_id");
 
 CREATE TABLE IF NOT EXISTS "assignment" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "module_id" UUID NOT NULL,
   "title" TEXT NOT NULL,
   "instructions" TEXT,
-  "max_points" INTEGER NOT NULL DEFAULT 100,
-  "due_at" TIMESTAMPTZ,
+  "max_points" BIGINT NOT NULL DEFAULT 100,
+  "due_at" TIMESTAMPTZ(3),
   "grades_published" BOOLEAN NOT NULL DEFAULT FALSE,
   "submission_type" TEXT NOT NULL DEFAULT 'text',
   CHECK ("submission_type" IN ('text', 'link', 'file')),
@@ -168,9 +171,9 @@ CREATE INDEX IF NOT EXISTS "idx_assignment_module_id" ON "assignment" ("module_i
 
 CREATE TABLE IF NOT EXISTS "audit_log" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "entity_type" TEXT NOT NULL,
   "entity_id" UUID NOT NULL,
@@ -187,9 +190,9 @@ CREATE INDEX IF NOT EXISTS "idx_audit_log_actor_id" ON "audit_log" ("actor_id");
 
 CREATE TABLE IF NOT EXISTS "course_staff" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "course_id" UUID NOT NULL,
   "user_id" UUID NOT NULL,
@@ -207,15 +210,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uidx_course_staff_course_id_user_id" ON "cour
 
 CREATE TABLE IF NOT EXISTS "enrollment" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "course_id" UUID NOT NULL,
   "student_id" UUID NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'enrolled',
-  "waitlist_position" INTEGER,
-  "enrolled_at" TIMESTAMPTZ,
+  "waitlist_position" BIGINT,
+  "enrolled_at" TIMESTAMPTZ(3),
   CHECK ("status" IN ('enrolled', 'waitlisted', 'dropped', 'completed')),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("course_id") REFERENCES "course"("id") ON DELETE CASCADE,
@@ -229,20 +232,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uidx_enrollment_course_id_student_id" ON "enr
 
 CREATE TABLE IF NOT EXISTS "submission" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "assignment_id" UUID NOT NULL,
   "student_id" UUID NOT NULL,
   "content" TEXT NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'submitted',
-  "submitted_at" TIMESTAMPTZ NOT NULL,
+  "submitted_at" TIMESTAMPTZ(3) NOT NULL,
   "score" DOUBLE PRECISION,
   "feedback" TEXT,
   "grade_published" BOOLEAN NOT NULL DEFAULT FALSE,
   "graded_by_id" UUID,
-  "graded_at" TIMESTAMPTZ,
+  "graded_at" TIMESTAMPTZ(3),
   CHECK ("status" IN ('submitted', 'graded', 'returned')),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
   FOREIGN KEY ("assignment_id") REFERENCES "assignment"("id") ON DELETE CASCADE,
@@ -258,9 +261,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uidx_submission_assignment_id_student_id" ON 
 
 CREATE TABLE IF NOT EXISTS "grade_appeal" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "submission_id" UUID NOT NULL,
   "student_id" UUID NOT NULL,

@@ -22,6 +22,17 @@ const inTenant = (alias = "tm") =>
 const tenantReadOrAdmin = (alias = "tm") =>
   allow.any(allow.role("sys_admin"), allow.where(inTenant(alias)));
 
+/** A global role only counts inside the tenants the actor is a member of. sys_admin is global. */
+const tenantRoleRead = (...roles: string[]) =>
+  allow.any(allow.role("sys_admin"), allow.all(allow.role(...roles), allow.where(inTenant())));
+
+/** For commands whose target is the tenant itself. */
+const memberOfTargetTenant = (alias = "tm") =>
+  allow.any(
+    allow.role("sys_admin"),
+    allow.where(e.exists("memberships", alias, () => e.eq(e.col(alias, "user_id"), "actor.id"))),
+  );
+
 const directTenantRoleOrAdmin = (roles: string[], alias = "tm") =>
   allow.any(
     allow.role("sys_admin"),
@@ -164,7 +175,7 @@ const AuditLog = entity("AuditLog", {
     payload_json: f.json().optional(),
   },
   visibility: {
-    row: allow.role("sys_admin", "finance_controller", "hr_manager"),
+    row: tenantRoleRead("finance_controller", "hr_manager"),
   },
 });
 
@@ -238,7 +249,7 @@ const EmploymentContract = entity("EmploymentContract", {
   },
   visibility: {
     row: allow.any(
-      allow.role("hr_manager", "sys_admin"),
+      tenantRoleRead("hr_manager"),
       allow.where(e.exists("employee", "emp", () => e.eq(e.col("emp", "user_id"), "actor.id"))),
     ),
   },
@@ -303,7 +314,7 @@ const PayrollRun = entity("PayrollRun", {
   },
   indexes: [{ fields: ["tenant_id", "period_code"], unique: true }],
   visibility: {
-    row: allow.role("hr_manager", "finance_controller", "sys_admin"),
+    row: tenantRoleRead("hr_manager", "finance_controller"),
   },
 });
 
@@ -322,7 +333,7 @@ const Payslip = entity("Payslip", {
   indexes: [{ fields: ["payroll_run_id", "employee_id"], unique: true }],
   visibility: {
     row: allow.any(
-      allow.role("hr_manager", "finance_controller", "sys_admin"),
+      tenantRoleRead("hr_manager", "finance_controller"),
       allow.where(e.exists("employee", "emp", () => e.eq(e.col("emp", "user_id"), "actor.id"))),
     ),
   },
@@ -687,7 +698,7 @@ const JournalEntry = entity("JournalEntry", {
   },
   indexes: [{ fields: ["tenant_id", "entry_number"], unique: true }],
   visibility: {
-    row: allow.role("finance_controller", "sys_admin"),
+    row: tenantRoleRead("finance_controller"),
   },
 });
 
@@ -701,7 +712,7 @@ const JournalLine = entity("JournalLine", {
     memo: f.string().length(0, 200).optional(),
   },
   visibility: {
-    row: allow.role("finance_controller", "sys_admin"),
+    row: tenantRoleRead("finance_controller"),
   },
 });
 
@@ -730,7 +741,7 @@ const VendorBill = entity("VendorBill", {
     due_at: f.timestamp(),
   },
   indexes: [{ fields: ["tenant_id", "bill_number"], unique: true }],
-  visibility: { row: allow.role("finance_controller", "sys_admin") },
+  visibility: { row: tenantRoleRead("finance_controller") },
 });
 
 const Payment = entity("Payment", {
@@ -743,7 +754,7 @@ const Payment = entity("Payment", {
     paid_at: f.timestamp(),
   },
   indexes: [{ fields: ["tenant_id", "reference_code"], unique: true }],
-  visibility: { row: allow.role("finance_controller", "sys_admin") },
+  visibility: { row: tenantRoleRead("finance_controller") },
 });
 
 // ============================================================================
@@ -899,7 +910,7 @@ const ComplianceControl = entity("ComplianceControl", {
     findings: rel.hasMany("ComplianceFinding", "control_id"),
   },
   indexes: [{ fields: ["tenant_id", "control_code"], unique: true }],
-  visibility: { row: allow.role("sys_admin", "finance_controller", "hr_manager") },
+  visibility: { row: tenantRoleRead("finance_controller", "hr_manager") },
 });
 
 const ComplianceFinding = entity("ComplianceFinding", {
@@ -910,7 +921,7 @@ const ComplianceFinding = entity("ComplianceFinding", {
     severity: f.string().length(2, 24).default("medium"),
     is_resolved: f.bool().default(false),
   },
-  visibility: { row: allow.role("sys_admin", "finance_controller", "hr_manager") },
+  visibility: { row: tenantRoleRead("finance_controller", "hr_manager") },
 });
 
 // ============================================================================
@@ -1110,6 +1121,9 @@ const views = [
   view("myPayslips", {
     from: Payslip,
     access: allow.authenticated(),
+    row_scope: allow.where(
+      e.exists("employee", "me", () => e.eq(e.col("me", "user_id"), "actor.id")),
+    ),
     fields: ["id", "payroll_run_id", "employee_id", "gross_cents", "tax_cents", "net_cents"],
   }),
 
@@ -1350,6 +1364,14 @@ const views = [
 // ============================================================================
 // 20 Commands
 // ============================================================================
+const tenantTarget = {
+  name: "tenant",
+  entity: Tenant,
+  by: "tenant_id",
+  on_not_found: "forbid",
+  not_found_error: "TenantNotFound",
+} as const;
+
 const commands = [
   // Org & Core (3)
   command("createTenant", {
@@ -1411,7 +1433,8 @@ const commands = [
 
   // HR & Payroll (4)
   command("hireEmployee", {
-    access: allow.role("hr_manager", "sys_admin"),
+    access: allow.all(allow.role("hr_manager", "sys_admin"), memberOfTargetTenant()),
+    target: tenantTarget,
     clients: ["erp_web"],
     idempotency: "required",
     input: {
@@ -1424,14 +1447,20 @@ const commands = [
       tax_id_last4: f.string().length(4, 4).optional(),
     },
     output: { employee_id: f.uuid() },
-    errors: { PositionNotFound: 404, SalaryOutOfBand: 422 },
+    errors: {
+      TenantNotFound: 404,
+      PositionNotFound: 404,
+      DepartmentNotFound: 404,
+      SalaryOutOfBand: 422,
+    },
     reads: [Position, Department, "User"],
     writes: [Employee, AuditLog],
     emits: [EmployeeHired],
     uses_ports: [NotificationPort],
   }),
   command("submitLeaveRequest", {
-    access: allow.authenticated(),
+    access: memberOfTargetTenant(),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile"],
     input: {
       tenant_id: f.uuid(),
@@ -1441,13 +1470,13 @@ const commands = [
       reason: f.string().length(0, 500).optional(),
     },
     output: { leave_request_id: f.uuid(), status: f.ref(ApprovalStatus) },
-    errors: { EmployeeNotFound: 404, InvalidLeaveWindow: 422 },
+    errors: { TenantNotFound: 404, EmployeeNotFound: 404, InvalidLeaveWindow: 422 },
     reads: [Employee],
     writes: [LeaveRequest],
   }),
   command("approveLeaveRequest", {
     access: {
-      permit: allow.role("hr_manager", "sys_admin"),
+      permit: allow.all(allow.role("hr_manager", "sys_admin"), tenantReadOrAdmin()),
       forbid: forbid.owner("created_by_id"), // Separation of Duties!
     },
     clients: ["erp_web"],
@@ -1468,7 +1497,11 @@ const commands = [
     uses_ports: [NotificationPort],
   }),
   command("runPayroll", {
-    access: allow.role("hr_manager", "finance_controller", "sys_admin"),
+    access: allow.all(
+      allow.role("hr_manager", "finance_controller", "sys_admin"),
+      memberOfTargetTenant(),
+    ),
+    target: tenantTarget,
     clients: ["erp_web"],
     idempotency: "required",
     input: {
@@ -1477,7 +1510,7 @@ const commands = [
       period_code: f.string().length(4, 16),
     },
     output: { payroll_run_id: f.uuid(), payslip_count: f.int(), total_gross_cents: f.int() },
-    errors: { SubsidiaryNotFound: 404, AlreadyRun: 409 },
+    errors: { TenantNotFound: 404, SubsidiaryNotFound: 404, AlreadyRun: 409 },
     reads: [Employee, Subsidiary],
     writes: [PayrollRun, Payslip, AuditLog],
     emits: [PayrollCompleted],
@@ -1486,7 +1519,11 @@ const commands = [
 
   // CRM & Sales (3)
   command("createCustomer", {
-    access: allow.role("sales_rep", "finance_controller", "sys_admin"),
+    access: allow.all(
+      allow.role("sales_rep", "finance_controller", "sys_admin"),
+      memberOfTargetTenant(),
+    ),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile"],
     input: {
       tenant_id: f.uuid(),
@@ -1495,11 +1532,12 @@ const commands = [
       credit_limit_cents: f.int().min(0).default(0),
     },
     output: { customer_id: f.uuid() },
-    errors: { CustomerCodeTaken: 409 },
+    errors: { TenantNotFound: 404, CustomerCodeTaken: 409 },
     writes: [Customer],
   }),
   command("createSalesOrder", {
-    access: allow.role("sales_rep", "sys_admin"),
+    access: allow.all(allow.role("sales_rep", "sys_admin"), memberOfTargetTenant()),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile", "copilot_agent"],
     idempotency: "optional",
     input: {
@@ -1510,13 +1548,13 @@ const commands = [
       order_number: f.string().length(2, 48),
     },
     output: { sales_order_id: f.uuid(), total_cents: f.int(), status: f.ref(OrderStatus) },
-    errors: { CustomerNotFound: 404, ProductNotFound: 404 },
+    errors: { TenantNotFound: 404, CustomerNotFound: 404, ProductNotFound: 404 },
     reads: [Customer, Product],
     writes: [SalesOrder, SalesOrderLine],
     uses_ports: [TaxEnginePort],
   }),
   command("confirmSalesOrder", {
-    access: allow.role("sales_rep", "warehouse_ops", "sys_admin"),
+    access: allow.all(allow.role("sales_rep", "warehouse_ops", "sys_admin"), tenantReadOrAdmin()),
     clients: ["erp_web"],
     idempotency: "required",
     input: { sales_order_id: f.uuid(), expected_version: f.int() },
@@ -1538,7 +1576,8 @@ const commands = [
 
   // Inventory (2)
   command("createProduct", {
-    access: allow.role("warehouse_ops", "sys_admin"),
+    access: allow.all(allow.role("warehouse_ops", "sys_admin"), memberOfTargetTenant()),
+    target: tenantTarget,
     clients: ["erp_web"],
     input: {
       tenant_id: f.uuid(),
@@ -1548,11 +1587,12 @@ const commands = [
       unit_cost_cents: f.int().min(0),
     },
     output: { product_id: f.uuid() },
-    errors: { SkuTaken: 409 },
+    errors: { TenantNotFound: 404, SkuTaken: 409 },
     writes: [Product],
   }),
   command("adjustInventory", {
-    access: allow.role("warehouse_ops", "sys_admin"),
+    access: allow.all(allow.role("warehouse_ops", "sys_admin"), memberOfTargetTenant()),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile", "integration_worker"],
     idempotency: "required",
     input: {
@@ -1564,7 +1604,12 @@ const commands = [
       reference_code: f.string().length(0, 64).optional(),
     },
     output: { stock_id: f.uuid(), on_hand_qty: f.int() },
-    errors: { WarehouseNotFound: 404, ProductNotFound: 404, InsufficientStock: 422 },
+    errors: {
+      TenantNotFound: 404,
+      WarehouseNotFound: 404,
+      ProductNotFound: 404,
+      InsufficientStock: 422,
+    },
     reads: [Warehouse, Product, InventoryStock],
     writes: [InventoryStock, StockMovement],
     emits: [StockAdjusted],
@@ -1572,7 +1617,11 @@ const commands = [
 
   // Procurement (2)
   command("createPurchaseOrder", {
-    access: allow.role("warehouse_ops", "finance_controller", "sys_admin"),
+    access: allow.all(
+      allow.role("warehouse_ops", "finance_controller", "sys_admin"),
+      memberOfTargetTenant(),
+    ),
+    target: tenantTarget,
     clients: ["erp_web"],
     input: {
       tenant_id: f.uuid(),
@@ -1581,13 +1630,13 @@ const commands = [
       total_cents: f.int().min(0),
     },
     output: { purchase_order_id: f.uuid(), status: f.ref(OrderStatus) },
-    errors: { VendorNotFound: 404 },
+    errors: { TenantNotFound: 404, VendorNotFound: 404 },
     reads: [Vendor],
     writes: [PurchaseOrder],
   }),
   command("approvePurchaseOrder", {
     access: {
-      permit: allow.role("finance_controller", "sys_admin"),
+      permit: allow.all(allow.role("finance_controller", "sys_admin"), tenantReadOrAdmin()),
       forbid: forbid.owner("created_by_id"), // Separation of Duties!
     },
     clients: ["erp_web"],
@@ -1610,7 +1659,8 @@ const commands = [
 
   // Finance & GL (3)
   command("postJournalEntry", {
-    access: allow.role("finance_controller", "sys_admin"),
+    access: allow.all(allow.role("finance_controller", "sys_admin"), memberOfTargetTenant()),
+    target: tenantTarget,
     clients: ["erp_web", "integration_worker"],
     idempotency: "required",
     input: {
@@ -1623,13 +1673,17 @@ const commands = [
       amount_cents: f.int().min(1),
     },
     output: { journal_entry_id: f.uuid(), status: f.ref(ApprovalStatus) },
-    errors: { FiscalYearClosed: 422, AccountNotFound: 404 },
+    errors: { TenantNotFound: 404, FiscalYearClosed: 422, AccountNotFound: 404 },
     reads: [FiscalYear, LedgerAccount],
     writes: [JournalEntry, JournalLine, AuditLog],
     emits: [JournalPosted],
   }),
   command("issueCustomerInvoice", {
-    access: allow.role("finance_controller", "sales_rep", "sys_admin"),
+    access: allow.all(
+      allow.role("finance_controller", "sales_rep", "sys_admin"),
+      memberOfTargetTenant(),
+    ),
+    target: tenantTarget,
     clients: ["erp_web"],
     input: {
       tenant_id: f.uuid(),
@@ -1639,12 +1693,12 @@ const commands = [
       due_at: f.timestamp(),
     },
     output: { invoice_id: f.uuid() },
-    errors: { CustomerNotFound: 404 },
+    errors: { TenantNotFound: 404, CustomerNotFound: 404 },
     reads: [Customer],
     writes: [CustomerInvoice],
   }),
   command("recordPayment", {
-    access: allow.role("finance_controller", "sys_admin"),
+    access: allow.all(allow.role("finance_controller", "sys_admin"), tenantReadOrAdmin()),
     clients: ["erp_web", "integration_worker"],
     idempotency: "required",
     input: {
@@ -1669,7 +1723,8 @@ const commands = [
 
   // Projects & Expenses (1)
   command("submitExpenseReport", {
-    access: allow.authenticated(),
+    access: memberOfTargetTenant(),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile"],
     input: {
       tenant_id: f.uuid(),
@@ -1679,14 +1734,15 @@ const commands = [
       description: f.string().length(1, 200),
     },
     output: { expense_report_id: f.uuid(), total_cents: f.int() },
-    errors: { EmployeeNotFound: 404 },
+    errors: { TenantNotFound: 404, EmployeeNotFound: 404 },
     reads: [Employee],
     writes: [ExpenseReport, ExpenseItem],
   }),
 
   // Support (2)
   command("openSupportTicket", {
-    access: allow.authenticated(),
+    access: memberOfTargetTenant(),
+    target: tenantTarget,
     clients: ["erp_web", "field_mobile", "copilot_agent"],
     input: {
       tenant_id: f.uuid(),
@@ -1696,16 +1752,13 @@ const commands = [
       is_internal: f.bool().default(false),
     },
     output: { ticket_id: f.uuid(), status: f.ref(TicketStatus) },
-    errors: { TicketNumberTaken: 409 },
+    errors: { TenantNotFound: 404, TicketNumberTaken: 409 },
     writes: [SupportTicket, TicketComment],
   }),
   command("resolveSupportTicket", {
-    access: allow.role(
-      "sales_rep",
-      "warehouse_ops",
-      "finance_controller",
-      "hr_manager",
-      "sys_admin",
+    access: allow.all(
+      allow.role("sales_rep", "warehouse_ops", "finance_controller", "hr_manager", "sys_admin"),
+      tenantReadOrAdmin(),
     ),
     clients: ["erp_web", "copilot_agent"],
     input: { ticket_id: f.uuid(), expected_version: f.int() },

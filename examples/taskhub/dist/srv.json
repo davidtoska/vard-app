@@ -245,13 +245,60 @@
         "row": {
           "permit": [
             {
-              "op": "neq",
-              "left": {
-                "var": "actor.id"
-              },
-              "right": {
-                "lit": null
-              }
+              "op": "and",
+              "args": [
+                {
+                  "op": "neq",
+                  "left": {
+                    "var": "actor.id"
+                  },
+                  "right": {
+                    "lit": null
+                  }
+                },
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "admin"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "project",
+                      "alias": "p",
+                      "where": {
+                        "op": "or",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "p.is_private"
+                            },
+                            "right": {
+                              "lit": false
+                            }
+                          },
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "p.created_by_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": [
@@ -726,7 +773,40 @@
             }
           }
         ],
-        "forbid": []
+        "forbid": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "target.is_private"
+                },
+                "right": {
+                  "lit": true
+                }
+              },
+              {
+                "op": "neq",
+                "left": {
+                  "var": "target.created_by_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "neq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "admin"
+                }
+              }
+            ]
+          }
+        ]
       },
       "clients": [
         "admin",

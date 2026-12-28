@@ -5,10 +5,12 @@ export {
   type DbExecutor,
   type DbQueryResult,
   generateUuidV7,
+  type PgPoolClientLike,
   type PgPoolLike,
   type PgQueryable,
+  type SqliteAdapterOptions,
 } from "./adapter.js";
-export { generateDDL } from "./ddl.js";
+export { findSchemaDrift, generateDDL } from "./ddl.js";
 export { ParamCollector, quoteIdent, type SqlDialect } from "./dialect.js";
 export {
   compileExpr,
@@ -29,3 +31,6 @@ export {
   type ViewQueryRequest,
   type ViewQueryResult,
 } from "./guarded-cte.js";
+export { type PurgeOptions, purgeSystemTables } from "./maintenance.js";
+export { type NodeServerOptions, serveNode } from "./node-http.js";
+export { type OutboxEvent, relayOutbox } from "./outbox.js";

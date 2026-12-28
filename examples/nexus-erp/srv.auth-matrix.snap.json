@@ -79,7 +79,7 @@
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:Forbidden",
@@ -379,13 +379,13 @@
         "createTenant": "DENIED:Forbidden",
         "hireEmployee": "DENIED:Forbidden",
         "issueCustomerInvoice": "DENIED:Forbidden",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "ALLOWED:own_target",
         "postJournalEntry": "DENIED:Forbidden",
         "recordPayment": "DENIED:Forbidden",
         "resolveSupportTicket": "DENIED:Forbidden",
         "runPayroll": "DENIED:Forbidden",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "ALLOWED:own_target",
+        "submitLeaveRequest": "ALLOWED:own_target"
       }
     },
     "erp_web:finance_controller": {
@@ -398,21 +398,14 @@
         },
         "auditLogs": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "action",
-            "actor_user_id",
-            "created_at",
-            "id",
-            "resource_id",
-            "resource_type"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "complianceOverview": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "customerInvoices": {
@@ -453,8 +446,8 @@
         },
         "journalEntries": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "leadBoard": {
@@ -471,15 +464,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -496,15 +482,8 @@
         },
         "payrollRuns": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": [
-            "id",
-            "period_code",
-            "status",
-            "total_gross_cents",
-            "total_net_cents",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "productCatalog": {
@@ -575,8 +554,8 @@
         },
         "vendorBills": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "vendorDirectory": {
@@ -596,23 +575,23 @@
         "addTenantMember": "DENIED:Forbidden",
         "adjustInventory": "DENIED:Forbidden",
         "approveLeaveRequest": "DENIED:Forbidden",
-        "approvePurchaseOrder": "ALLOWED:any_target",
+        "approvePurchaseOrder": "DENIED:Forbidden",
         "confirmSalesOrder": "DENIED:Forbidden",
-        "createCustomer": "ALLOWED",
+        "createCustomer": "DENIED:Forbidden",
         "createDepartment": "DENIED:Forbidden",
         "createProduct": "DENIED:Forbidden",
-        "createPurchaseOrder": "ALLOWED",
+        "createPurchaseOrder": "DENIED:Forbidden",
         "createSalesOrder": "DENIED:Forbidden",
         "createTenant": "DENIED:Forbidden",
         "hireEmployee": "DENIED:Forbidden",
-        "issueCustomerInvoice": "ALLOWED",
-        "openSupportTicket": "ALLOWED",
-        "postJournalEntry": "ALLOWED",
-        "recordPayment": "ALLOWED:any_target",
-        "resolveSupportTicket": "ALLOWED:any_target",
-        "runPayroll": "ALLOWED",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "issueCustomerInvoice": "DENIED:Forbidden",
+        "openSupportTicket": "DENIED:Forbidden",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:Forbidden",
+        "runPayroll": "DENIED:Forbidden",
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "erp_web:hr_manager": {
@@ -625,21 +604,14 @@
         },
         "auditLogs": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "action",
-            "actor_user_id",
-            "created_at",
-            "id",
-            "resource_id",
-            "resource_type"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "complianceOverview": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "customerInvoices": {
@@ -693,15 +665,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -718,15 +683,8 @@
         },
         "payrollRuns": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": [
-            "id",
-            "period_code",
-            "status",
-            "total_gross_cents",
-            "total_net_cents",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "productCatalog": {
@@ -812,7 +770,7 @@
       "commands": {
         "addTenantMember": "DENIED:Forbidden",
         "adjustInventory": "DENIED:Forbidden",
-        "approveLeaveRequest": "ALLOWED:any_target",
+        "approveLeaveRequest": "DENIED:Forbidden",
         "approvePurchaseOrder": "DENIED:Forbidden",
         "confirmSalesOrder": "DENIED:Forbidden",
         "createCustomer": "DENIED:Forbidden",
@@ -821,15 +779,15 @@
         "createPurchaseOrder": "DENIED:Forbidden",
         "createSalesOrder": "DENIED:Forbidden",
         "createTenant": "DENIED:Forbidden",
-        "hireEmployee": "ALLOWED",
+        "hireEmployee": "DENIED:Forbidden",
         "issueCustomerInvoice": "DENIED:Forbidden",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:Forbidden",
         "recordPayment": "DENIED:Forbidden",
-        "resolveSupportTicket": "ALLOWED:any_target",
-        "runPayroll": "ALLOWED",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "resolveSupportTicket": "DENIED:Forbidden",
+        "runPayroll": "DENIED:Forbidden",
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "erp_web:sales_rep": {
@@ -995,22 +953,22 @@
         "adjustInventory": "DENIED:Forbidden",
         "approveLeaveRequest": "DENIED:Forbidden",
         "approvePurchaseOrder": "DENIED:Forbidden",
-        "confirmSalesOrder": "ALLOWED:any_target",
-        "createCustomer": "ALLOWED",
+        "confirmSalesOrder": "DENIED:Forbidden",
+        "createCustomer": "DENIED:Forbidden",
         "createDepartment": "DENIED:Forbidden",
         "createProduct": "DENIED:Forbidden",
         "createPurchaseOrder": "DENIED:Forbidden",
-        "createSalesOrder": "ALLOWED",
+        "createSalesOrder": "DENIED:Forbidden",
         "createTenant": "DENIED:Forbidden",
         "hireEmployee": "DENIED:Forbidden",
-        "issueCustomerInvoice": "ALLOWED",
-        "openSupportTicket": "ALLOWED",
+        "issueCustomerInvoice": "DENIED:Forbidden",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:Forbidden",
         "recordPayment": "DENIED:Forbidden",
-        "resolveSupportTicket": "ALLOWED:any_target",
+        "resolveSupportTicket": "DENIED:Forbidden",
         "runPayroll": "DENIED:Forbidden",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "erp_web:sys_admin": {
@@ -1148,15 +1106,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -1338,25 +1289,25 @@
       },
       "commands": {
         "addTenantMember": "ALLOWED:any_target",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "ALLOWED:any_target",
         "approveLeaveRequest": "ALLOWED:any_target",
         "approvePurchaseOrder": "ALLOWED:any_target",
         "confirmSalesOrder": "ALLOWED:any_target",
-        "createCustomer": "ALLOWED",
+        "createCustomer": "ALLOWED:any_target",
         "createDepartment": "ALLOWED:any_target",
-        "createProduct": "ALLOWED",
-        "createPurchaseOrder": "ALLOWED",
-        "createSalesOrder": "ALLOWED",
+        "createProduct": "ALLOWED:any_target",
+        "createPurchaseOrder": "ALLOWED:any_target",
+        "createSalesOrder": "ALLOWED:any_target",
         "createTenant": "ALLOWED",
-        "hireEmployee": "ALLOWED",
-        "issueCustomerInvoice": "ALLOWED",
-        "openSupportTicket": "ALLOWED",
-        "postJournalEntry": "ALLOWED",
+        "hireEmployee": "ALLOWED:any_target",
+        "issueCustomerInvoice": "ALLOWED:any_target",
+        "openSupportTicket": "ALLOWED:any_target",
+        "postJournalEntry": "ALLOWED:any_target",
         "recordPayment": "ALLOWED:any_target",
         "resolveSupportTicket": "ALLOWED:any_target",
-        "runPayroll": "ALLOWED",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "runPayroll": "ALLOWED:any_target",
+        "submitExpenseReport": "ALLOWED:any_target",
+        "submitLeaveRequest": "ALLOWED:any_target"
       }
     },
     "erp_web:warehouse_ops": {
@@ -1519,25 +1470,25 @@
       },
       "commands": {
         "addTenantMember": "DENIED:Forbidden",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "DENIED:Forbidden",
         "approveLeaveRequest": "DENIED:Forbidden",
         "approvePurchaseOrder": "DENIED:Forbidden",
-        "confirmSalesOrder": "ALLOWED:any_target",
+        "confirmSalesOrder": "DENIED:Forbidden",
         "createCustomer": "DENIED:Forbidden",
         "createDepartment": "DENIED:Forbidden",
-        "createProduct": "ALLOWED",
-        "createPurchaseOrder": "ALLOWED",
+        "createProduct": "DENIED:Forbidden",
+        "createPurchaseOrder": "DENIED:Forbidden",
         "createSalesOrder": "DENIED:Forbidden",
         "createTenant": "DENIED:Forbidden",
         "hireEmployee": "DENIED:Forbidden",
         "issueCustomerInvoice": "DENIED:Forbidden",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:Forbidden",
         "recordPayment": "DENIED:Forbidden",
-        "resolveSupportTicket": "ALLOWED:any_target",
+        "resolveSupportTicket": "DENIED:Forbidden",
         "runPayroll": "DENIED:Forbidden",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "field_mobile:employee": {
@@ -1831,13 +1782,13 @@
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "ALLOWED:own_target",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "ALLOWED:own_target",
+        "submitLeaveRequest": "ALLOWED:own_target"
       }
     },
     "field_mobile:finance_controller": {
@@ -1851,8 +1802,8 @@
         "auditLogs": "DENIED:ClientNotAllowed",
         "complianceOverview": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "customerInvoices": {
@@ -1893,8 +1844,8 @@
         },
         "journalEntries": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "leadBoard": {
@@ -1911,15 +1862,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -1936,15 +1880,8 @@
         },
         "payrollRuns": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": [
-            "id",
-            "period_code",
-            "status",
-            "total_gross_cents",
-            "total_net_cents",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "productCatalog": {
@@ -2015,8 +1952,8 @@
         },
         "vendorBills": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "vendorDirectory": {
@@ -2038,7 +1975,7 @@
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",
-        "createCustomer": "ALLOWED",
+        "createCustomer": "DENIED:Forbidden",
         "createDepartment": "DENIED:ClientNotAllowed",
         "createProduct": "DENIED:ClientNotAllowed",
         "createPurchaseOrder": "DENIED:ClientNotAllowed",
@@ -2046,13 +1983,13 @@
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "field_mobile:hr_manager": {
@@ -2066,8 +2003,8 @@
         "auditLogs": "DENIED:ClientNotAllowed",
         "complianceOverview": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "customerInvoices": {
@@ -2121,15 +2058,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -2146,15 +2076,8 @@
         },
         "payrollRuns": {
           "allowed": true,
-          "rows": 1,
-          "visible_fields": [
-            "id",
-            "period_code",
-            "status",
-            "total_gross_cents",
-            "total_net_cents",
-            "version"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "productCatalog": {
@@ -2251,13 +2174,13 @@
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "field_mobile:sales_rep": {
@@ -2424,21 +2347,21 @@
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",
-        "createCustomer": "ALLOWED",
+        "createCustomer": "DENIED:Forbidden",
         "createDepartment": "DENIED:ClientNotAllowed",
         "createProduct": "DENIED:ClientNotAllowed",
         "createPurchaseOrder": "DENIED:ClientNotAllowed",
-        "createSalesOrder": "ALLOWED",
+        "createSalesOrder": "DENIED:Forbidden",
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "field_mobile:sys_admin": {
@@ -2564,15 +2487,8 @@
         },
         "myPayslips": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "employee_id",
-            "gross_cents",
-            "id",
-            "net_cents",
-            "payroll_run_id",
-            "tax_cents"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "myTenants": {
@@ -2754,25 +2670,25 @@
       },
       "commands": {
         "addTenantMember": "DENIED:ClientNotAllowed",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "ALLOWED:any_target",
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",
-        "createCustomer": "ALLOWED",
+        "createCustomer": "ALLOWED:any_target",
         "createDepartment": "DENIED:ClientNotAllowed",
         "createProduct": "DENIED:ClientNotAllowed",
         "createPurchaseOrder": "DENIED:ClientNotAllowed",
-        "createSalesOrder": "ALLOWED",
+        "createSalesOrder": "ALLOWED:any_target",
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "ALLOWED:any_target",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "ALLOWED:any_target",
+        "submitLeaveRequest": "ALLOWED:any_target"
       }
     },
     "field_mobile:warehouse_ops": {
@@ -2935,7 +2851,7 @@
       },
       "commands": {
         "addTenantMember": "DENIED:ClientNotAllowed",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "DENIED:Forbidden",
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",
@@ -2947,13 +2863,13 @@
         "createTenant": "DENIED:ClientNotAllowed",
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
-        "openSupportTicket": "ALLOWED",
+        "openSupportTicket": "DENIED:Forbidden",
         "postJournalEntry": "DENIED:ClientNotAllowed",
         "recordPayment": "DENIED:ClientNotAllowed",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
-        "submitExpenseReport": "ALLOWED",
-        "submitLeaveRequest": "ALLOWED"
+        "submitExpenseReport": "DENIED:Forbidden",
+        "submitLeaveRequest": "DENIED:Forbidden"
       }
     },
     "integration_worker:employee": {
@@ -3047,15 +2963,8 @@
         "assetRegister": "DENIED:ClientNotAllowed",
         "auditLogs": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "action",
-            "actor_user_id",
-            "created_at",
-            "id",
-            "resource_id",
-            "resource_type"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "complianceOverview": "DENIED:ClientNotAllowed",
@@ -3117,8 +3026,8 @@
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
         "openSupportTicket": "DENIED:ClientNotAllowed",
-        "postJournalEntry": "ALLOWED",
-        "recordPayment": "ALLOWED:any_target",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
         "submitExpenseReport": "DENIED:ClientNotAllowed",
@@ -3130,15 +3039,8 @@
         "assetRegister": "DENIED:ClientNotAllowed",
         "auditLogs": {
           "allowed": true,
-          "rows": 3,
-          "visible_fields": [
-            "action",
-            "actor_user_id",
-            "created_at",
-            "id",
-            "resource_id",
-            "resource_type"
-          ],
+          "rows": 0,
+          "visible_fields": [],
           "omitted_fields": []
         },
         "complianceOverview": "DENIED:ClientNotAllowed",
@@ -3363,7 +3265,7 @@
       },
       "commands": {
         "addTenantMember": "DENIED:ClientNotAllowed",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "ALLOWED:any_target",
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",
@@ -3376,7 +3278,7 @@
         "hireEmployee": "DENIED:ClientNotAllowed",
         "issueCustomerInvoice": "DENIED:ClientNotAllowed",
         "openSupportTicket": "DENIED:ClientNotAllowed",
-        "postJournalEntry": "ALLOWED",
+        "postJournalEntry": "ALLOWED:any_target",
         "recordPayment": "ALLOWED:any_target",
         "resolveSupportTicket": "DENIED:ClientNotAllowed",
         "runPayroll": "DENIED:ClientNotAllowed",
@@ -3434,7 +3336,7 @@
       },
       "commands": {
         "addTenantMember": "DENIED:ClientNotAllowed",
-        "adjustInventory": "ALLOWED",
+        "adjustInventory": "DENIED:Forbidden",
         "approveLeaveRequest": "DENIED:ClientNotAllowed",
         "approvePurchaseOrder": "DENIED:ClientNotAllowed",
         "confirmSalesOrder": "DENIED:ClientNotAllowed",

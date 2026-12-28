@@ -2,9 +2,12 @@ import {
   type EntityDef,
   type ExprIR,
   type FieldDef,
+  has,
+  own,
   SRV_OPTION_ENTITY,
   type SrvSpec,
 } from "@srv/format";
+import type { DbExecutor } from "./adapter.js";
 import { quoteIdent, type SqlDialect } from "./dialect.js";
 
 function sqlLiteral(val: unknown, dialect: SqlDialect): string {
@@ -122,7 +125,7 @@ const ON_DELETE_SQL: Record<string, string> = {
 };
 
 function sqlType(field: FieldDef, spec: SrvSpec, dialect: SqlDialect): string {
-  const isEnum = spec.types && field.type in spec.types;
+  const isEnum = has(spec.types, field.type);
   if (dialect === "postgres") {
     if (isEnum) return "TEXT";
     switch (field.type) {
@@ -132,13 +135,13 @@ function sqlType(field: FieldDef, spec: SrvSpec, dialect: SqlDialect): string {
       case "email":
         return "TEXT";
       case "int":
-        return "INTEGER";
+        return "BIGINT"; // 64-bit like SQLite; the validators limit input to +/-(2^53 - 1)
       case "float":
         return "DOUBLE PRECISION";
       case "bool":
         return "BOOLEAN";
       case "timestamp":
-        return "TIMESTAMPTZ";
+        return "TIMESTAMPTZ(3)"; // JavaScript dates and pagination cursors have millisecond precision
       case "json":
         return "JSONB";
       default:
@@ -192,7 +195,7 @@ function topoSortEntities(spec: SrvSpec): string[] {
         for (const f of fields) {
           if (Boolean(f.nullable) !== nullablePass) continue;
           const ref = f.references?.entity;
-          if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && ref in spec.entities) {
+          if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && has(spec.entities, ref)) {
             visit(ref);
           }
         }
@@ -214,10 +217,14 @@ function refTable(spec: SrvSpec, entityName: string): string {
 
 export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
   const stmts: string[] = [];
+  // Service metadata lands in a "--" line comment: a control character must not end the comment.
+  const commentText = (s: string) => s.replace(/\p{Cc}/gu, " ");
+  const { name, id, version } = spec.service;
+  const svc = `${commentText(name)} (${commentText(id)} v${commentText(version)})`;
   const header =
     dialect === "postgres"
-      ? `-- AUTO-GENERATED srv/1 PostgreSQL 18 DDL for ${spec.service.name} (${spec.service.id} v${spec.service.version})`
-      : `-- AUTO-GENERATED srv/1 SQLite DDL for ${spec.service.name} (${spec.service.id} v${spec.service.version})`;
+      ? `-- AUTO-GENERATED srv/1 PostgreSQL 18 DDL for ${svc}`
+      : `-- AUTO-GENERATED srv/1 SQLite DDL for ${svc}`;
   stmts.push(header);
 
   if (dialect === "sqlite") {
@@ -234,8 +241,8 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );`);
 
@@ -248,8 +255,8 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );`);
 
@@ -260,12 +267,12 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );`);
   } else {
     stmts.push(`CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -292,7 +299,7 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
 );`);
 
     stmts.push(`CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -303,7 +310,12 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
 );`);
   }
 
+  stmts.push(`CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");`);
+
   // Application entity tables
+  const created = new Set<string>();
+  const deferredFks: string[] = [];
   for (const entityName of topoSortEntities(spec)) {
     const ent: EntityDef = spec.entities[entityName]!;
     const colLines: string[] = [];
@@ -322,7 +334,8 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
       const parts: string[] = [quoteIdent(fname), sqlType(fdef, spec, dialect)];
 
       if (fdef.primary) {
-        parts.push("PRIMARY KEY");
+        // SQLite accepts NULL in a non-integer primary key unless told otherwise.
+        parts.push(dialect === "sqlite" ? "PRIMARY KEY NOT NULL" : "PRIMARY KEY");
         if (dialect === "postgres" && fdef.generated === "uuidv7") {
           parts.push("DEFAULT uuidv7()");
         }
@@ -340,7 +353,7 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
         }
       }
 
-      const enumDef = spec.types?.[fdef.type];
+      const enumDef = own(spec.types, fdef.type);
       if (enumDef) {
         const vals = enumDef.values.map((v) => sqlLiteral(v, dialect)).join(", ");
         const exprSql = `${quoteIdent(fname)} IN (${vals})`;
@@ -360,9 +373,23 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
         const targetTbl = refTable(spec, fdef.references.entity);
         const onDelete = onDeleteByFk.get(fname);
         const onDeleteSql = onDelete ? (ON_DELETE_SQL[onDelete] ?? "") : "";
-        fkLines.push(
-          `  FOREIGN KEY (${quoteIdent(fname)}) REFERENCES ${quoteIdent(targetTbl)}(${quoteIdent(fdef.references.field)})${onDeleteSql}`,
-        );
+        const refEntity = fdef.references.entity;
+        const fkSql = `FOREIGN KEY (${quoteIdent(fname)}) REFERENCES ${quoteIdent(targetTbl)}(${quoteIdent(fdef.references.field)})${onDeleteSql}`;
+        const pointsForward =
+          dialect === "postgres" &&
+          refEntity !== SRV_OPTION_ENTITY &&
+          refEntity !== entityName &&
+          !created.has(refEntity);
+        if (!pointsForward) {
+          fkLines.push(`  ${fkSql}`);
+        } else {
+          // PostgreSQL rejects a reference to a table that does not exist yet (FK cycle).
+          const name = `fk_${ent.table}_${fname}`.slice(0, 63);
+          const tbl = quoteIdent(ent.table);
+          deferredFks.push(
+            `DO $$ BEGIN\n  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = ${sqlLiteral(name, dialect)} AND conrelid = ${sqlLiteral(tbl, dialect)}::regclass) THEN\n    ALTER TABLE ${tbl} ADD CONSTRAINT ${quoteIdent(name)} ${fkSql};\n  END IF;\nEND $$;`,
+          );
+        }
       }
     }
 
@@ -390,7 +417,32 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
     if (indexStmts.length > 0) {
       stmts.push(indexStmts.join("\n"));
     }
+    created.add(entityName);
   }
+  stmts.push(...deferredFks);
 
   return `${stmts.join("\n\n")}\n`;
+}
+
+/**
+ * Lists "<table>.<column>" for every column in the spec the database lacks. The generated DDL only
+ * creates missing tables; it never alters existing ones. Call this at startup and refuse to serve
+ * when the list is not empty: the database needs a migration.
+ */
+export async function findSchemaDrift(db: DbExecutor, spec: SrvSpec): Promise<string[]> {
+  const missing: string[] = [];
+  for (const ent of Object.values(spec.entities)) {
+    const rows =
+      db.dialect === "postgres"
+        ? await db.query<{ name: string }>(
+            "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1",
+            [ent.table],
+          )
+        : await db.query<{ name: string }>(`PRAGMA table_info(${quoteIdent(ent.table)})`);
+    const actual = new Set(rows.map((r) => r.name));
+    for (const fname of Object.keys(ent.fields)) {
+      if (!actual.has(fname)) missing.push(`${ent.table}.${fname}`);
+    }
+  }
+  return missing;
 }

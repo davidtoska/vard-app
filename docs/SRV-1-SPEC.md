@@ -29,7 +29,7 @@ Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, 
 | `commands` | Yes | Map of `camelCase` explicit mutations to `CommandDef`. |
 | `events` | No | Map of `PascalCase` domain events written atomically to `_srv_outbox`. |
 | `ports` | No | Map of `PascalCase` external capability interfaces injected into sandboxed handlers. |
-| `derived` | No | Computed metadata (`invalidation_map`) derived from `command.writes` ∩ (`view.from` ∪ `view.include`). |
+| `derived` | No | Computed metadata (`invalidation_map`) derived from `command.writes` ∩ every entity a view reads (`view.from`, `view.include`, and `exists` paths in the row policies involved). |
 
 ---
 
@@ -37,6 +37,9 @@ Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, 
 
 ### Scalar Types (`SCALAR_TYPES`)
 `uuid`, `string`, `int`, `float`, `bool`, `timestamp`, `email`, `json`.
+
+- `int` is a whole number within ±(2^53 − 1), stored as 64 bits on both databases.
+- `timestamp` is RFC 3339 with a time zone. It is stored and returned as UTC with milliseconds (`2026-05-01T08:00:00.000Z`), so string order is time order.
 
 ### Static Enums vs Dynamic Choice Sets
 - **Static enums** (`types`): Compile to SQL `CHECK ("col" IN (...))` constraints and TypeScript union types. Use for state machines and values that code branches on.
@@ -63,6 +66,8 @@ Each client profile defines:
 - `default_exposed`: `boolean`
 
 When an operation omits `clients`, it inherits only clients with `default_exposed: true`. Agent (`actor_kind: "agent"`), service, and anonymous clients require explicit opt-in.
+
+A choice set has no client list of its own. Default-exposed clients, and clients whose views or commands use the set, can read it. Only default-exposed clients can change it, and only roles in `managed_by_roles` can change it or list archived options.
 
 Anonymous fallback applies on views/commands only when `authenticate(req)` returns `null` AND the operation explicitly lists a client with `auth: "none"` and `actor_kind: "anonymous"`. Mutating option endpoints (`/v1/system/options/{create,update,reorder,archive}`) always deny anonymous actors.
 
@@ -92,7 +97,7 @@ Row-only `ExprIR` predicates compiled directly into SQL `CHECK` table constraint
 - Comparisons (`CmpOp`): `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `starts_with`
   - `contains` and `starts_with` are case-insensitive with mandatory LIKE wildcard escaping (`\`, `%`, `_`).
   - `in` in `view.where` requires a parameter with `array: true`.
-  - In-memory `lt`/`lte`/`gt`/`gte` strictly return `false` when either operand is `null` or `undefined` (matching SQL three-valued logic).
+  - `null` follows SQL three-valued logic in memory and in SQL: a comparison with `null` is *unknown*, `not unknown` is *unknown*, and an unknown `permit` does not permit. `eq`/`neq` against a literal `null` are null checks.
 - Existential traversal: `{ op: "exists", root?, relation, alias, where }`
   - Supports multi-hop dotted relation paths (e.g., `"environment.workspace.organization.memberships"`).
   - Supports nested `exists` where `root` references an outer alias.
@@ -111,7 +116,7 @@ Empty `permit` always evaluates to `false` (`(1 = 0)` in SQL).
 ## 6. Guarded CTE View Execution Semantics
 
 1. Verify client allowlist (`403 ClientNotAllowed`).
-2. Apply `default` values to omitted view `params`, then validate types/constraints (`422 ValidationError`).
+2. Apply `default` values to omitted view `params`, then validate types/constraints (`422 ValidationError`). Undeclared params are rejected.
 3. Evaluate `view.access` (`403 Forbidden`). Policies containing `exists` fail closed at view-access level.
 4. Compile and execute the Guarded CTE:
    ```sql
@@ -131,7 +136,7 @@ Empty `permit` always evaluates to `false` (`(1 = 0)` in SQL).
 5. **Key omission vs `null`**: When `__vis_<col>` is `0`, the key is omitted completely from the serialized JSON object. When `__vis_<col>` is `1` and the database value is `NULL`, the key is emitted with value `null`.
 6. **Side-channel protection**: All `view.where`, `extra_where`, and cursor predicates execute against `"_guarded"` rather than the base table, preventing inference of redacted field values.
 7. **Default sort safety**: When `view.sort_by` is omitted, only `"id"` is sortable (never arbitrary unprojected columns).
-8. **NULL-safe keyset cursor pagination**: Uses `NULLS LAST` ordering with tuple tie-breaking (`"id" ASC`) and null-aware cursor predicates.
+8. **NULL-safe keyset cursor pagination**: Uses `NULLS LAST` ordering with tuple tie-breaking (`"id" ASC`) and null-aware cursor predicates. A cursor is bound to its view and sort order. It is encoded, not encrypted: it contains the sort values of the last row.
 9. **Batched includes**:
    - `belongs_to`: One batched Guarded CTE query per relation (or `_srv_options` lookup for choice sets), enforcing target entity's row and field visibility.
    - `has_many`: One batched Guarded CTE query per relation filtered by `foreign_key IN (...)`, honoring target entity visibility, `sort_by`, and per-parent `limit` (default `50`).
@@ -146,17 +151,18 @@ Every `POST /v1/commands/{commandName}` executes in this exact order:
 1. **Authenticate** request (with explicit anonymous fallback only if command lists an `auth: "none"` + `actor_kind: "anonymous"` client) and verify client `auth` method + `actor_kind` match.
 2. **Client allowlist check** (`403 ClientNotAllowed`).
 3. **Validate `Idempotency-Key` header** (`400 MissingIdempotencyKey` if `idempotency: "required"`; `400 InvalidIdempotencyKey` if malformed).
-4. **Validate input schema & apply defaults** (`422 ValidationError`; checks scalar/enum/array/min/max/length/pattern/timestamp).
+4. **Validate input schema & apply defaults** (`422 ValidationError`; checks scalar/enum/array/min/max/length/pattern/timestamp, rejects undeclared fields, and allows at most 1000 array items).
 5. **Atomic idempotency claim** (`INSERT ... ON CONFLICT DO NOTHING` into `_srv_idempotency` scoped by `(actor_id, command, idem_key)`):
-   - Expired rows (`expires_at <= now`) are atomically reclaimed once.
+   - An unfinished claim expires after a short lease (`idempotencyLeaseSeconds`, default 60), a completed one after `idempotency_ttl_seconds`. The lease must be longer than the slowest handler.
+   - Expired rows (`expires_at <= now`) are atomically reclaimed once. A request that lost its claim this way rolls back with `409 IdempotencyConflict`.
    - Same key + different canonical payload hash → `422 IdempotencyKeyReused`.
    - Same key + `completed` → exact replay with `Idempotent-Replayed: true` (including `application/problem+json` for cached domain errors).
    - Same key + `in_progress` → `409 IdempotencyConflict`.
 6. **Begin transaction & validate `choice_set` options** against `_srv_options` (`422 InvalidOption` or `422 OptionArchived`).
-7. **Pre-load target** using `target.field ?? "id"` (`FOR UPDATE` on PostgreSQL when `lock: "for_update"`). Missing row returns `target.not_found_error` or `403 Forbidden` when `on_not_found: "forbid"`.
+7. **Pre-load target** using `target.field ?? "id"` (`FOR UPDATE` on PostgreSQL when `lock: "for_update"` or `optimistic_lock_param` is set). Missing row returns `target.not_found_error` or `403 Forbidden` when `on_not_found: "forbid"`, identical to the response of step 8.
 8. **Evaluate `command.access` (Authorization)** *before* checking optimistic lock versions. On SQLite, `target.id` is bound before `compilePolicy` to guarantee left-to-right `?` placeholder order.
 9. **Check optimistic lock** (`target[optLockField] === input[optimistic_lock_param]`). Mismatch returns `target.conflict_error` (`409`).
-10. **Invoke capability-sandboxed manual handler** with scoped `ctx.actor`, `ctx.client`, `ctx.target`, `ctx.tx` (read-only vs read-write repos with `findById`, `findOne`, `findMany(where, { orderBy, limit })`, `count`, `exists`, and auto-incrementing `update`), `ctx.emit` (transactional `_srv_outbox`), and `ctx.ports`. Persist completed idempotency row inside the same transaction and return `X-Srv-Invalidates`.
+10. **Invoke capability-sandboxed manual handler** with scoped `ctx.actor`, `ctx.client`, `ctx.target`, `ctx.tx` (read-only vs read-write repos with `findById`, `findByIdForUpdate`, `findOne`, `findMany(where, { orderBy, limit })`, `count`, `exists`, and auto-incrementing `update(id, patch, { expectedVersion? })`), `ctx.emit` (transactional `_srv_outbox`), and `ctx.ports`. Only declared `output` fields are returned, event payloads are validated, and a `SrvDomainError` whose code is not in `errors` becomes `500`. Persist completed idempotency row inside the same transaction and return `X-Srv-Invalidates`.
 
 On rollback:
 - If `cache_domain_errors: true` and the error is a `SrvDomainError`, persist the problem response as `completed` in `_srv_idempotency`.
@@ -176,6 +182,6 @@ On rollback:
 
 ### Evolution Rules
 - **Allowed within `srv/1`:** Bug fixes, codegen optimizations, additional CLI diagnostics, new database dialect targets, and non-breaking runtime hardening that preserve canonical schema validity and semantics.
-- **Requires `srv/2`:** Any change that alters policy evaluation semantics, removes/renames a canonical schema key, adds arbitrary code/SQL inside the spec, adds new top-level DSL primitives, or breaks existing valid `srv/1` documents.
+- **Requires `srv/2`:** Any change that alters policy evaluation semantics, removes/renames a canonical schema key, adds arbitrary code/SQL inside the spec, adds new top-level DSL primitives, or breaks existing valid `srv/1` documents. A new check that would reject a schema-valid document is added as a warning.
 
-Any change to `packages/srv-format/srv-1.schema.json` or core constants is guarded by the Format Freeze Lock test in `packages/srv-format/test/format.test.ts`.
+Any change to `packages/srv-format/srv-1.schema.json` or core constants is caught by the Format Freeze Lock test, which compares the SHA-256 of the schema file, in `packages/srv-format/test/format.test.ts`.

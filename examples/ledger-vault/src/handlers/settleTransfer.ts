@@ -11,26 +11,21 @@ export const settleTransfer: SettleTransferHandler = async (_input, ctx) => {
     );
   }
 
-  const fromAccount = await ctx.tx.TreasuryAccount.findById(transfer.from_account_id);
-  const toAccount = await ctx.tx.TreasuryAccount.findById(transfer.to_account_id);
+  // Lock both accounts in id order: a fixed order prevents deadlocks between opposite transfers.
+  const [firstId, secondId] = [transfer.from_account_id, transfer.to_account_id].sort();
+  const first = await ctx.tx.TreasuryAccount.findByIdForUpdate(firstId!);
+  const second = await ctx.tx.TreasuryAccount.findByIdForUpdate(secondId!);
+  const fromAccount = first?.id === transfer.from_account_id ? first : second;
+  const toAccount = first?.id === transfer.to_account_id ? first : second;
   if (!fromAccount || !toAccount) {
     throw new SrvDomainError("InvalidTransferState", 409, "Transfer accounts could not be loaded.");
   }
 
-  const wire = await ctx.ports.WireSettlementPort.executeWire({
-    reference_code: transfer.reference_code,
-    from_account_code: fromAccount.code,
-    to_account_code: toAccount.code,
-    amount_cents: transfer.amount_cents,
-    currency: transfer.currency,
-    compliance_ref: transfer.compliance_ref,
-  });
-
-  if (!wire.accepted) {
+  if (fromAccount.status !== "active" || toAccount.status !== "active") {
     throw new SrvDomainError(
-      "SettlementRejected",
+      "AccountFrozen",
       409,
-      wire.failure_reason ?? "Wire settlement rejected by external rail.",
+      "Both source and destination accounts must be active at settlement.",
     );
   }
 
@@ -79,6 +74,24 @@ export const settleTransfer: SettleTransferHandler = async (_input, ctx) => {
     balance_after_cents: updatedTo.balance_cents,
     created_by_id: recordedById,
   });
+
+  // The external payment comes last: every database constraint has been checked before money moves.
+  const wire = await ctx.ports.WireSettlementPort.executeWire({
+    reference_code: transfer.reference_code,
+    from_account_code: fromAccount.code,
+    to_account_code: toAccount.code,
+    amount_cents: transfer.amount_cents,
+    currency: transfer.currency,
+    compliance_ref: transfer.compliance_ref,
+  });
+
+  if (!wire.accepted) {
+    throw new SrvDomainError(
+      "SettlementRejected",
+      409,
+      wire.failure_reason ?? "Wire settlement rejected by external rail.",
+    );
+  }
 
   const updatedTransfer = await ctx.tx.Transfer.update(transfer.id, {
     status: "settled",

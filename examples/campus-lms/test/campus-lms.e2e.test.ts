@@ -609,6 +609,73 @@ describe("campus-lms E2E", () => {
     expect(auditRes.body.items.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("shows submissions, grades and appeals only to the staff of that course", async () => {
+    const world = await setupWorld();
+    closeFn = () => world.harness.close();
+    const { asInstructor, asOtherInstructor, asTa, asStudent1 } = world.callers;
+    await asInstructor.command("publishCourse", {
+      course_id: world.ids.cs101Id,
+      expected_version: 1,
+    });
+    const assignment_id = world.ids.assignment1Id;
+    const submissions: string[] = [];
+    for (const [caller, key] of [
+      [asStudent1, "s1"],
+      [asTa, "ta"],
+    ] as const) {
+      await caller.command(
+        "enrollStudent",
+        { course_id: world.ids.cs101Id },
+        { idempotencyKey: `enroll-${key}` },
+      );
+      const sub = await caller.command<SubmitAssignmentResponse>(
+        "submitAssignment",
+        { assignment_id, content: "Answer" },
+        { idempotencyKey: `submit-${key}` },
+      );
+      expect(sub.status).toBe(200);
+      submissions.push(sub.body.data.submission_id);
+      const graded = await asInstructor.command("gradeSubmission", {
+        submission_id: sub.body.data.submission_id,
+        score: 41,
+        expected_version: 1,
+      });
+      expect(graded.status).toBe(200);
+    }
+    type Row = { id: string; score?: number };
+    const list = async (caller: typeof asInstructor) => {
+      const res = await caller.view<{ items: Row[] }>("assignmentSubmissions", {
+        params: { assignment_id },
+      });
+      expect(res.status).toBe(200);
+      return new Map(res.body.items.map((r) => [r.id, r.score]));
+    };
+    expect([...(await list(asInstructor)).values()]).toEqual([41, 41]);
+    expect((await list(asOtherInstructor)).size).toBe(0);
+    // The TA grades others in this course, but does not see their own unpublished grade.
+    const seenByTa = await list(asTa);
+    expect(seenByTa.get(submissions[0]!)).toBe(41);
+    expect(seenByTa.has(submissions[1]!)).toBe(true);
+    expect(seenByTa.get(submissions[1]!)).toBeUndefined();
+
+    const published = await asInstructor.command("publishAssignmentGrades", {
+      assignment_id,
+      expected_version: 1,
+    });
+    expect(published.status).toBe(200);
+    expect((await list(asTa)).get(submissions[1]!)).toBe(41);
+    const appeal = await asStudent1.command<FileGradeAppealResponse>("fileGradeAppeal", {
+      submission_id: submissions[0],
+      reason: "Please look again",
+    });
+    expect(appeal.status).toBe(200);
+    const appeals = async (caller: typeof asInstructor) =>
+      (await caller.view<{ items: unknown[] }>("gradeAppealsQueue", {})).body.items?.length;
+    expect(await appeals(asInstructor)).toBe(1);
+    expect(await appeals(asOtherInstructor)).toBe(0);
+    expect(await appeals(asTa)).toBe(0);
+  });
+
   it("supports client SDKs, search filters (contains/in), and enforces agent client restrictions", async () => {
     const world = await setupWorld();
     closeFn = () => world.harness.close();
