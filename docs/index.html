@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>srv/1 backend DSL</title>
+<meta name="description" content="Overview documentation for srv/1: a TypeScript backend DSL with declarative reads, explicit commands and generated servers, SDKs and contracts.">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0b1726);
+  --ink: light-dark(#10223a, #e8f1f8);
+  --soft: light-dark(#4a5b70, #a9bccd);
+  --line: light-dark(#d5dee7, #26394e);
+  --field: light-dark(#4fb3e8, #123d5c);
+  --panel: light-dark(#ffffff, #0b1726);
+  --code: light-dark(#f1f6fa, #12233a);
+  --link: light-dark(#0b5f94, #7cc8f2);
+  --mark: #ff7a1a;
+  --hatch: light-dark(#e3eaf0, #1c3047);
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 24px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: clip; }
+a { color: var(--link); }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+h1, h2, h3 { line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(32px, 4.4vw, 50px); margin: 0 0 16px; letter-spacing: -.02em; }
+h2 { font-size: 30px; margin: 0 0 12px; letter-spacing: -.01em; }
+h3 { font-size: 19px; margin: 32px 0 8px; }
+p, ul, ol { max-width: 68ch; margin: 0 0 16px; }
+li { margin-bottom: 6px; }
+code, pre { font-family: var(--mono); font-size: .875em; }
+code { overflow-wrap: anywhere; }
+:not(pre) > code { background: var(--code); padding: .1em .35em; border-radius: 4px; }
+
+header { background: var(--field); padding: clamp(28px, 4vw, 60px) max(5vw, 16px); }
+.hero { max-width: 1240px; margin: auto; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+.hero p { font-size: 18px; }
+.hero > div:first-child a { color: inherit; font-weight: 600; }
+.demo { background: var(--panel); border-radius: 12px; padding: 20px; }
+.demo h2 { font-size: 19px; margin-bottom: 12px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0 0 12px; }
+.pick legend { font-size: 14px; color: var(--soft); padding: 0; margin-bottom: 4px; }
+button { font: inherit; font-size: 14px; color: inherit; cursor: pointer; border: 1px solid var(--line); background: none; border-radius: 8px; padding: 0 12px; min-height: 44px; }
+button:hover { border-color: currentColor; }
+button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+#status { font-family: var(--mono); font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+#result { min-height: 212px; }
+#result table { font-size: 14px; }
+#result td { height: 42px; }
+.omit { color: var(--soft); background: repeating-linear-gradient(135deg, var(--hatch) 0 5px, transparent 5px 10px); }
+.gone td { color: var(--soft); background: var(--hatch); }
+.null { font-family: var(--mono); color: light-dark(#b04a00, #ff9d57); font-weight: 600; }
+#why { font-size: 15px; margin: 12px 0 0; min-height: 4.8em; }
+
+.page { margin: 0 max(5vw, 16px, (100vw - 1240px) / 2); display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); }
+nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 48px 0 24px; }
+nav a { display: block; padding: 5px 0; color: var(--soft); text-decoration: none; font-size: 15px; }
+nav a:hover { color: var(--ink); text-decoration: underline; }
+nav a[aria-current] { color: var(--ink); font-weight: 650; }
+section { padding: 48px 0; border-bottom: 1px solid var(--line); }
+section:last-child { border: 0; }
+
+.scroll { overflow-x: auto; margin: 0 0 20px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
+#result th, #result td { padding: 9px 8px; vertical-align: middle; }
+th { font-weight: 650; }
+td:first-child code { white-space: nowrap; }
+.code { position: relative; margin: 0 0 20px; }
+pre { margin: 0; background: var(--code); border-radius: 8px; padding: 16px; overflow-x: auto; line-height: 1.55; tab-size: 2; }
+.code button { position: absolute; top: 6px; right: 6px; background: var(--bg); min-height: 32px; font-size: 13px; padding: 0 10px; }
+.code pre { padding-right: 84px; }
+
+.chain { list-style: none; padding: 0; margin: 24px 0; max-width: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.chain li { background: var(--code); border-radius: 8px; padding: 16px; position: relative; margin: 0; font-size: 15px; }
+.chain li:nth-child(-n+3)::after { content: "→"; position: absolute; right: -23px; top: 12px; font-size: 18px; }
+.chain li.you { background: var(--field); }
+.chain b { display: block; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.steps { padding: 0; list-style: none; counter-reset: s; max-width: none; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(0, 250px); gap: 4px 12px; padding: 10px 0; margin: 0; border-bottom: 1px solid var(--line); }
+.steps li::before { content: counter(s); font-weight: 700; font-variant-numeric: tabular-nums; }
+.steps li.key { background: linear-gradient(var(--mark), var(--mark)) left / 4px 100% no-repeat; }
+.steps li.key::before { padding-left: 12px; }
+.steps small { font-family: var(--mono); font-size: 13px; color: var(--soft); }
+.note { background: var(--code); border-radius: 8px; padding: 14px 16px; max-width: none; }
+
+@media (max-width: 960px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .page { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  html { scroll-padding-top: 68px; }
+  nav { z-index: 1; display: flex; gap: 20px; overflow-x: auto; padding: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  nav a { flex: none; padding: 12px 0; }
+  .chain { grid-template-columns: minmax(0, 1fr); }
+  .chain li:nth-child(-n+3)::after { content: "↓"; right: auto; left: 16px; top: auto; bottom: -27px; }
+}
+@media (max-width: 600px) {
+  .stack thead { display: none; }
+  .stack tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .stack td { display: block; border: 0; padding: 2px 0; }
+  .stack td::before { content: attr(data-l) ": "; color: var(--soft); font-size: 13px; }
+  .stack td:first-child::before { content: none; }
+  .stack td:empty { display: none; }
+  .steps li { grid-template-columns: 32px minmax(0, 1fr); }
+  .steps small { grid-column: 2; }
+  .code pre { padding: 52px 16px 16px; }
+  .demo { padding: 16px; }
+  #result table { font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hero">
+    <div>
+      <h1>Describe the backend once. Write only the business logic.</h1>
+      <p><strong>srv/1</strong> is a TypeScript DSL for backends. You declare entities, access rules, reads and commands in one file. It generates the SQL schema, router, typed client SDKs, OpenAPI and MCP contracts, and a test harness.</p>
+      <p>Access rules are compiled into the SQL, so every view and include applies the same ones.</p>
+      <p><a href="#start">Quick start</a> &nbsp; <a href="#dsl">DSL reference</a> &nbsp; <a href="https://github.com/davidtoska/backend-dsl">Source</a></p>
+    </div>
+    <div class="demo">
+      <h2>Four tasks in the database. Who is asking?</h2>
+      <fieldset class="pick" id="callers"><legend>Caller</legend></fieldset>
+      <fieldset class="pick" id="views"><legend>View</legend></fieldset>
+      <p id="status" aria-live="polite"></p>
+      <div id="result" class="scroll"></div>
+      <p id="why"></p>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+<nav aria-label="Sections">
+  <a href="#how">How it works</a>
+  <a href="#start">Quick start</a>
+  <a href="#packages">Packages</a>
+  <a href="#dsl">The DSL</a>
+  <a href="#fields">Fields</a>
+  <a href="#policies">Policies</a>
+  <a href="#views-ref">Views</a>
+  <a href="#commands">Commands</a>
+  <a href="#generated">Generated code</a>
+  <a href="#http">HTTP and SDKs</a>
+  <a href="#cli">CLI</a>
+  <a href="#testing">Testing</a>
+  <a href="#changes">Safe changes</a>
+  <a href="#examples">Examples</a>
+  <a href="#limits">Limits</a>
+</nav>
+<main>
+
+<section id="how">
+  <h2>How it works</h2>
+  <p>Everything flows one way. You edit the spec and the handlers. The two steps between them are generated, and <code>gen/</code> is deleted and rebuilt every time.</p>
+  <ol class="chain">
+    <li class="you"><b>spec/<wbr>service.spec.ts</b>You write this. Data, access rules, views and commands.</li>
+    <li><b>dist/srv.json</b>Generated. Plain JSON with no code or SQL in it, validated and diffable.</li>
+    <li><b>gen/</b>Generated. Schema, router, types, SDKs, contracts, test harness.</li>
+    <li class="you"><b>src/handlers/*.ts</b>You write this. One typed function per command.</li>
+  </ol>
+  <p>Reads and writes are treated differently on purpose:</p>
+  <ul>
+    <li><strong>Views</strong> are fully declarative and compile to SQL. There is no read code to write, so there is no tenant filter to forget.</li>
+    <li><strong>Commands</strong> get a generated ten-step pipeline for authentication, validation, idempotency, locking and authorization. Your handler runs last, inside a transaction.</li>
+  </ul>
+  <p>If a spec change breaks a handler, it shows up as a TypeScript error in <code>src/handlers/</code>.</p>
+</section>
+
+<section id="start">
+  <h2>Quick start</h2>
+  <p>You need pnpm and Node 22.18 or later. The repository accepts 22.13, but <code>srv build</code> imports your <code>.ts</code> spec directly, and Node does that without a flag from 22.18. The packages are linked through the pnpm workspace, so a new app lives under <code>examples/</code>.</p>
+  <h3>Create an app</h3>
+  <div class="code"><pre>pnpm install
+pnpm -r build
+node packages/srv-cli/dist/bin.js init examples/my-app
+cp examples/taskhub/package.json examples/taskhub/tsconfig.json examples/my-app/</pre></div>
+  <p>Change <code>name</code> in the copied <code>package.json</code> to <code>my-app</code>. Then build the spec and generate the code:</p>
+  <div class="code"><pre>pnpm install
+pnpm --filter my-app srv:build
+pnpm --filter my-app srv:check
+pnpm --filter my-app srv:gen
+pnpm --filter my-app typecheck</pre></div>
+  <h3>The spec that <code>srv init</code> gives you</h3>
+  <div class="code"><pre>import { allow, command, defineService, entity, f, view } from "@srv/spec";
+
+const Item = entity("Item", {
+  fields: {
+    title: f.string().length(1, 200),
+    done: f.bool().default(false),
+  },
+  visibility: { row: allow.authenticated() },
+});
+
+const listItems = view("listItems", {
+  from: Item,
+  access: allow.authenticated(),
+  fields: ["id", "title", "done", "version", "created_at"],
+  sort_by: ["created_at", "id"],
+});
+
+const createItem = command("createItem", {
+  access: allow.role("member", "admin"),
+  idempotency: "optional",
+  input: { title: f.string().length(1, 200) },
+  output: { item_id: f.uuid(), version: f.int() },
+  writes: [Item],
+});
+
+export default defineService({
+  service: { id: "acme.starter", name: "Starter Service", version: "1.0.0" },
+  clients: {
+    web: { label: "Web App", auth: "session", actor_kind: "user", default_exposed: true },
+  },
+  auth: { roles: ["viewer", "member", "admin"], default_role: "member" },
+  entities: [Item],
+  views: [listItems],
+  commands: [createItem],
+});</pre></div>
+  <h3>The handler</h3>
+  <div class="code"><pre>import type { CreateItemHandler } from "../../gen/handlers.js";
+
+export const createItem: CreateItemHandler = async (input, ctx) =&gt; {
+  const item = await ctx.tx.Item.insert({ title: input.title, done: false });
+  return { item_id: item.id, version: item.version };
+};</pre></div>
+  <h3>The server</h3>
+  <p><code>createServer</code> returns an object with <code>fetch(request)</code>, using the standard <code>Request</code> and <code>Response</code>. There is no web framework. To listen on a port, bridge it to <code>node:http</code> as <a href="https://github.com/davidtoska/backend-dsl/blob/main/examples/taskhub/src/main.ts"><code>taskhub/src/main.ts</code></a> does.</p>
+  <div class="code"><pre>import { createSqliteAdapter } from "@srv/sql";
+import { createServer } from "../gen/router.js";
+import { authenticate } from "./auth.js";
+import { createItem } from "./handlers/createItem.js";
+
+export function buildApp(dbPath = ":memory:") {
+  const db = createSqliteAdapter(dbPath);
+  return createServer({ db, authenticate, handlers: { createItem } });
+}</pre></div>
+  <p>Run <code>gen/schema.sqlite.sql</code> against the database once before the first request, for example with <code>db.exec</code>.</p>
+  <p class="note"><strong>You own authentication.</strong> <code>authenticate(req)</code> returns <code>{ actor: { id, role, kind }, clientId, authMethod }</code>, or <code>null</code>. The starter version trusts the <code>x-user-id</code> and <code>x-user-role</code> headers. Replace it before exposing the server.</p>
+</section>
+
+<section id="packages">
+  <h2>Packages</h2>
+  <p>Five small packages. None of them has a third-party runtime dependency: SQLite is Node's built-in <code>node:sqlite</code>, and for PostgreSQL you pass in your own pool.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Package</th><th>What it does</th><th>Main exports</th></tr></thead>
+    <tbody>
+      <tr><td><code>@srv/spec</code></td><td>The authoring DSL. Turns it into canonical JSON.</td><td><code>defineService</code>, <code>entity</code>, <code>view</code>, <code>command</code>, <code>event</code>, <code>port</code>, <code>enumType</code>, <code>f</code>, <code>e</code>, <code>allow</code>, <code>forbid</code>, <code>rel</code>, <code>desugarService</code></td></tr>
+      <tr><td><code>@srv/format</code></td><td>The frozen format: JSON Schema, types, validator and diff.</td><td><code>validateSpec</code>, <code>diffSpecs</code>, <code>SrvSpec</code></td></tr>
+      <tr><td><code>@srv/sql</code></td><td>Compiles policies and views to SQL. Creates tables. Database adapters.</td><td><code>createSqliteAdapter</code>, <code>createPostgresAdapter</code>, <code>generateDDL</code>, <code>generateUuidV7</code></td></tr>
+      <tr><td><code>@srv/codegen</code></td><td>Writes everything in <code>gen/</code>.</td><td><code>generateAll</code>, <code>writeGeneratedFiles</code></td></tr>
+      <tr><td><code>@srv/cli</code></td><td>The <code>srv</code> command, also callable from code.</td><td><code>runBuild</code>, <code>runCheck</code>, <code>runDiff</code>, <code>runGen</code>, <code>runTestAuth</code></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="dsl">
+  <h2>The DSL</h2>
+  <p>Every builder takes a name and a definition. Pass the results as arrays to <code>defineService</code>.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Builder</th><th>Declares</th><th>Main keys</th></tr></thead>
+    <tbody>
+      <tr><td><code>entity</code></td><td>A table and who can see its rows and fields</td><td><code>fields</code>, <code>visibility</code>, <code>relations</code>, <code>indexes</code>, <code>invariants</code></td></tr>
+      <tr><td><code>enumType</code></td><td>A fixed set of values your code branches on</td><td>An array of strings</td></tr>
+      <tr><td><code>view</code></td><td>A read endpoint</td><td><code>from</code>, <code>access</code>, <code>fields</code>, <code>params</code>, <code>where</code>, <code>row_scope</code>, <code>include</code>, <code>sort_by</code></td></tr>
+      <tr><td><code>command</code></td><td>A write endpoint with a handler</td><td><code>access</code>, <code>input</code>, <code>output</code>, <code>target</code>, <code>reads</code>, <code>writes</code>, <code>emits</code>, <code>errors</code></td></tr>
+      <tr><td><code>event</code></td><td>A domain event, stored in the same transaction</td><td><code>payload</code></td></tr>
+      <tr><td><code>port</code></td><td>An external service that handlers may call</td><td><code>methods</code> with <code>input</code> and <code>output</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Clients</h3>
+  <p>A client is an app that calls the server. Access depends on both the person and the client, so an admin using the web app cannot call a view reserved for the admin panel.</p>
+  <ul>
+    <li><code>auth</code> is <code>session</code>, <code>bearer</code>, <code>api_key</code> or <code>none</code>.</li>
+    <li><code>actor_kind</code> is <code>user</code>, <code>service</code>, <code>agent</code> or <code>anonymous</code>.</li>
+    <li>If a view or command leaves out <code>clients</code>, only clients with <code>default_exposed: true</code> can call it. List agent, service and anonymous clients explicitly.</li>
+  </ul>
+  <h3>What you get without asking</h3>
+  <ul>
+    <li>Every entity gets <code>id</code> (UUIDv7), <code>created_at</code>, <code>updated_at</code>, <code>version</code> and <code>created_by_id</code>. Turn off the last one with <code>track_creator: false</code>, for example when anonymous callers create rows.</li>
+    <li>A <code>User</code> entity exists already. Its <code>email</code> is visible to the user and to admins. Extend it with <code>user_entity</code>.</li>
+    <li>A field named <code>project_id</code> with <code>f.ref("Project")</code> gives you the column, foreign key, index and a <code>project</code> relation.</li>
+  </ul>
+  <h3>Naming</h3>
+  <p><code>PascalCase</code> for entities, types, events and ports. <code>camelCase</code> for views and commands. <code>snake_case</code> for fields, params and clients.</p>
+</section>
+
+<section id="fields">
+  <h2>Fields</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Builder</th><th>Extra modifiers</th><th>Use</th></tr></thead>
+    <tbody>
+      <tr><td><code>f.string()</code> <code>f.email()</code></td><td><code>.length(min, max?)</code>, <code>.pattern(regex)</code></td><td>Text</td></tr>
+      <tr><td><code>f.int()</code> <code>f.float()</code></td><td><code>.min(n)</code>, <code>.max(n)</code></td><td>Numbers</td></tr>
+      <tr><td><code>f.bool()</code> <code>f.uuid()</code> <code>f.timestamp()</code> <code>f.json()</code></td><td>None</td><td>Other scalars</td></tr>
+      <tr><td><code>f.ref(target)</code></td><td><code>.onDelete("cascade" | "restrict" | "set_null")</code></td><td>Foreign key, or an enum from <code>enumType</code></td></tr>
+      <tr><td><code>f.choice("set_key")</code></td><td><code>{ managed_by_roles }</code> as second argument</td><td>A dropdown whose options are edited at runtime</td></tr>
+      <tr><td><code>f.array(field)</code></td><td>None</td><td>Lists in params, input, output and payloads. Not allowed on entities.</td></tr>
+    </tbody>
+  </table></div>
+  <p>All fields also accept <code>.optional()</code>, <code>.nullable()</code>, <code>.unique()</code>, <code>.default(value)</code>, <code>.renamedFrom(old)</code>, <code>.deprecated()</code> and <code>.optimisticLock()</code>. Note that <code>.optional()</code> also allows <code>null</code>.</p>
+  <h3>Enum or choice?</h3>
+  <p>Use <code>enumType</code> for states your code checks, such as <code>todo</code> and <code>done</code>. It becomes a TypeScript union and a SQL <code>CHECK</code>. Use <code>f.choice</code> for lists that people edit, such as categories. Those options live in the database and can be archived without breaking old rows.</p>
+  <h3>Relations, indexes and invariants</h3>
+  <div class="code"><pre>const Order = entity("Order", {
+  fields: { store_id: f.ref("Store"), code: f.string(), total_cents: f.int().min(0) },
+  relations: { items: rel.hasMany("OrderItem", "order_id") },
+  indexes: [{ fields: ["store_id", "code"], unique: true }],
+  invariants: { positive_total: e.gte("row.total_cents", 0) },
+  visibility: { row: allow.authenticated() },
+});</pre></div>
+  <p>Invariants become SQL <code>CHECK</code> constraints. They can only look at the row itself.</p>
+</section>
+
+<section id="policies">
+  <h2>Policies</h2>
+  <p>A request is allowed when at least one <code>permit</code> rule matches and no <code>forbid</code> rule does. With no <code>permit</code>, the answer is always no.</p>
+  <div class="code"><pre>access: {
+  permit: allow.role("editor", "admin"),
+  forbid: forbid.owner("author_id"),   // you cannot approve your own work
+}</pre></div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Rule</th><th>Matches when</th><th>Under forbid</th></tr></thead>
+    <tbody>
+      <tr><td><code>allow.public()</code></td><td>Always</td><td>Not available</td></tr>
+      <tr><td><code>allow.authenticated()</code></td><td>The actor has an id</td><td>Not available</td></tr>
+      <tr><td><code>allow.role(...roles)</code></td><td>The actor has one of the roles</td><td><code>forbid.role</code></td></tr>
+      <tr><td><code>allow.actorKind(...kinds)</code></td><td>The actor is, for example, an agent</td><td><code>forbid.actorKind</code></td></tr>
+      <tr><td><code>allow.owner(field?)</code></td><td>The field holds the actor's id. Default: <code>created_by_id</code></td><td><code>forbid.owner</code></td></tr>
+      <tr><td><code>allow.self()</code></td><td>The row is the actor's own user row</td><td><code>forbid.self</code></td></tr>
+      <tr><td><code>allow.where(expr)</code></td><td>The expression is true</td><td><code>forbid.where</code></td></tr>
+      <tr><td><code>allow.any(...)</code> <code>allow.all(...)</code></td><td>Any or all of the nested rules match</td><td><code>forbid.any</code>, <code>forbid.all</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>Do not put <code>forbid</code> rules inside <code>allow.any</code> or <code>allow.all</code>. The build rejects it.</p>
+  <h3>Where policies apply</h3>
+  <ul>
+    <li><code>entity.visibility.row</code> hides rows in every view and every include.</li>
+    <li><code>entity.visibility.fields</code> hides single fields.</li>
+    <li><code>view.access</code> and <code>command.access</code> decide who can call the endpoint.</li>
+    <li><code>view.row_scope</code> narrows one view, for example to "assigned to me".</li>
+  </ul>
+  <h3>Expressions</h3>
+  <p>Expressions are data, not functions, so they can be checked before anything runs. Strings that start with <code>row.</code>, <code>actor.</code>, <code>input.</code>, <code>target.</code>, <code>loaded.</code> or <code>param.</code> are read as variables. Other strings are plain values.</p>
+  <ul>
+    <li>Compare: <code>e.eq</code>, <code>e.neq</code>, <code>e.lt</code>, <code>e.lte</code>, <code>e.gt</code>, <code>e.gte</code>, <code>e.in</code>, <code>e.contains</code>, <code>e.startsWith</code></li>
+    <li>Combine: <code>e.and</code>, <code>e.or</code>, <code>e.not</code>, <code>e.isNull</code></li>
+    <li>Explicit values: <code>e.var("row.field")</code>, <code>e.col(alias, field)</code>, <code>e.lit(value)</code></li>
+    <li>Follow relations: <code>e.exists(path, alias, where)</code> and <code>e.existsFrom(root, path, alias, where)</code></li>
+  </ul>
+  <p>This rule shows a row only to members of its organization:</p>
+  <div class="code"><pre>row: allow.where(
+  e.exists("organization.memberships", "m", () =&gt; e.eq(e.col("m", "user_id"), "actor.id")),
+)</pre></div>
+</section>
+
+<section id="views-ref">
+  <h2>Views</h2>
+  <p>This is a shortened version of the view behind the demo at the top:</p>
+  <div class="code"><pre>const projectTasks = view("projectTasks", {
+  from: Task,
+  access: allow.authenticated(),
+  clients: ["web", "mobile", "admin", "mcp_agent"],
+  params: { project_id: f.uuid(), status: f.ref(TaskStatus).optional() },
+  where: [
+    { field: "project_id", op: "eq", param: "project_id" },
+    { field: "status", op: "eq", param: "status", optional: true },
+  ],
+  fields: ["id", "title", "status", "internal_cost_cents"],
+  include: { assignee: { fields: ["id", "name", "email"] } },
+  sort_by: ["created_at", "status", "id"],
+});</pre></div>
+  <ul>
+    <li><strong>Hidden fields are left out, not set to null.</strong> <code>null</code> always means the value is empty in the database.</li>
+    <li><strong>Filters cannot leak hidden values.</strong> Security runs first in the SQL. Filters and cursors only see what the caller may see.</li>
+    <li><strong>Includes are batched.</strong> Each relation costs one query, and the target entity's own rules apply. Lists return up to 50 rows per parent unless you set <code>limit</code>.</li>
+    <li><strong>Paging uses cursors.</strong> The default page size is 25 and the maximum 100. Includes can be two levels deep. Change these with <code>query_limits</code>.</li>
+    <li><strong>Sorting is opt-in.</strong> Callers can only sort by fields in <code>sort_by</code>. Without it, only by <code>id</code>.</li>
+  </ul>
+  <p>If a param is <code>.optional()</code>, its <code>where</code> entry also needs <code>optional: true</code>. An <code>in</code> filter needs an <code>f.array</code> param. <code>e.exists</code> belongs in <code>row_scope</code> or row visibility: in <code>view.access</code> it always denies.</p>
+</section>
+
+<section id="commands">
+  <h2>Commands</h2>
+  <p>Each command runs these steps in this order. Authorization comes before the version check, so a caller without access never learns which version a record has.</p>
+  <ol class="steps">
+    <li><span>Authenticate, and check the client's auth method and actor kind</span><small>401 Unauthorized, 403 ActorKindNotAllowed</small></li>
+    <li><span>Check that this client may call the command</span><small>403 ClientNotAllowed</small></li>
+    <li><span>Check the <code>Idempotency-Key</code> header</span><small>400 MissingIdempotencyKey, InvalidIdempotencyKey</small></li>
+    <li><span>Validate input and fill in defaults</span><small>422 ValidationError</small></li>
+    <li><span>Claim the idempotency key, or replay the stored answer</span><small>409 IdempotencyConflict, 422 IdempotencyKeyReused</small></li>
+    <li><span>Begin the transaction and check choice options</span><small>422 InvalidOption, OptionArchived</small></li>
+    <li><span>Load the target row, with a lock if you asked for one</span><small>your not_found_error, or 403</small></li>
+    <li class="key"><span><strong>Evaluate <code>command.access</code></strong></span><small>403 Forbidden</small></li>
+    <li><span>Compare the version, if optimistic locking is on</span><small>your conflict_error</small></li>
+    <li class="key"><span><strong>Run your handler</strong>, save events and commit</span><small>your declared errors</small></li>
+  </ol>
+  <h3>Target, locking and idempotency</h3>
+  <div class="code"><pre>const archiveTask = command("archiveTask", {
+  access: allow.any(allow.owner(), allow.role("admin")),
+  clients: ["web", "admin"],
+  idempotency: "required",
+  input: { task_id: f.uuid(), expected_version: f.int() },
+  output: { task_id: f.uuid(), status: f.ref(TaskStatus), version: f.int() },
+  errors: { TaskNotFound: 404, AlreadyArchived: 409, VersionConflict: 409 },
+  target: {
+    name: "task",
+    entity: Task,
+    by: "task_id",                            // input field holding the key
+    lock: "for_update",                       // row lock on PostgreSQL
+    optimistic_lock_param: "expected_version",
+    not_found_error: "TaskNotFound",
+    conflict_error: "VersionConflict",
+  },
+  reads: [Task],
+  writes: [Task],
+  emits: [TaskArchived],
+});</pre></div>
+  <ul>
+    <li><code>target.field</code> looks the row up by another key, such as a code or slug. The default is <code>id</code>.</li>
+    <li><code>on_not_found: "forbid"</code> answers 403 for missing rows, so callers cannot probe for ids.</li>
+    <li>Idempotency keys last 24 hours by default. Change it with <code>idempotency_ttl_seconds</code>. Set <code>cache_domain_errors: true</code> to replay your own errors too.</li>
+  </ul>
+  <h3>What the handler gets</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Property</th><th>Contents</th></tr></thead>
+    <tbody>
+      <tr><td><code>ctx.actor</code> <code>ctx.client</code></td><td>Who is calling, and from which client</td></tr>
+      <tr><td><code>ctx.target.task</code></td><td>The row from step 7, already checked</td></tr>
+      <tr><td><code>ctx.tx.Task</code></td><td>For <code>reads</code>: <code>findById</code>, <code>findOne</code>, <code>findMany</code>, <code>count</code>, <code>exists</code>. For <code>writes</code>, also <code>insert</code>, <code>update</code>, <code>delete</code>.</td></tr>
+      <tr><td><code>ctx.emit.TaskArchived</code></td><td>Writes an event to the <code>_srv_outbox</code> table in the same transaction</td></tr>
+      <tr><td><code>ctx.ports.MailerPort</code></td><td>External services listed in <code>uses_ports</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>Entities, events and ports you did not declare are missing from <code>ctx</code>. To fail with a declared error, throw its generated class, such as <code>AlreadyArchivedError</code> from <code>gen/types.ts</code>. Everything is then rolled back.</p>
+  <p class="note"><strong>Events are stored, not sent.</strong> No outbox worker is included. Read <code>_srv_outbox</code> and deliver the events yourself.</p>
+</section>
+
+<section id="generated">
+  <h2>Generated code</h2>
+  <p>Never edit these files. The next <code>srv gen</code> deletes the whole folder.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>File in <code>gen/</code></th><th>Contents</th></tr></thead>
+    <tbody>
+      <tr><td><code>schema.sqlite.sql</code> <code>schema.postgres.sql</code></td><td>Tables for each database. <code>schema.sql</code> is the one chosen with <code>--dialect</code>.</td></tr>
+      <tr><td><code>types.ts</code></td><td>Rows, requests, responses and error classes</td></tr>
+      <tr><td><code>views.ts</code></td><td>The view engine for your views</td></tr>
+      <tr><td><code>handlers.ts</code></td><td>Handler, context and port types to implement</td></tr>
+      <tr><td><code>router.ts</code></td><td><code>createServer</code> and the command pipeline</td></tr>
+      <tr><td><code>testing.ts</code></td><td><code>createTestHarness</code></td></tr>
+      <tr><td><code>clients/&lt;id&gt;.ts</code></td><td>One SDK per client, with only the operations it may call</td></tr>
+      <tr><td><code>contracts/openapi.json</code></td><td>OpenAPI 3.1</td></tr>
+      <tr><td><code>contracts/mcp.json</code></td><td>Tool manifest with only what agent clients may call. It is a description, not an MCP server.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Databases</h3>
+  <p>Use <code>createSqliteAdapter(filename)</code> or <code>createPostgresAdapter(pool)</code>, where <code>pool</code> is a <code>pg.Pool</code> or anything with the same shape. Schema files only create tables. To change an existing database, write the migration yourself: <code>srv diff</code> lists what changed.</p>
+</section>
+
+<section id="http">
+  <h2>HTTP and SDKs</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Endpoint</th><th>Body</th><th>Success</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /v1/views/{name}</code></td><td><code>{ params, sort_by, cursor, limit }</code></td><td><code>{ items, page_info: { has_more, next_cursor } }</code></td></tr>
+      <tr><td><code>POST /v1/commands/{name}</code></td><td>The command's input</td><td><code>{ data, meta: { command, invalidates } }</code></td></tr>
+      <tr><td><code>GET /v1/system/options/{set_key}</code></td><td>None. Add <code>?include_archived=true</code> for all.</td><td><code>{ items }</code></td></tr>
+      <tr><td><code>POST /v1/system/options/{action}</code></td><td><code>create</code>, <code>update</code>, <code>reorder</code> or <code>archive</code></td><td>201 for create, otherwise 200</td></tr>
+      <tr><td><code>GET /v1/health</code></td><td>None</td><td><code>{ status, service }</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Client SDK</h3>
+  <p>The SDK is plain <code>fetch</code> with types. It adds an idempotency key to commands and tells you which views are out of date after a write.</p>
+  <div class="code"><pre>import { createWebClient, SrvClientError } from "../gen/clients/web.js";
+
+const api = createWebClient({
+  baseUrl: "https://api.example.com",
+  getHeaders: () =&gt; ({ "x-session-token": token }),
+  onInvalidate: (views) =&gt; views.forEach(refetch),   // ["listItems"]
+});
+
+try {
+  const { data } = await api.commands.createItem({ title: "Write docs" });
+  const { items } = await api.views.listItems({ limit: 20 });
+} catch (err) {
+  if (err instanceof SrvClientError) console.error(err.problem.code, err.problem.detail);
+}</pre></div>
+  <p><code>getHeaders</code> must send whatever your own <code>authenticate</code> reads. The list of outdated views is worked out from each command's <code>writes</code>, and is also sent in the <code>X-Srv-Invalidates</code> header.</p>
+  <h3>Errors</h3>
+  <p>Errors use <code>application/problem+json</code> (RFC 9457). Branch on <code>code</code>:</p>
+  <div class="code"><pre>{
+  "type": "https://srv-dsl.dev/problems/VersionConflict",
+  "title": "VersionConflict",
+  "status": 409,
+  "detail": "Version conflict: expected 9, actual 1.",
+  "code": "VersionConflict"
+}</pre></div>
+  <p>Database constraints are translated too: <code>InvariantViolation</code> (422), <code>ForeignKeyViolation</code> (422) and <code>UniqueConflict</code> (409).</p>
+</section>
+
+<section id="cli">
+  <h2>CLI</h2>
+  <p>In this repository, <code>srv</code> means <code>node packages/srv-cli/dist/bin.js</code>. The example apps wrap it in <code>srv:*</code> scripts.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+    <tbody>
+      <tr><td><code>srv init [dir]</code></td><td>Creates a starter spec, handler, auth, server and AGENTS.md. Keeps existing files.</td><td></td></tr>
+      <tr><td><code>srv build</code></td><td>Turns the spec into validated JSON</td><td><code>--spec</code>, <code>--out</code></td></tr>
+      <tr><td><code>srv check [file]</code></td><td>Validates the JSON and suggests fixes for misspelled names</td><td><code>--json</code></td></tr>
+      <tr><td><code>srv gen</code></td><td>Rebuilds <code>gen/</code></td><td><code>--spec-json</code>, <code>--out</code>, <code>--dialect sqlite|postgres</code></td></tr>
+      <tr><td><code>srv diff &lt;old&gt; &lt;new&gt;</code></td><td>Compares two versions. Fails on destructive database changes.</td><td><code>--allow-destructive</code>, <code>--fail-on-breaking</code>, <code>--fail-on-security-review</code>, <code>--json</code></td></tr>
+      <tr><td><code>srv test-auth [file]</code></td><td>Tests the access rules against real SQLite</td><td><code>--snapshot</code>, <code>--update-snapshot</code>, <code>--json</code></td></tr>
+      <tr><td><code>srv dev</code></td><td>Builds and generates again when the spec changes</td><td><code>--spec</code>, <code>--out</code>, <code>--gen</code>, <code>--dialect</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>The default dialect is <code>sqlite</code> in the CLI, but <code>postgres</code> if you call <code>generateAll</code> from code.</p>
+</section>
+
+<section id="testing">
+  <h2>Testing</h2>
+  <p>The generated harness runs the real server against SQLite in memory, so tests cover authentication, policies and SQL as well as your handler.</p>
+  <div class="code"><pre>import { expect, it } from "vitest";
+import { createTestHarness } from "../gen/testing.js";
+import { createItem } from "../src/handlers/createItem.js";
+
+it("members can create items, viewers cannot", async () =&gt; {
+  const app = await createTestHarness({ handlers: { createItem } });
+  const ada = await app.seedUser({ email: "ada@example.test", name: "Ada", role: "member" });
+  const vera = await app.seedUser({ email: "vera@example.test", name: "Vera", role: "viewer" });
+
+  const asAda = app.asActor({ id: ada.id, role: "member", clientId: "web" });
+  const asVera = app.asActor({ id: vera.id, role: "viewer", clientId: "web" });
+
+  expect((await asAda.command("createItem", { title: "Write docs" })).status).toBe(200);
+  expect((await asVera.command("createItem", { title: "Nope" })).status).toBe(403);
+
+  const { body } = await asVera.view&lt;{ items: unknown[] }&gt;("listItems");
+  expect(body.items).toHaveLength(1);
+
+  await app.close();
+});</pre></div>
+  <p>The harness also has <code>seedOption</code>, <code>anonymous()</code>, <code>getOutbox()</code>, <code>fetch</code> and <code>db</code>. If the spec declares ports, pass test versions as <code>ports</code>.</p>
+  <h3>The permission snapshot</h3>
+  <p><code>srv test-auth</code> tries every role and client against your views and commands and compares the result with a saved file. When someone changes who can do what, the check fails until the new snapshot is approved. The first run needs <code>--update-snapshot</code> to create the file.</p>
+  <h3>Verify the repository</h3>
+  <div class="code"><pre>pnpm -r build
+pnpm typecheck
+pnpm lint
+pnpm test</pre></div>
+</section>
+
+<section id="changes">
+  <h2>Safe changes</h2>
+  <p>Keep a copy of the old <code>dist/srv.json</code>, rebuild, and compare:</p>
+  <div class="code"><pre>srv diff old.srv.json dist/srv.json --fail-on-security-review</pre></div>
+  <p>Changing <code>createItem</code> from two roles to every signed-in user gives this, and exit code 1:</p>
+  <div class="code"><pre>Database changes (0):
+Contract changes (2):
+  [COMPAT] POLICY_TIGHTENED command.createItem.access
+          Policy is stricter (added forbid or removed permit). May block existing flows safely.
+  [SEC-REVIEW] POLICY_WIDENED command.createItem.access
+          Policy grants broader access (added permit or removed forbid). Requires security review.</pre></div>
+  <p>The old rule was removed and a new one added, so both lines appear. Five kinds of change need approval from a person:</p>
+  <ul>
+    <li><code>POLICY_WIDENED</code>: a policy lets more through</li>
+    <li><code>PUBLIC_ACCESS_ADDED</code>: something became public</li>
+    <li><code>AGENT_EXPOSED</code>: an AI agent can call something new</li>
+    <li><code>AUTH_METHOD_WEAKENED</code>: a client's authentication or actor kind changed</li>
+    <li><code>CHOICE_SET_ROLES_WIDENED</code>: more roles can edit a choice list</li>
+  </ul>
+  <p>When you rename a field, add <code>.renamedFrom("old_name")</code>. Otherwise the diff sees a dropped column and a new one.</p>
+  <p>Working with a coding agent? <a href="https://github.com/davidtoska/backend-dsl/blob/main/AGENTS.md">AGENTS.md</a> holds the required workflow and the changes that need your approval.</p>
+</section>
+
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Each example has a spec, handlers, a permission snapshot and end-to-end tests. Start with TaskHub.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>App</th><th>Good for seeing</th><th>Entities</th><th>Views</th><th>Commands</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/taskhub">taskhub</a></td><td>The basics, with a web UI and an admin CLI</td><td>3</td><td>3</td><td>2</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/clinic-care">clinic-care</a></td><td>Patient records, note locking and an insurance port</td><td>10</td><td>7</td><td>11</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/campus-lms">campus-lms</a></td><td>Enrollment, grading and appeals</td><td>11</td><td>8</td><td>12</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/fleet-dispatch">fleet-dispatch</a></td><td>Vehicles, telemetry from a service client and two ports</td><td>11</td><td>8</td><td>12</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/ledger-vault">ledger-vault</a></td><td>Multi-tenant treasury with transfer approval</td><td>11</td><td>7</td><td>9</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/marketplace-hub">marketplace-hub</a></td><td>A public storefront client and moderation</td><td>11</td><td>7</td><td>8</td></tr>
+      <tr><td><a href="https://github.com/davidtoska/backend-dsl/tree/main/examples/nexus-erp">nexus-erp</a></td><td>Scale: a stress test with many entities</td><td>52</td><td>30</td><td>20</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="limits">
+  <h2>Limits</h2>
+  <p>These are left out of <code>srv/1</code> on purpose:</p>
+  <ul>
+    <li>Raw SQL or functions inside the spec</li>
+    <li>Array columns. Use a child entity or <code>f.json()</code>.</li>
+    <li>Aggregation, <code>GROUP BY</code> and reports</li>
+    <li>A state machine DSL. Check transitions in the handler.</li>
+    <li>Automatic reverse relations. Declare them with <code>rel.hasMany</code>.</li>
+  </ul>
+  <p>The format is frozen. Fixes and new database targets can still be added, but a change to its meaning or structure requires <code>srv/2</code>.</p>
+  <h3>Read more</h3>
+  <ul>
+    <li><a href="https://github.com/davidtoska/backend-dsl/blob/main/docs/AUTHORING-GUIDE.md">Authoring guide</a>: the DSL and runtime in detail</li>
+    <li><a href="https://github.com/davidtoska/backend-dsl/blob/main/docs/SRV-1-SPEC.md">Specification</a>: the exact format and semantics</li>
+    <li><a href="https://github.com/davidtoska/backend-dsl/blob/main/docs/API-DESIGN-RATIONALE.md">Design rationale</a>: why it is built this way</li>
+    <li><a href="https://github.com/davidtoska/backend-dsl/blob/main/docs/LESSONS-LEARNED.md">Lessons learned</a>: bugs found and what changed</li>
+  </ul>
+</section>
+
+</main>
+</div>
+
+<script>
+{
+  // Recorded responses from examples/taskhub with its demo seed data.
+  // rows: visible task ids. open: task ids where cost and assignee email are readable.
+  const TASKS = [
+    { id: "t1", title: "Implementer Guarded CTE", status: "todo", cost: 50000, email: "mads@acme.test" },
+    { id: "t2", title: "Hemmelig sikkerhetsrevisjon", status: "in_progress", cost: 999900, email: "admin@acme.test" },
+    { id: "t3", title: "Arkivert prototype", status: "archived", cost: 12000, email: "admin@acme.test" },
+    { id: "t4", title: "Oppgave med ukjent kostnad", status: "todo", cost: null, email: "mads@acme.test" },
+  ];
+  const ALL = ["t1", "t2", "t3", "t4"];
+  const MINE = ["t1", "t4"];
+  const wrongClient = { error: "403 ClientNotAllowed", why: "Only the admin panel client is listed for this view. The role does not matter." };
+  const CALLERS = [
+    { label: "Member, web", projectTasks: { rows: ALL, open: MINE, why: "Cost and email are readable only on tasks assigned to this member. On t4 the cost is null: readable, but empty." },
+      myAssignedTasks: { rows: MINE, open: MINE, why: "row_scope limits this view to tasks assigned to the caller." }, adminTaskAudit: wrongClient },
+    { label: "Viewer, web", projectTasks: { rows: ["t1", "t2", "t4"], open: [], why: "A forbid rule hides archived tasks from viewers. No tasks are assigned to Vera, so every cost is left out." },
+      myAssignedTasks: { rows: [], open: [], why: "No tasks are assigned to Vera, so the list is empty." }, adminTaskAudit: wrongClient },
+    { label: "Admin, web", projectTasks: { rows: ALL, open: ALL, why: "Admins may see every row and field. The null on t4 is a value that really is missing." },
+      myAssignedTasks: { rows: ["t2", "t3"], open: ALL, why: "row_scope applies to admins too. Only Ada's own tasks are returned." }, adminTaskAudit: wrongClient },
+    { label: "Admin, admin panel", projectTasks: { rows: ALL, open: ALL, why: "Same answer as in the web app, because this view allows both clients." },
+      myAssignedTasks: { rows: ["t2", "t3"], open: ALL, why: "row_scope applies to admins too. Only Ada's own tasks are returned." },
+      adminTaskAudit: { rows: ALL, open: ALL, why: "The right role from the right client. Both are required." } },
+    { label: "AI agent", projectTasks: { rows: ALL, open: [], why: "The view lists the agent client explicitly. Costs and emails are still left out." },
+      myAssignedTasks: { error: "403 ClientNotAllowed", why: "The view does not list any clients, and agents are never included by default." },
+      adminTaskAudit: wrongClient },
+  ];
+  const VIEWS = ["projectTasks", "myAssignedTasks", "adminTaskAudit"];
+  const $ = (id) => document.getElementById(id);
+  let caller = 0;
+  let view = 0;
+
+  const cell = (task, key, open) => {
+    if (!open) return '<td class="omit">key omitted</td>';
+    return task[key] === null ? '<td class="null">null</td>' : `<td>${task[key]}</td>`;
+  };
+
+  const draw = () => {
+    const name = VIEWS[view];
+    const res = CALLERS[caller][name];
+    const withEmail = name === "projectTasks";
+    for (const [box, picked] of [["callers", caller], ["views", view]]) {
+      $(box).querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === picked)));
+    }
+    $("status").textContent = res.error ?? `200 OK, ${res.rows.length} of 4 rows`;
+    $("why").textContent = res.why;
+    $("result").innerHTML = res.error ? "" : `<table><thead><tr><th>id</th><th>status</th><th>cost</th>${withEmail ? "<th>assignee email</th>" : ""}</tr></thead><tbody>${TASKS.map((t) => {
+      if (!res.rows.includes(t.id)) return `<tr class="gone"><td>${t.id}</td><td colspan="${withEmail ? 3 : 2}">row not returned</td></tr>`;
+      const open = res.open.includes(t.id);
+      return `<tr data-id="${t.id}"><td>${t.id}</td><td>${t.status}</td>${cell(t, "cost", open)}${withEmail ? cell(t, "email", open) : ""}</tr>`;
+    }).join("")}</tbody></table>`;
+  };
+
+  const addButtons = (box, labels, pick) => {
+    labels.forEach((label, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.onclick = () => { pick(i); draw(); };
+      $(box).append(b);
+    });
+  };
+  addButtons("callers", CALLERS.map((c) => c.label), (i) => { caller = i; });
+  addButtons("views", VIEWS, (i) => { view = i; });
+  draw();
+
+  for (const table of document.querySelectorAll(".stack")) {
+    const heads = [...table.tHead.rows[0].cells].map((th) => th.textContent);
+    for (const row of table.tBodies[0].rows) [...row.cells].forEach((td, i) => { td.dataset.l = heads[i]; });
+  }
+
+  for (const box of document.querySelectorAll(".code")) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Copy";
+    b.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(box.querySelector("pre").textContent);
+        b.textContent = "Copied";
+      } catch {
+        getSelection().selectAllChildren(box.querySelector("pre"));
+        b.textContent = "Selected";
+      }
+      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    };
+    box.append(b);
+  }
+
+  const links = new Map([...document.querySelectorAll("nav a")].map((a) => [a.hash.slice(1), a]));
+  const spy = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      for (const a of links.values()) a.removeAttribute("aria-current");
+      links.get(entry.target.id).setAttribute("aria-current", "true");
+    }
+  }, { rootMargin: "-15% 0px -80%" });
+  for (const id of links.keys()) spy.observe($(id));
+}
+</script>
+</body>
+</html>
