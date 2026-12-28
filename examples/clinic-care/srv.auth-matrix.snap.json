@@ -7,8 +7,8 @@
         "getEncounter": "DENIED:ClientNotAllowed",
         "getPatient": "DENIED:ClientNotAllowed",
         "listAppointments": "DENIED:ClientNotAllowed",
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": "DENIED:ClientNotAllowed",
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -68,8 +68,8 @@
         "getEncounter": "DENIED:ClientNotAllowed",
         "getPatient": "DENIED:ClientNotAllowed",
         "listAppointments": "DENIED:ClientNotAllowed",
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": "DENIED:ClientNotAllowed",
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -128,8 +128,8 @@
         "getEncounter": "DENIED:ClientNotAllowed",
         "getPatient": "DENIED:ClientNotAllowed",
         "listAppointments": "DENIED:ClientNotAllowed",
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": "DENIED:ClientNotAllowed",
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -189,8 +189,8 @@
         "getEncounter": "DENIED:ClientNotAllowed",
         "getPatient": "DENIED:ClientNotAllowed",
         "listAppointments": "DENIED:ClientNotAllowed",
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": "DENIED:ClientNotAllowed",
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -249,8 +249,8 @@
         "getEncounter": "DENIED:ClientNotAllowed",
         "getPatient": "DENIED:ClientNotAllowed",
         "listAppointments": "DENIED:ClientNotAllowed",
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": "DENIED:ClientNotAllowed",
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -337,6 +337,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -353,12 +359,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -409,7 +409,7 @@
         "payInvoice": "ALLOWED:any_target",
         "prescribeMedication": "ALLOWED",
         "registerPatient": "ALLOWED",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "ALLOWED:any_target",
         "updatePatientInsurance": "ALLOWED:any_target",
         "verifyInsuranceClaim": "ALLOWED"
@@ -447,13 +447,13 @@
           ],
           "omitted_fields": []
         },
-        "listClinicalNotes": "DENIED:Forbidden",
         "listClinicRooms": {
           "allowed": true,
           "rows": 3,
           "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
+        "listClinicalNotes": "DENIED:Forbidden",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -539,6 +539,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -555,12 +561,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -599,7 +599,7 @@
         "payInvoice": "DENIED:Forbidden",
         "prescribeMedication": "ALLOWED",
         "registerPatient": "ALLOWED",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "ALLOWED:any_target",
         "updatePatientInsurance": "DENIED:Forbidden",
         "verifyInsuranceClaim": "DENIED:Forbidden"
@@ -637,6 +637,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -653,12 +659,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -696,7 +696,7 @@
         "payInvoice": "DENIED:Forbidden",
         "prescribeMedication": "DENIED:Forbidden",
         "registerPatient": "ALLOWED",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "ALLOWED:any_target",
         "updatePatientInsurance": "ALLOWED:any_target",
         "verifyInsuranceClaim": "DENIED:Forbidden"
@@ -734,6 +734,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -750,12 +756,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -806,7 +806,7 @@
         "payInvoice": "DENIED:Forbidden",
         "prescribeMedication": "DENIED:Forbidden",
         "registerPatient": "DENIED:Forbidden",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:own_target",
         "updateClinicalNote": "DENIED:Forbidden",
         "updatePatientInsurance": "ALLOWED:own_target",
         "verifyInsuranceClaim": "DENIED:Forbidden"
@@ -844,6 +844,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -860,12 +866,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -916,7 +916,7 @@
         "payInvoice": "DENIED:ClientNotAllowed",
         "prescribeMedication": "DENIED:ClientNotAllowed",
         "registerPatient": "DENIED:ClientNotAllowed",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "DENIED:ClientNotAllowed",
         "updatePatientInsurance": "ALLOWED:any_target",
         "verifyInsuranceClaim": "DENIED:ClientNotAllowed"
@@ -954,13 +954,13 @@
           ],
           "omitted_fields": []
         },
-        "listClinicalNotes": "DENIED:Forbidden",
         "listClinicRooms": {
           "allowed": true,
           "rows": 3,
           "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
+        "listClinicalNotes": "DENIED:Forbidden",
         "listInvoices": {
           "allowed": true,
           "rows": 3,
@@ -1046,6 +1046,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -1062,12 +1068,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -1106,7 +1106,7 @@
         "payInvoice": "DENIED:ClientNotAllowed",
         "prescribeMedication": "DENIED:ClientNotAllowed",
         "registerPatient": "DENIED:ClientNotAllowed",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "DENIED:ClientNotAllowed",
         "updatePatientInsurance": "DENIED:Forbidden",
         "verifyInsuranceClaim": "DENIED:ClientNotAllowed"
@@ -1144,6 +1144,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -1160,12 +1166,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -1203,7 +1203,7 @@
         "payInvoice": "DENIED:ClientNotAllowed",
         "prescribeMedication": "DENIED:ClientNotAllowed",
         "registerPatient": "DENIED:ClientNotAllowed",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "DENIED:ClientNotAllowed",
         "updatePatientInsurance": "ALLOWED:any_target",
         "verifyInsuranceClaim": "DENIED:ClientNotAllowed"
@@ -1241,6 +1241,12 @@
           ],
           "omitted_fields": []
         },
+        "listClinicRooms": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
+          "omitted_fields": []
+        },
         "listClinicalNotes": {
           "allowed": true,
           "rows": 3,
@@ -1257,12 +1263,6 @@
             "patient_id",
             "version"
           ],
-          "omitted_fields": []
-        },
-        "listClinicRooms": {
-          "allowed": true,
-          "rows": 3,
-          "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
         "listInvoices": {
@@ -1313,7 +1313,7 @@
         "payInvoice": "DENIED:ClientNotAllowed",
         "prescribeMedication": "DENIED:ClientNotAllowed",
         "registerPatient": "DENIED:ClientNotAllowed",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:own_target",
         "updateClinicalNote": "DENIED:ClientNotAllowed",
         "updatePatientInsurance": "ALLOWED:own_target",
         "verifyInsuranceClaim": "DENIED:ClientNotAllowed"
@@ -1341,13 +1341,13 @@
           ],
           "omitted_fields": []
         },
-        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listClinicRooms": {
           "allowed": true,
           "rows": 3,
           "visible_fields": ["active", "code", "created_at", "floor", "id", "name", "specialty_id"],
           "omitted_fields": []
         },
+        "listClinicalNotes": "DENIED:ClientNotAllowed",
         "listInvoices": "DENIED:ClientNotAllowed",
         "listPatients": "DENIED:ClientNotAllowed"
       },
@@ -1359,7 +1359,7 @@
         "payInvoice": "DENIED:ClientNotAllowed",
         "prescribeMedication": "DENIED:ClientNotAllowed",
         "registerPatient": "DENIED:ClientNotAllowed",
-        "scheduleAppointment": "ALLOWED",
+        "scheduleAppointment": "ALLOWED:any_target",
         "updateClinicalNote": "DENIED:ClientNotAllowed",
         "updatePatientInsurance": "DENIED:ClientNotAllowed",
         "verifyInsuranceClaim": "DENIED:ClientNotAllowed"
