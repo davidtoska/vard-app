@@ -20,6 +20,7 @@ spec/service.spec.ts  ──(@srv/spec)──▶  dist/srv.json  ──(@srv/cod
 | Document | Description |
 |---|---|
 | [`docs/SRV-1-SPEC.md`](docs/SRV-1-SPEC.md) | Frozen `srv/1` canonical specification, execution semantics, and freeze/versioning policy. |
+| [`docs/AUTHORING-GUIDE.md`](docs/AUTHORING-GUIDE.md) | `@srv/spec` TypeScript DSL reference, HTTP/runtime envelopes, and testing (`createTestHarness` / `runTestAuth`). |
 | [`docs/API-DESIGN-RATIONALE.md`](docs/API-DESIGN-RATIONALE.md) | Architectural rationale behind every major DSL and runtime decision. |
 | [`docs/LESSONS-LEARNED.md`](docs/LESSONS-LEARNED.md) | Concrete bugs caught, security invariants tightened, capabilities added, and deliberate non-goals. |
 

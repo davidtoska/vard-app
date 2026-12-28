@@ -10,7 +10,7 @@ spec/service.spec.ts  ──(@srv/spec)──▶  dist/srv.json  ──(@srv/cod
                                         (format: "srv/1")                   src/  (manual handlers)
 ```
 
-Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, or SQL strings.
+Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, or SQL strings. For the `@srv/spec` TypeScript authoring API, HTTP envelopes, and testing harness reference, see [`AUTHORING-GUIDE.md`](AUTHORING-GUIDE.md).
 
 ---
 

@@ -67,7 +67,7 @@ This document captures the concrete bugs caught, security invariants tightened, 
 |---|---|---|
 | Query ops | `contains`, `starts_with` (case-insensitive, LIKE-escaped) + `f.array` for `in` filters | Covers real search/filter UIs without regex or raw SQL. |
 | Relations | Explicit `rel.hasMany`, `on_delete` (`cascade`/`restrict`/`set_null`), batched Guarded CTE `has_many` includes with `sort_by` and `limit` | Supports nested parent-child graphs with full per-child row/field security. |
-| ReBAC | Nested `exists` (alias root), `e.exists(..., (a) => ...)` proxy callback, multi-hop dotted paths | Eliminates string-literal typos in multi-tenant authorization rules. |
+| ReBAC | Nested `exists` (alias root), `e.exists(relation, alias, (a) => ...)` proxy callback, multi-hop dotted paths | Eliminates string-literal typos in multi-tenant authorization rules. |
 | Policy ergonomics | `allow.actorKind(...)`, `forbid.role(...)`, `forbid.actorKind(...)`, `forbid.owner(...)`, `forbid.self()` | Clean Cedar `forbid` blocks without awkward `allow.*` nesting. |
 | Targeting | `target.field` (primary or unique natural key lookup) | Supports slug/code/VIN-style service commands natively. |
 | Pagination | `NULLS LAST` + null-aware keyset cursor conditions | Prevents silent row skips/loops when sorting on nullable columns. |
