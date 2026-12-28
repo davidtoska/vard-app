@@ -1,0 +1,25 @@
+{
+  "name": "@srv/codegen",
+  "version": "1.0.0",
+  "description": "Deterministic code generator for srv/1: schema.sql, types.ts, views.ts, handlers.ts, router.ts, per-client SDKs, OpenAPI 3.1, and MCP manifest.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@srv/format": "workspace:*",
+    "@srv/sql": "workspace:*"
+  },
+  "devDependencies": {
+    "@srv/spec": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

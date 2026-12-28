@@ -1,0 +1,285 @@
+import {
+  allow,
+  command,
+  defineService,
+  desugarService,
+  e,
+  entity,
+  enumType,
+  event,
+  f,
+  forbid,
+  port,
+  rel,
+  view,
+} from "@srv/spec";
+import { describe, expect, it } from "vitest";
+import { generateAll } from "../src/index.js";
+
+function taskHubSpec() {
+  const TaskStatus = enumType("TaskStatus", ["todo", "in_progress", "done", "archived"]);
+  const Project = entity("Project", {
+    fields: { slug: f.string().unique(), name: f.string() },
+    visibility: { row: allow.authenticated() },
+  });
+  const Task = entity("Task", {
+    fields: {
+      project_id: f.ref("Project"),
+      assignee_id: f.ref("User").optional(),
+      category_id: f.choice("task_category", { managed_by_roles: ["admin"] }).optional(),
+      title: f.string().length(1, 200),
+      status: f.ref(TaskStatus).default("todo"),
+      internal_cost_cents: f.int().min(0).optional(),
+    },
+    visibility: {
+      row: {
+        permit: allow.authenticated(),
+        forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archived"))),
+      },
+      fields: {
+        internal_cost_cents: allow.any(allow.owner("assignee_id"), allow.role("admin")),
+      },
+    },
+  });
+  const TaskCreated = event("TaskCreated", { payload: { task_id: f.uuid() } });
+  const TaskArchived = event("TaskArchived", { payload: { task_id: f.uuid() } });
+  return desugarService(
+    defineService({
+      service: { id: "acme.taskhub", name: "TaskHub", version: "1.0.0" },
+      clients: {
+        web: { label: "Web App", auth: "session", actor_kind: "user", default_exposed: true },
+        mobile: { label: "Mobile App", auth: "bearer", actor_kind: "user", default_exposed: true },
+        admin: { label: "Admin Panel", auth: "session", actor_kind: "user", default_exposed: true },
+        mcp_agent: {
+          label: "AI Agent",
+          auth: "api_key",
+          actor_kind: "agent",
+          default_exposed: false,
+        },
+      },
+      auth: { roles: ["viewer", "member", "admin"], default_role: "member" },
+      types: [TaskStatus],
+      entities: [Project, Task],
+      events: [TaskCreated, TaskArchived],
+      views: [
+        view("projectTasks", {
+          from: Task,
+          access: allow.authenticated(),
+          clients: ["web", "mobile", "admin", "mcp_agent"],
+          params: { project_id: f.uuid() },
+          where: [{ field: "project_id", op: "eq", param: "project_id" }],
+          fields: ["id", "title", "status", "internal_cost_cents"],
+          include: { assignee: { fields: ["id", "name", "email"] } },
+        }),
+        view("myAssignedTasks", {
+          from: Task,
+          access: allow.authenticated(),
+          row_scope: allow.owner("assignee_id"),
+          fields: ["id", "title", "status"],
+        }),
+        view("adminTaskAudit", {
+          from: Task,
+          access: allow.role("admin"),
+          clients: ["admin"],
+          fields: ["id", "title", "internal_cost_cents", "created_by_id"],
+        }),
+      ],
+      commands: [
+        command("createTask", {
+          access: allow.role("member", "admin"),
+          clients: ["web", "mobile", "admin", "mcp_agent"],
+          idempotency: "optional",
+          input: { project_id: f.uuid(), title: f.string().length(1, 200) },
+          output: { task_id: f.uuid(), version: f.int() },
+          errors: { ProjectNotFound: 404 },
+          target: {
+            name: "project",
+            entity: Project,
+            by: "project_id",
+            not_found_error: "ProjectNotFound",
+          },
+          reads: [Project],
+          writes: [Task],
+          emits: [TaskCreated],
+        }),
+        command("archiveTask", {
+          access: allow.any(allow.owner(), allow.role("admin")),
+          clients: ["web", "admin"],
+          idempotency: "required",
+          input: { task_id: f.uuid(), expected_version: f.int() },
+          output: { task_id: f.uuid(), status: f.ref(TaskStatus), version: f.int() },
+          errors: { TaskNotFound: 404, AlreadyArchived: 409, VersionConflict: 409 },
+          target: {
+            name: "task",
+            entity: Task,
+            by: "task_id",
+            lock: "for_update",
+            optimistic_lock_param: "expected_version",
+            not_found_error: "TaskNotFound",
+            conflict_error: "VersionConflict",
+          },
+          reads: [Task],
+          writes: [Task],
+          emits: [TaskArchived],
+        }),
+      ],
+    }),
+  );
+}
+
+describe("@srv/codegen", () => {
+  it("generates all expected artifacts and strictly scopes client SDKs & MCP manifest", () => {
+    const files = generateAll(taskHubSpec(), { dialect: "sqlite" });
+
+    expect(files.has("schema.sql")).toBe(true);
+    expect(files.has("schema.postgres.sql")).toBe(true);
+    expect(files.has("schema.sqlite.sql")).toBe(true);
+    expect(files.has("types.ts")).toBe(true);
+    expect(files.has("views.ts")).toBe(true);
+    expect(files.has("handlers.ts")).toBe(true);
+    expect(files.has("router.ts")).toBe(true);
+    expect(files.has("testing.ts")).toBe(true);
+    expect(files.get("testing.ts")).toContain("export async function createTestHarness");
+    expect(files.has("clients/web.ts")).toBe(true);
+    expect(files.has("clients/mobile.ts")).toBe(true);
+    expect(files.has("clients/admin.ts")).toBe(true);
+    expect(files.has("clients/mcp_agent.ts")).toBe(true);
+    expect(files.has("contracts/openapi.json")).toBe(true);
+    expect(files.has("contracts/mcp.json")).toBe(true);
+
+    // web.ts must NOT contain adminTaskAudit
+    const webSdk = files.get("clients/web.ts")!;
+    expect(webSdk).toContain("projectTasks:");
+    expect(webSdk).toContain("myAssignedTasks:");
+    expect(webSdk).toContain("createTask:");
+    expect(webSdk).toContain("archiveTask:");
+    expect(webSdk).not.toContain("adminTaskAudit");
+
+    // mobile.ts must NOT contain adminTaskAudit or archiveTask
+    const mobileSdk = files.get("clients/mobile.ts")!;
+    expect(mobileSdk).toContain("createTask:");
+    expect(mobileSdk).not.toContain("adminTaskAudit");
+    expect(mobileSdk).not.toContain("archiveTask");
+
+    // admin.ts contains all views & commands
+    const adminSdk = files.get("clients/admin.ts")!;
+    expect(adminSdk).toContain("adminTaskAudit:");
+    expect(adminSdk).toContain("archiveTask:");
+
+    // mcp.json contains ONLY projectTasks and createTask
+    const mcp = JSON.parse(files.get("contracts/mcp.json")!);
+    expect(mcp.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      "createTask",
+      "projectTasks",
+    ]);
+
+    // Field-policy protected fields are typed optional in types.ts
+    const typesTs = files.get("types.ts")!;
+    expect(typesTs).toContain("internal_cost_cents?: number | null;");
+    expect(typesTs).toContain("email?: string;");
+
+    // OpenAPI 3.1 structure
+    const openapi = JSON.parse(files.get("contracts/openapi.json")!);
+    expect(openapi.openapi).toBe("3.1.0");
+    expect(openapi.paths["/v1/views/projectTasks"]).toBeDefined();
+    expect(openapi.paths["/v1/commands/archiveTask"]).toBeDefined();
+  });
+
+  it("emits optional default-valued inputs, array schemas, has_many array types, enum port imports, safe ServicePorts cast, AuthZ-before-lock, and SQLite exists param order", () => {
+    const Kind = enumType("Kind", ["a", "b"]);
+    const Parent = entity("Parent", {
+      fields: { name: f.string() },
+      relations: { children: rel.hasMany("Child", "parent_id") },
+      visibility: { row: allow.authenticated() },
+    });
+    const Child = entity("Child", {
+      fields: { parent_id: f.ref("Parent"), title: f.string() },
+      visibility: { row: allow.authenticated() },
+    });
+    const CheckPort = port("CheckPort", {
+      methods: {
+        verify: {
+          input: { kind: f.ref(Kind) },
+          output: { ok: f.bool() },
+        },
+      },
+    });
+    const spec = desugarService(
+      defineService({
+        service: { id: "acme.genx", name: "GenX", version: "1.0.0" },
+        clients: {
+          anon: { label: "Anon", auth: "none", actor_kind: "anonymous", default_exposed: false },
+          web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+        },
+        auth: { roles: ["member", "admin"], default_role: "member" },
+        types: [Kind],
+        entities: [Parent, Child],
+        ports: [CheckPort],
+        views: [
+          view("parents", {
+            from: Parent,
+            access: allow.public(),
+            clients: ["anon", "web"],
+            params: { kinds: f.array(f.ref(Kind)).optional() },
+            fields: ["id", "name"],
+            include: { children: { fields: ["id", "title"], limit: 5 } },
+          }),
+        ],
+        commands: [
+          command("mutateParent", {
+            access: allow.where(e.exists("children", "c", (c) => e.eq(c.title!, "ok"))),
+            clients: ["web"],
+            idempotency: "required",
+            cache_domain_errors: true,
+            input: {
+              parent_id: f.uuid(),
+              expected_version: f.int(),
+              enabled: f.bool().default(true),
+            },
+            output: { ok: f.bool() },
+            errors: { ParentNotFound: 404, VersionConflict: 409 },
+            target: {
+              name: "parent",
+              entity: Parent,
+              by: "parent_id",
+              optimistic_lock_param: "expected_version",
+              not_found_error: "ParentNotFound",
+              conflict_error: "VersionConflict",
+            },
+            writes: [Parent],
+            uses_ports: [CheckPort],
+          }),
+        ],
+      }),
+    );
+
+    const files = generateAll(spec, { dialect: "sqlite" });
+    const typesTs = files.get("types.ts")!;
+    expect(typesTs).toContain('export type ActorRole = Role | "anonymous";');
+    expect(typesTs).toContain("children: Array<{");
+    expect(typesTs).toContain("enabled?: boolean | null;");
+
+    const handlersTs = files.get("handlers.ts")!;
+    expect(handlersTs).toContain("Kind");
+    expect(handlersTs).toContain("count(where?: Partial<Row>): Promise<number>;");
+    expect(handlersTs).toContain("exists(where: Partial<Row>): Promise<boolean>;");
+
+    const routerTs = files.get("router.ts")!;
+    expect(routerTs).toContain("config as unknown as { ports?: Record<string, unknown> }");
+    expect(routerTs).toContain("const targetIdPh = pCol.add(targetRow.id);");
+    expect(routerTs.indexOf("Step 8: Evaluate command.access")).toBeLessThan(
+      routerTs.indexOf("Step 9: Optimistic lock check"),
+    );
+
+    const testingTs = files.get("testing.ts")!;
+    expect(testingTs).toContain("async seedOption(");
+    expect(testingTs).toContain("fetch: (input: RequestInfo | URL");
+
+    const openapi = JSON.parse(files.get("contracts/openapi.json")!);
+    const cmdReq =
+      openapi.paths["/v1/commands/mutateParent"].post.requestBody.content["application/json"].schema
+        .required;
+    expect(cmdReq).toEqual(["parent_id", "expected_version"]);
+    expect(cmdReq).not.toContain("enabled");
+  });
+});
