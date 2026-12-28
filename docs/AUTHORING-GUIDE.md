@@ -146,7 +146,7 @@ export default defineService({
 **Common modifiers:**
 - `.optional()` sets **both** `optional: true` and `nullable: true` (emits `T | null | undefined` on inputs/params).
 - `.nullable()` sets `nullable: true` (emits `T | null`).
-- `.unique()`, `.default(value)`, `.renamedFrom(oldName)`, `.deprecated()`, `.optimisticLock()`.
+- `.unique()`, `.default(value)`, `.renamedFrom(oldName)`, `.deprecated()`.
 - `.length()`/`.pattern()` on numeric fields or `.min()`/`.max()` on string fields fail both TypeScript (`FieldBuilder<TKind>`) and `validateSpec()` (`INCOMPATIBLE_FIELD_CONSTRAINT`).
 
 **Implicit entity fields & options:** Entities automatically receive `id`, `created_at`, `updated_at`, `version` (`optimistic_lock: true`), and `created_by_id` (opt out with `track_creator: false`, recommended when anonymous clients write rows).
@@ -154,7 +154,9 @@ export default defineService({
 **Relations:** Foreign keys named `<name>_id` synthesize `belongs_to` relation `<name>`. Reverse collections must be declared explicitly: `relations: { items: rel.hasMany("Item", "parent_id") }`.
 
 **Indexes & invariants:**
+- Only unique constraints and foreign-key columns get an index automatically. A view that filters on one column and sorts on another needs one of its own, for example `indexes: [{ fields: ["project_id", "created_at", "id"] }]`.
 - `indexes: [{ fields: ["tenant_id", "code"], unique: true }]`
+- `f.int()` holds whole numbers within ±(2^53 − 1). `f.timestamp()` takes RFC 3339 with a time zone and is stored as UTC with milliseconds. Convert a browser `datetime-local` value with `new Date(value).toISOString()` first.
 - `invariants: { name: ExprIR }` (row-only predicates compiled to SQL `CHECK` constraints; no `exists`).
 
 ---
@@ -180,12 +182,18 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 
 ---
 
+**`entity.visibility` protects views, not commands.** A command reads its target without row or field policies. State who may use the target in `access`, for example with `forbid.where(e.eq("target.is_private", true))`; see `createTask` in `examples/taskhub`.
+
+---
+
 ## 4. Expressions (`e.*`)
+
+- **Strings:** a string that looks like a path (`"row.status"`, `"actor.id"`, `"target.owner_id"`) is a variable, every other string is a literal. Use `e.lit("row.status")` for literal text of that form.
 
 - Variables & literals: `e.var("row.field")`, `e.col("alias", "field")`, `e.lit(val)`.
 - Logic & null checks: `e.and(...)`, `e.or(...)`, `e.not(x)`, `e.isNull(x)`.
 - Comparisons (camelCase helper for `starts_with`): `e.eq`, `e.neq`, `e.lt`, `e.lte`, `e.gt`, `e.gte`, `e.in`, `e.contains`, `e.startsWith`.
-- Existential traversal (**3 arguments**):
+- Existential traversal (**3 arguments** for `e.exists`, 4 for `e.existsFrom`):
   - `e.exists(relationPath, alias, where)` — dot-separated hops supported (e.g. `"organization.memberships"`).
   - `e.existsFrom(root, relationPath, alias, where)` — traverse from an explicit root (`"target"`, `"loaded.<name>"`, or an outer alias).
 - **`noUncheckedIndexedAccess` tip:** Inside the callback `(m) => ...`, `m.user_id` is typed as `ExprIR | undefined` under strict `noUncheckedIndexedAccess: true`. Prefer `e.col(alias, "user_id")` (or `e.var("m.user_id")`) instead of `m.user_id!`.
@@ -202,6 +210,8 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
   When a referenced param is `.optional()`, the matching `where` entry **must** repeat `optional: true` (otherwise `srv build` fails with `WHERE_OPTIONAL_MISMATCH`).
 - `row_scope` takes a **`PolicyInput`** (wrap expressions in `allow.where(...)`).
 - `include` entries require **`fields: string[]`**. On `has_many` includes, optional `limit` defaults to `50` and `sort_by` takes `Array<{ field: string; dir: "asc" | "desc" }>` (whereas top-level `view.sort_by` takes `string[]`).
+- An include has no `where`. To show a filtered collection, declare a view with `from` set to the child entity and filter in its `row_scope`.
+- Relationship checks (`exists`) belong in `row_scope`, not in `access`. A caller who only fails `row_scope` gets `200` with an empty list.
 - `query_limits`: `{ default_limit?, max_limit?, max_depth? }` (default `max_depth: 2`).
 
 ---
@@ -212,7 +222,12 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 - `command.target`:
   - Required keys: `name`, `entity`, `by` (input param name), `not_found_error` (must be declared in `errors`).
   - Optional keys: `field` (target column, defaults to `"id"` — use for natural-key lookup like `"vin"` or `"code"`), `lock` (`"none" | "for_update"`), `optimistic_lock_param` (lives **inside** `target`; requires `conflict_error` declared in `errors`), `on_not_found` (`"not_found" | "forbid"`).
-- `idempotency`: `"none" | "optional" | "required"` (plus `idempotency_ttl_seconds?` and `cache_domain_errors?`).
+- `idempotency`: `"none" | "optional" | "required"`, default `"optional"` (plus `idempotency_ttl_seconds?` and `cache_domain_errors?`).
+- **Errors:** a handler can only throw codes declared in `errors` (and `VersionConflict` from `update`). Any other code is treated as a bug and gives `500`.
+- **Output:** only fields declared in `output` reach the caller. `ctx.tx` and `ctx.target` are privileged reads without row and field policies.
+- **Writes:** `insert()` and `update()` write every column they are given, so pick fields one by one instead of spreading `input`.
+- **Changing a number you have read:** load the row with `ctx.tx.X.findByIdForUpdate(id)` first, so two requests cannot start from the same value. Lock several rows in a fixed order. `update(id, patch, { expectedVersion })` gives `409 VersionConflict` when the row has changed.
+- **Ports:** call them last, after every check and write. They are not rolled back.
 - **Port interface naming:** `@srv/codegen` appends `Port` only when the port name does **not** already end with `Port` (`Mailer` → `MailerPort`, `InsuranceVerifyPort` → `InsuranceVerifyPort`).
 - **Defaulted inputs inside handlers:** `CommandInput` marks fields with `.default(...)` as optional (`?`) because clients may omit them. Even though Step 4 runs `applyFieldDefaults` before invoking your handler, coalesce with `input.field ?? defaultVal` inside handlers under strict TypeScript.
 
@@ -228,7 +243,13 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 | `/v1/system/options/create` | `POST` | `201 Created` |
 | `/v1/system/options/{update,reorder,archive}` | `POST` | `200` |
 
-- **Error format:** RFC 9457 `application/problem+json` (`{ type, title, status, detail, code, errors? }`).
+- **Error format:** RFC 9457 `application/problem+json` (`{ type, title, status, detail, code, errors?, error_id? }`). `500` responses carry `error_id`, which is also passed to `onError`.
+- **Requests:** `POST` needs `Content-Type: application/json` (`415` otherwise). Undeclared params and input fields give `422`.
+- **`createServer` options:** `onError(err, info)`, `allowedOrigins` (checked when a `POST` has an `Origin` header) and `idempotencyLeaseSeconds`. A cookie-based `authenticate()` must also set `SameSite=Lax` or `Strict`.
+- **`authenticate(req)`** returns `null` for a caller without valid credentials. A role that is not in `auth.roles` gives `401`.
+- **Not in the router:** TLS, CORS, rate limiting and body size. `serveNode` limits the body size.
+- **SQLite:** a file database uses WAL, which makes `-wal` and `-shm` files next to it and does not work on network drives. One process runs one transaction at a time.
+- **Safe retries:** the SDK makes a new `Idempotency-Key` per call. Pass `idempotencyKey` yourself to make a retry safe.
 - **`401` vs `403`:** Unauthenticated callers hitting non-public views/commands or mutating `/v1/system/options/*` receive `401`. Authenticated callers failing client allowlist or Cedar policy receive `403`.
 - **Generated client SDKs (`gen/clients/<id>.ts`):** Throw `SrvClientError` with `err.problem` (`ProblemDetails`), never flat `err.status`/`err.code`.
 - **Service/agent actors and `actor.id`:** `allow.authenticated()` checks `actor.id !== null`, so non-anonymous `service`/`agent` actors must supply a non-null `actor.id`. If an entity keeps the default `created_by_id NOT NULL REFERENCES user(id)`, either insert with a valid user ID (or set `track_creator: false`).
@@ -238,7 +259,7 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 ## 8. Testing & Verification
 
 - **`createTestHarness` (`gen/testing.ts`):**
-  - Accepts `{ handlers, ports? }`.
+  - Accepts `{ handlers, ports?, onError? }`.
   - Exposes `{ db, server, fetch, seedUser, seedOption, asActor, anonymous, getOutbox, close }`.
   - Note: if `user_entity` adds non-nullable columns, pass them to `seedUser(...)`.
   - To use a generated client SDK directly against the harness, pass a wrapper around `harness.fetch` that sets the `x-srv-test-auth` header to `JSON.stringify(authResult)`.
@@ -252,3 +273,5 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
   // report: { valid, invariants, matrix: { format: "srv/1-auth-matrix", service, matrix }, snapshotStatus, snapshotDiffs }
   ```
 - **Synthetic invariant tip for `srv test-auth`:** When declaring a numeric range `CHECK` invariant (e.g. `0 <= risk_score <= 100`), also declare `.min(0).max(100)` on the field so `srv test-auth` clamps synthetic seed values inside the valid range.
+- **Real PostgreSQL:** set `SRV_TEST_PG_URL` (trust authentication, PostgreSQL 18) to run this repository's SQL and router tests on PostgreSQL as well.
+- **Spec in several files:** relative imports must end in `.ts`, and only type syntax that can be stripped is allowed. The `tsconfig.json` from `srv init` has the two flags this needs.

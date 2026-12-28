@@ -1,9 +1,28 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { SrvSpec } from "@srv/format";
 import { afterEach, describe, expect, it } from "vitest";
-import { runCheck, runDiff, runGen, runInit, runTestAuth } from "../src/index.js";
+import { parseCommand } from "../src/args.js";
+import { runBuild, runCheck, runDiff, runGen, runInit, runTestAuth } from "../src/index.js";
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const taskhub = join(repo, "examples/taskhub");
+const srv = (...args: string[]) =>
+  spawnSync(process.execPath, [join(repo, "packages/srv-cli/dist/bin.js"), ...args], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
 
 const tempDirs: string[] = [];
 
@@ -446,5 +465,103 @@ describe("@srv/cli", () => {
     expect(report?.matrix.matrix["anon:anonymous"]).toBeDefined();
     expect(report?.matrix.matrix["svc:admin"]).toBeDefined();
     expect(report?.invariants.some((i) => i.kind === "bola-cross-owner" && i.ok)).toBe(true);
+  });
+
+  it("rejects misspelled flags, missing values and extra arguments", () => {
+    for (const [cmd, ...args] of [
+      ["check", "x.json", "--jsno"],
+      ["test-auth", "x.json", "--snapshot"],
+      ["test-auth", "x.json", "--update-snapshot"],
+      ["gen", "--out", ""],
+      ["gen", "--dialect", "mysql"],
+      ["build", "extra"],
+      ["nope"],
+    ] as Array<[string, ...string[]]>) {
+      expect(() => parseCommand(cmd, args), [cmd, ...args].join(" ")).toThrow();
+    }
+    expect(parseCommand("gen", ["--out=g4"]).text("out")).toBe("g4");
+    expect(srv("diff", "a.json", "b.json", "--fail-on-security-reveiw").status).toBe(2);
+  });
+
+  it("reports unreadable and invalid documents as one JSON document", async () => {
+    const dir = makeTempDir();
+    const bad = join(dir, "bad.json");
+    const empty = join(dir, "empty.json");
+    writeFileSync(bad, "{");
+    writeFileSync(empty, "{}");
+    const good = join(taskhub, "dist/srv.json");
+    const codeOf = (message?: string) =>
+      (JSON.parse(message!) as { errors: Array<{ code: string }> }).errors[0]?.code;
+    expect(codeOf(runCheck(bad, { json: true }).message)).toBe("INVALID_JSON");
+    expect(codeOf(runCheck(join(dir, "none"), { json: true }).message)).toBe("FILE_NOT_FOUND");
+    expect(codeOf((await runTestAuth(bad, { json: true })).result.message)).toBe("INVALID_JSON");
+    expect(runDiff(good, empty).result.ok).toBe(false);
+    expect(runDiff(empty, good).result.ok).toBe(false);
+    const child = srv("check", bad, "--json");
+    expect([child.status, codeOf(child.stdout)]).toEqual([2, "INVALID_JSON"]);
+  });
+
+  it("writes output beyond 64 KiB in full to a pipe", () => {
+    const { stdout, status } = srv(
+      "test-auth",
+      join(repo, "examples/nexus-erp/dist/srv.json"),
+      "--json",
+    );
+    expect(status).toBe(0);
+    expect(stdout.length).toBeGreaterThan(65_536);
+    expect(JSON.parse(stdout)).toHaveProperty("valid", true);
+  });
+
+  it("only replaces directories that srv gen created", () => {
+    const dir = makeTempDir();
+    const spec = join(taskhub, "dist/srv.json");
+    const src = join(dir, "src");
+    mkdirSync(src);
+    writeFileSync(join(src, "mine.ts"), "// mine");
+    expect(runGen(spec, src).ok).toBe(false);
+    expect(runGen(spec, dir).ok).toBe(false);
+    expect(readFileSync(join(src, "mine.ts"), "utf8")).toBe("// mine");
+    const gen = join(dir, "gen");
+    expect([runGen(spec, gen).ok, runGen(spec, gen).ok]).toEqual([true, true]);
+  });
+
+  it("reports a spec that does not parse, and one without a service", async () => {
+    const dir = makeTempDir();
+    for (const [name, text] of [
+      ["syntax.ts", "export default {"],
+      ["other.ts", "export default { hello: 1 };"],
+    ] as const) {
+      writeFileSync(join(dir, name), text);
+      const { result } = await runBuild(join(dir, name), join(dir, "out.json"));
+      expect(result.ok, name).toBe(false);
+      expect(existsSync(join(dir, "out.json"))).toBe(false);
+    }
+  });
+
+  it("init gives a project that builds, checks, generates and passes test-auth", async () => {
+    const dir = makeTempDir();
+    runInit(dir);
+    // The new project has no node_modules yet, so resolve @srv/spec from this package.
+    symlinkSync(join(repo, "packages/srv-cli/node_modules"), join(dir, "node_modules"));
+    const out = join(dir, "dist/srv.json");
+    const built = srv("build", "--spec", join(dir, "spec/service.spec.ts"), "--out", out);
+    expect(built.stderr).toBe("");
+    expect(runCheck(out)).toMatchObject({
+      ok: true,
+      message: "Check passed: 0 errors, 0 warning(s).",
+    });
+    expect(runGen(out, join(dir, "gen")).ok).toBe(true);
+    expect((await runTestAuth(out)).result.ok).toBe(true);
+  });
+
+  it("gives new projects the same golden conventions as this repository", () => {
+    const dir = makeTempDir();
+    runInit(dir);
+    const conventions = (path: string) =>
+      readFileSync(path, "utf8")
+        .split("## The 8 Golden Conventions")[1]!
+        .split("\n")
+        .filter((l) => /^\d\./.test(l));
+    expect(conventions(join(dir, "AGENTS.md"))).toEqual(conventions(join(repo, "AGENTS.md")));
   });
 });

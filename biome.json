@@ -9,6 +9,7 @@
       "packages/**",
       "examples/**",
       "vitest.config.ts",
+      "scripts/**",
       "!**/dist",
       "!**/node_modules",
       "!**/gen"

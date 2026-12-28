@@ -75,13 +75,13 @@ This document captures the concrete bugs caught, security invariants tightened, 
 | Anonymous access | First-class `allow.public()` with `auth: "none"` client fallback and `ActorRole = Role \| "anonymous"` | Supports public read portals and anonymous submissions without weakening authenticated routes. |
 | Repo ergonomics | `ReadRepo.count()`, `exists()`, `findMany(where, { orderBy, limit })`, and auto-incremented `optimistic_lock` | Covers quota, uniqueness, and ordered lookup checks inside handlers cleanly. |
 | Testing | Dynamic `seedUser`, `seedOption`, and `fetch` on `createTestHarness` | Lets generated client SDKs talk directly to the in-memory harness with zero glue code. |
-| Diff coverage | `ENUM_VALUE_ADDED/REMOVED`, `VIEW_FIELD_REMOVED`, `VIEW_INCLUDE_REMOVED`, `VIEW_SORT_REMOVED`, `PARAM_REMOVED`, `IDEMPOTENCY_TIGHTENED`, `RELATION_ON_DELETE_CHANGED`, `INVARIANT_CHANGED`, and `PUBLIC_ACCESS_ADDED` on new entities/views/commands | Catches silent contract breakage and security regressions in CI. |
+| Diff coverage | `ENUM_VALUE_ADDED/REMOVED`, `VIEW_FIELD_REMOVED`, `VIEW_INCLUDE_REMOVED`, `VIEW_SORT_REMOVED`, `PARAM_REMOVED`, `IDEMPOTENCY_TIGHTENED`, `RELATION_ON_DELETE_CHANGED`, `INVARIANT_CHANGED`, and `PUBLIC_ACCESS_ADDED` on new entities/views/commands | Catches silent contract breakage and security regressions in CI. Semantic policy comparison and a catch-all (`DETAIL_CHANGED` / `UNCLASSIFIED_CHANGE`) cover the rest of the document. |
 
 ---
 
 ## 3. Verification Discipline Takeaways
 
-1. **Always test SQLite AND PostgreSQL assumptions separately.** Positional `?` placeholders catch parameter-order bugs immediately that `$1`/`$2` hide.
+1. **Always test SQLite AND PostgreSQL assumptions separately.** Set `SRV_TEST_PG_URL` to run the SQL and router tests on both; CI does. Positional `?` placeholders catch parameter-order bugs immediately that `$1`/`$2` hide.
 2. **Test the generated code under `strict: true` TypeScript.** Multiple real bugs (port enum imports, `ServicePorts` cast, default-value optionality) only appear when compiling generated output against real callers.
 3. **Never substitute mocks for the 10-step pipeline.** Testing real handlers against `createTestHarness` with real client SDKs catches auth/allowlist/idempotency/CTE interactions that unit tests miss—including Guarded CTE filtering inside `has_many` includes and `forbid` overrides on locked states.
 4. **Read-only roles and cross-tenant isolation deserve negative tests.** Asserting that a service client *without* membership receives `[]` and an auditor receives `403` on every mutation confirms default-deny truly holds.

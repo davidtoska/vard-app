@@ -62,9 +62,9 @@ This document records **why** `srv/1` is shaped the way it is—the tradeoffs ac
 **Decision:** Commands execute authentication → client allowlist → idempotency key validation → input validation & defaults → atomic idempotency claim → choice-set check → target load → **authorization** → **optimistic lock check** → handler execution.
 
 **Why:**
-- Checking optimistic lock versions *before* authorization leaks target existence and version state (`409 VersionConflict` vs `403 Forbidden`) to unauthorized callers. Running authorization at Step 8 ensures unauthorized callers always receive `403`.
+- Checking optimistic lock versions *before* authorization leaks target existence and version state (`409 VersionConflict` vs `403 Forbidden`) to unauthorized callers. Running authorization at Step 8 gives such callers `403`. Steps 3 to 7 answer first, so they can also see `400`, `422`, `409 IdempotencyConflict` or the not-found error.
 - Putting `target.on_not_found: "forbid"` lets sensitive domains hide even whether a record ID exists (`403` for both missing and unauthorized records).
-- Storing idempotency claims atomically via `INSERT ... ON CONFLICT DO NOTHING` and updating them inside the same database transaction as the mutation and `_srv_outbox` insert guarantees exactly-once effects across retries and crashes.
+- Storing idempotency claims atomically via `INSERT ... ON CONFLICT DO NOTHING` and updating them inside the same database transaction as the mutation and `_srv_outbox` insert makes a retried command replay its stored response instead of running again. This covers database effects. Calls through `ctx.ports` are not rolled back and can repeat, so ports must be idempotent. After a crash the key is free again when its lease (60 seconds by default) runs out.
 - `cache_domain_errors: true` prevents retrying deterministic domain rejections (such as external port checks returning `409`) from repeatedly triggering expensive or side-effectful downstream calls.
 
 ---
@@ -126,6 +126,6 @@ This document records **why** `srv/1` is shaped the way it is—the tradeoffs ac
 
 **Why:**
 - Human reviewers and AI coding agents alike benefit from machine-checkable security guarantees:
-  - Client isolation, unauthenticated deny, cross-owner BOLA, side-channel probing, and `null`-vs-omission are tested directly against real SQLite SQL—never mocks.
-  - Security-widening changes (`AGENT_EXPOSED`, `PUBLIC_ACCESS_ADDED`, `AUTH_METHOD_WEAKENED`, `CHOICE_SET_ROLES_WIDENED`, `POLICY_WIDENED`) fail CI until explicitly reviewed.
-  - `AGENTS.md` enforces the exact edit-build-check-diff-gen-test workflow.
+  - Side-channel probing, `null`-vs-omission and cross-owner BOLA are checked against real SQLite SQL or the in-memory policy evaluator. Client isolation and unauthenticated deny are derived from the spec; `srv test-auth` does not send requests through the generated router.
+  - Security-widening changes (`AGENT_EXPOSED`, `PUBLIC_ACCESS_ADDED`, `AUTH_METHOD_WEAKENED`, `CHOICE_SET_ROLES_WIDENED`, `POLICY_WIDENED`, and any change that cannot be classified) fail the CI job on pull requests until a person adds the label `security-reviewed`.
+  - `AGENTS.md` describes the workflow. CI enforces that `dist/srv.json` and `gen/` match the spec and the emitters.

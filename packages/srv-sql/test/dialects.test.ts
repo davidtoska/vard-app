@@ -3,7 +3,6 @@ import type { ExprIR, SrvSpec } from "@srv/format";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   compilePolicy,
-  createPostgresAdapter,
   createSqliteAdapter,
   type DbAdapter,
   evaluatePolicyInMemory,
@@ -15,7 +14,7 @@ import {
   purgeSystemTables,
   relayOutbox,
 } from "../src/index.js";
-import { createPgTestPool } from "./pg-client.js";
+import { openPgTestDb } from "./pg-client.js";
 
 const examplesDir = new URL("../../../examples/", import.meta.url);
 const examples = readdirSync(examplesDir, { withFileTypes: true })
@@ -28,41 +27,7 @@ const load = (name: string): SrvSpec =>
 const pgUrl = process.env.SRV_TEST_PG_URL;
 const dialects = [
   { name: "sqlite", open: async (): Promise<DbAdapter> => createSqliteAdapter() },
-  ...(pgUrl
-    ? [
-        {
-          name: "postgres",
-          open: async (): Promise<DbAdapter> => {
-            const admin = createPgTestPool(pgUrl);
-            const schema = `t_${generateUuidV7().replaceAll("-", "")}`;
-            await admin.query(`CREATE SCHEMA ${schema}`);
-            const pool = createPgTestPool(pgUrl);
-            const connect = pool.connect.bind(pool);
-            const inSchema = async () => {
-              const c = await connect();
-              await c.query(`SET search_path = ${schema}, public`);
-              return c;
-            };
-            return createPostgresAdapter({
-              connect: inSchema,
-              async query(text, values) {
-                const c = await inSchema();
-                try {
-                  return await c.query(text, values);
-                } finally {
-                  c.release();
-                }
-              },
-              async end() {
-                await admin.query(`DROP SCHEMA ${schema} CASCADE`);
-                await admin.end?.();
-                await pool.end();
-              },
-            });
-          },
-        },
-      ]
-    : []),
+  ...(pgUrl ? [{ name: "postgres", open: () => openPgTestDb(pgUrl) }] : []),
 ];
 
 describe.each(dialects)("$name", ({ open }) => {

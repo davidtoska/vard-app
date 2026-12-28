@@ -12,6 +12,7 @@ import type {
   ListInvoicesResponse,
   ListPatientsResponse,
 } from "../gen/types.js";
+import { SRV_SPEC } from "../gen/views.js";
 import { createDefaultTokenStore } from "../src/auth.js";
 import { handlers } from "../src/handlers/index.js";
 import { createStubInsuranceVerifyPort } from "../src/ports.js";
@@ -433,6 +434,48 @@ describe("clinic-care E2E", () => {
       "InsuranceClaimVerified",
       "InvoicePaid",
     ]);
+  });
+
+  it.each(["void", "draft"])("refuses payment of a %s invoice", async (status) => {
+    const now = new Date().toISOString();
+    const patientId = generateUuidV7();
+    const invoiceId = generateUuidV7();
+    const insert = (table: string, row: Record<string, unknown>) =>
+      harness.db.execute(
+        `INSERT INTO "${table}" (${Object.keys(row)
+          .map((k) => `"${k}"`)
+          .join(", ")}) VALUES (${Object.keys(row)
+          .map(() => "?")
+          .join(", ")})`,
+        Object.values(row),
+      );
+    const sys = { created_at: now, updated_at: now, version: 1, created_by_id: admin.id };
+    const required = (entity: string) =>
+      Object.fromEntries(
+        Object.entries(SRV_SPEC.entities[entity]!.fields)
+          .filter(([, f]) => !f.system && !f.nullable && f.default === undefined)
+          .map(([k, f]) => [k, f.type === "timestamp" ? now : f.type === "int" ? 100 : `${k}-1`]),
+      );
+    await insert("patient", {
+      id: patientId,
+      ...sys,
+      ...required("Patient"),
+      user_id: patientUserA.id,
+    });
+    await insert("invoice", {
+      id: invoiceId,
+      ...sys,
+      ...required("Invoice"),
+      patient_id: patientId,
+      status,
+    });
+    const res = await asBilling().command<{ code: string }>(
+      "payInvoice",
+      { invoice_id: invoiceId, expected_version: 1 },
+      { idempotencyKey: `pay-${status}` },
+    );
+    expect(res.body.code).toBe("InvoiceNotPayable");
+    expect(await harness.getOutbox()).toEqual([]);
   });
 
   it("enforces Cedar forbid on locked clinical notes and billing writes", async () => {

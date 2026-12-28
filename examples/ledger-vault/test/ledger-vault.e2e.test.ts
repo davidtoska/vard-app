@@ -959,6 +959,48 @@ describe("ledger-vault E2E", () => {
     }
   });
 
+  it("does not settle from an account that was frozen after approval, and sends no wire", async () => {
+    const { ports, executeWire } = makeMockedPorts();
+    const w = await seedStandardWorld(ports);
+    try {
+      const caller = (id: string, role: "treasurer" | "approver" | "admin") =>
+        w.h.asActor({ id, role, clientId: "treasury_web" });
+      const treasurer = caller(w.users.treasurerA.id, "treasurer");
+      const steps = [
+        await treasurer.command(
+          "initiateTransfer",
+          {
+            organization_id: w.orgs.orgA.organization_id,
+            reference_code: "TRF-FRZ-0001",
+            from_account_code: "ALP-OPS-01",
+            to_account_code: "ALP-RES-01",
+            amount_cents: 100,
+            currency: "USD",
+          },
+          { idempotencyKey: "frz-1" },
+        ),
+        await caller(w.users.approverA.id, "approver").command(
+          "approveTransfer",
+          { reference_code: "TRF-FRZ-0001", expected_version: 1 },
+          { idempotencyKey: "frz-2" },
+        ),
+      ];
+      expect(steps.map((s) => s.status)).toEqual([200, 200]);
+      await w.h.db.execute(`UPDATE "treasury_account" SET "status" = 'frozen' WHERE "code" = ?`, [
+        "ALP-OPS-01",
+      ]);
+      const settle = await treasurer.command<{ code: string }>(
+        "settleTransfer",
+        { reference_code: "TRF-FRZ-0001", expected_version: 2 },
+        { idempotencyKey: "frz-3" },
+      );
+      expect(settle.body.code).toBe("AccountFrozen");
+      expect(executeWire).not.toHaveBeenCalled();
+    } finally {
+      await w.h.close();
+    }
+  });
+
   it("caches WireSettlementPort domain error rejection on replay", async () => {
     const { ports, executeWire } = makeMockedPorts({
       WireSettlementPort: {

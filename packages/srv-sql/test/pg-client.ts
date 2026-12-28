@@ -1,5 +1,11 @@
 import { connect, type Socket } from "node:net";
-import type { PgPoolClientLike, PgPoolLike } from "../src/index.js";
+import {
+  createPostgresAdapter,
+  type DbAdapter,
+  generateUuidV7,
+  type PgPoolClientLike,
+  type PgPoolLike,
+} from "../src/index.js";
 
 /**
  * Just enough of the PostgreSQL wire protocol to run the adapter against a real server without
@@ -209,4 +215,34 @@ export function createPgTestPool(url: string): PgPoolLike & { end(): Promise<voi
       for (const c of all) c.destroy();
     },
   };
+}
+
+/** An adapter with an empty schema of its own, dropped again by close(). */
+export async function openPgTestDb(url: string): Promise<DbAdapter> {
+  const admin = createPgTestPool(url);
+  const schema = `t_${generateUuidV7().replaceAll("-", "")}`;
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = createPgTestPool(url);
+  const connectAny = pool.connect.bind(pool);
+  const inSchema = async () => {
+    const c = await connectAny();
+    await c.query(`SET search_path = ${schema}, public`);
+    return c;
+  };
+  return createPostgresAdapter({
+    connect: inSchema,
+    async query(text, values) {
+      const c = await inSchema();
+      try {
+        return await c.query(text, values);
+      } finally {
+        c.release();
+      }
+    },
+    async end() {
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end?.();
+      await pool.end();
+    },
+  });
 }
