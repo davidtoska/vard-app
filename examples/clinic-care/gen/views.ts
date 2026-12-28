@@ -3704,8 +3704,7 @@ export const SRV_SPEC: SrvSpec = {
               "lit": [
                 "admin",
                 "doctor",
-                "nurse",
-                "patient"
+                "nurse"
               ]
             }
           },
@@ -3717,6 +3716,29 @@ export const SRV_SPEC: SrvSpec = {
             "right": {
               "lit": "agent"
             }
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "patient"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "target.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            ]
           }
         ],
         "forbid": [
@@ -3785,6 +3807,7 @@ export const SRV_SPEC: SrvSpec = {
         "PatientNotFound": 404,
         "DoctorNotFound": 404,
         "RoomNotFound": 404,
+        "DoctorConflict": 409,
         "RoomConflict": 409,
         "InvalidTimeWindow": 422
       },
@@ -3799,7 +3822,14 @@ export const SRV_SPEC: SrvSpec = {
       ],
       "emits": [
         "AppointmentScheduled"
-      ]
+      ],
+      "target": {
+        "name": "patient",
+        "entity": "Patient",
+        "by": "patient_id",
+        "not_found_error": "PatientNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "updateClinicalNote": {
       "access": {

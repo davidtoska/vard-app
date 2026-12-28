@@ -2156,6 +2156,13 @@ export class CustomerNotFoundError extends SrvDomainError {
   }
 }
 
+export class DepartmentNotFoundError extends SrvDomainError {
+  constructor(message = "DepartmentNotFound") {
+    super("DepartmentNotFound", 404, message);
+    this.name = "DepartmentNotFoundError";
+  }
+}
+
 export class EmployeeNotFoundError extends SrvDomainError {
   constructor(message = "EmployeeNotFound") {
     super("EmployeeNotFound", 404, message);

@@ -837,6 +837,13 @@ export class ClinicalNoteNotFoundError extends SrvDomainError {
   }
 }
 
+export class DoctorConflictError extends SrvDomainError {
+  constructor(message = "DoctorConflict") {
+    super("DoctorConflict", 409, message);
+    this.name = "DoctorConflictError";
+  }
+}
+
 export class DoctorNotFoundError extends SrvDomainError {
   constructor(message = "DoctorNotFound") {
     super("DoctorNotFound", 404, message);

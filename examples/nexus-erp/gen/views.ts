@@ -454,17 +454,49 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -735,17 +767,49 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -882,17 +946,49 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "sys_admin",
-                  "finance_controller",
-                  "hr_manager"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "finance_controller",
+                          "hr_manager"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -2124,16 +2220,46 @@ export const SRV_SPEC: SrvSpec = {
               "op": "or",
               "args": [
                 {
-                  "op": "in",
-                  "left": {
-                    "var": "actor.role"
-                  },
-                  "right": {
-                    "lit": [
-                      "hr_manager",
-                      "sys_admin"
-                    ]
-                  }
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "sys_admin"
+                      }
+                    },
+                    {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "eq",
+                          "left": {
+                            "var": "actor.role"
+                          },
+                          "right": {
+                            "lit": "hr_manager"
+                          }
+                        },
+                        {
+                          "op": "exists",
+                          "relation": "tenant.memberships",
+                          "alias": "tm",
+                          "where": {
+                            "op": "eq",
+                            "left": {
+                              "var": "tm.user_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "op": "exists",
@@ -3249,16 +3375,46 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -3389,16 +3545,46 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4218,16 +4404,46 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4365,17 +4581,49 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "hr_manager",
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": [
+                          "hr_manager",
+                          "finance_controller"
+                        ]
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -4522,17 +4770,49 @@ export const SRV_SPEC: SrvSpec = {
               "op": "or",
               "args": [
                 {
-                  "op": "in",
-                  "left": {
-                    "var": "actor.role"
-                  },
-                  "right": {
-                    "lit": [
-                      "hr_manager",
-                      "finance_controller",
-                      "sys_admin"
-                    ]
-                  }
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "sys_admin"
+                      }
+                    },
+                    {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "in",
+                          "left": {
+                            "var": "actor.role"
+                          },
+                          "right": {
+                            "lit": [
+                              "hr_manager",
+                              "finance_controller"
+                            ]
+                          }
+                        },
+                        {
+                          "op": "exists",
+                          "relation": "tenant.memberships",
+                          "alias": "tm",
+                          "where": {
+                            "op": "eq",
+                            "left": {
+                              "var": "tm.user_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "op": "exists",
@@ -8269,16 +8549,46 @@ export const SRV_SPEC: SrvSpec = {
         "row": {
           "permit": [
             {
-              "op": "in",
-              "left": {
-                "var": "actor.role"
-              },
-              "right": {
-                "lit": [
-                  "finance_controller",
-                  "sys_admin"
-                ]
-              }
+              "op": "or",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "sys_admin"
+                  }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "finance_controller"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "tenant.memberships",
+                      "alias": "tm",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "tm.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "forbid": []
@@ -9306,7 +9616,26 @@ export const SRV_SPEC: SrvSpec = {
         "gross_cents",
         "tax_cents",
         "net_cents"
-      ]
+      ],
+      "row_scope": {
+        "permit": [
+          {
+            "op": "exists",
+            "relation": "employee",
+            "alias": "me",
+            "where": {
+              "op": "eq",
+              "left": {
+                "var": "me.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": []
+      }
     },
     "myTenants": {
       "from": "Tenant",
@@ -10309,16 +10638,49 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10367,6 +10729,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "WarehouseNotFound": 404,
         "ProductNotFound": 404,
         "InsufficientStock": 422
@@ -10382,22 +10745,62 @@ export const SRV_SPEC: SrvSpec = {
       ],
       "emits": [
         "StockAdjusted"
-      ]
+      ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "approveLeaveRequest": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": [
@@ -10465,16 +10868,49 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": [
@@ -10539,17 +10975,50 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10607,17 +11076,50 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10659,13 +11161,21 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerCodeTaken": 409
       },
       "reads": [],
       "writes": [
         "Customer"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createDepartment": {
       "access": {
@@ -10772,16 +11282,49 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10827,29 +11370,70 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "SkuTaken": 409
       },
       "reads": [],
       "writes": [
         "Product"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createPurchaseOrder": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "warehouse_ops",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "warehouse_ops",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10888,6 +11472,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "VendorNotFound": 404
       },
       "reads": [
@@ -10896,22 +11481,62 @@ export const SRV_SPEC: SrvSpec = {
       "writes": [
         "PurchaseOrder"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "createSalesOrder": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -10958,6 +11583,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerNotFound": 404,
         "ProductNotFound": 404
       },
@@ -10970,6 +11596,13 @@ export const SRV_SPEC: SrvSpec = {
         "SalesOrderLine"
       ],
       "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "TaxEnginePort"
       ]
@@ -11047,16 +11680,49 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11107,7 +11773,9 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "PositionNotFound": 404,
+        "DepartmentNotFound": 404,
         "SalaryOutOfBand": 422
       },
       "reads": [
@@ -11122,6 +11790,13 @@ export const SRV_SPEC: SrvSpec = {
       "emits": [
         "EmployeeHired"
       ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "NotificationPort"
       ]
@@ -11130,17 +11805,50 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sales_rep",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sales_rep",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11179,6 +11887,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "CustomerNotFound": 404
       },
       "reads": [
@@ -11187,19 +11896,45 @@ export const SRV_SPEC: SrvSpec = {
       "writes": [
         "CustomerInvoice"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "openSupportTicket": {
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11249,6 +11984,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "TicketNumberTaken": 409
       },
       "reads": [],
@@ -11256,22 +11992,62 @@ export const SRV_SPEC: SrvSpec = {
         "SupportTicket",
         "TicketComment"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "postJournalEntry": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11324,6 +12100,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "FiscalYearClosed": 422,
         "AccountNotFound": 404
       },
@@ -11338,22 +12115,62 @@ export const SRV_SPEC: SrvSpec = {
       ],
       "emits": [
         "JournalPosted"
-      ]
+      ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "recordPayment": {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11427,19 +12244,52 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "sales_rep",
-                "warehouse_ops",
-                "finance_controller",
-                "hr_manager",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "sales_rep",
+                    "warehouse_ops",
+                    "finance_controller",
+                    "hr_manager",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "tenant.memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11492,17 +12342,50 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
-            "left": {
-              "var": "actor.role"
-            },
-            "right": {
-              "lit": [
-                "hr_manager",
-                "finance_controller",
-                "sys_admin"
-              ]
-            }
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "hr_manager",
+                    "finance_controller",
+                    "sys_admin"
+                  ]
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "sys_admin"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "relation": "memberships",
+                    "alias": "tm",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "tm.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11538,6 +12421,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "SubsidiaryNotFound": 404,
         "AlreadyRun": 409
       },
@@ -11553,6 +12437,13 @@ export const SRV_SPEC: SrvSpec = {
       "emits": [
         "PayrollCompleted"
       ],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "TaxEnginePort"
       ]
@@ -11561,13 +12452,32 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11614,6 +12524,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "EmployeeNotFound": 404
       },
       "reads": [
@@ -11623,19 +12534,45 @@ export const SRV_SPEC: SrvSpec = {
         "ExpenseItem",
         "ExpenseReport"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "submitLeaveRequest": {
       "access": {
         "permit": [
           {
-            "op": "neq",
-            "left": {
-              "var": "actor.id"
-            },
-            "right": {
-              "lit": null
-            }
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "sys_admin"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "tm",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "tm.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": []
@@ -11677,6 +12614,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "TenantNotFound": 404,
         "EmployeeNotFound": 404,
         "InvalidLeaveWindow": 422
       },
@@ -11686,7 +12624,14 @@ export const SRV_SPEC: SrvSpec = {
       "writes": [
         "LeaveRequest"
       ],
-      "emits": []
+      "emits": [],
+      "target": {
+        "name": "tenant",
+        "entity": "Tenant",
+        "by": "tenant_id",
+        "not_found_error": "TenantNotFound",
+        "on_not_found": "forbid"
+      }
     }
   },
   "events": {
@@ -11888,16 +12833,21 @@ export const SRV_SPEC: SrvSpec = {
     "invalidation_map": {
       "addTenantMember": [
         "assetRegister",
+        "auditLogs",
+        "complianceOverview",
         "customerInvoices",
         "customerList",
         "customerQuotes",
         "departmentPositions",
         "employeeDirectory",
         "expenseReports",
+        "journalEntries",
         "leadBoard",
         "myLeaveRequests",
+        "myPayslips",
         "myTenants",
         "openRequisitions",
+        "payrollRuns",
         "productCatalog",
         "projectBoard",
         "publicCatalogPreview",
@@ -11909,6 +12859,7 @@ export const SRV_SPEC: SrvSpec = {
         "supportTickets",
         "tenantDepartments",
         "tenantOrgTree",
+        "vendorBills",
         "vendorDirectory",
         "warehouseOverview"
       ],
@@ -11948,16 +12899,20 @@ export const SRV_SPEC: SrvSpec = {
       "createTenant": [
         "assetRegister",
         "auditLogs",
+        "complianceOverview",
         "customerInvoices",
         "customerList",
         "customerQuotes",
         "departmentPositions",
         "employeeDirectory",
         "expenseReports",
+        "journalEntries",
         "leadBoard",
         "myLeaveRequests",
+        "myPayslips",
         "myTenants",
         "openRequisitions",
+        "payrollRuns",
         "productCatalog",
         "projectBoard",
         "publicCatalogPreview",
@@ -11969,6 +12924,7 @@ export const SRV_SPEC: SrvSpec = {
         "supportTickets",
         "tenantDepartments",
         "tenantOrgTree",
+        "vendorBills",
         "vendorDirectory",
         "warehouseOverview"
       ],

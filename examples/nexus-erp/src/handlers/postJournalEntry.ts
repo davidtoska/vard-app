@@ -8,7 +8,7 @@ export const postJournalEntry: PostJournalEntryHandler = async (input, ctx) => {
   }
   const debitAcct = await ctx.tx.LedgerAccount.findById(input.debit_account_id);
   const creditAcct = await ctx.tx.LedgerAccount.findById(input.credit_account_id);
-  if (!debitAcct || !creditAcct) {
+  if (debitAcct?.tenant_id !== input.tenant_id || creditAcct?.tenant_id !== input.tenant_id) {
     throw new SrvDomainError("AccountNotFound", 404, "Ledger account not found.");
   }
   const entry = await ctx.tx.JournalEntry.insert({

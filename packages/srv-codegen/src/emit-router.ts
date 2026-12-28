@@ -236,6 +236,15 @@ function makeReadRepo(tx: DbExecutor, entityName: string): ReadRepo<Record<strin
   const entity = SRV_SPEC.entities[entityName]!;
   const tbl = quoteIdent(entity.table);
   const repo: ReadRepo<Record<string, unknown>> = {
+    async findByIdForUpdate(id: string) {
+      const col = new ParamCollector(tx.dialect);
+      const lockSql = tx.dialect === "postgres" ? " FOR UPDATE" : "";
+      const rows = await tx.query<Record<string, unknown>>(
+        \`SELECT * FROM \${tbl} WHERE "id" = \${col.add(id)} LIMIT 1\${lockSql}\`,
+        col.values,
+      );
+      return rows[0] ? convertRow(rows[0], entity, tx.dialect) : null;
+    },
     async findById(id: string) {
       const col = new ParamCollector(tx.dialect);
       const rows = await tx.query<Record<string, unknown>>(
@@ -329,15 +338,6 @@ function makeReadWriteRepo(
 
   return {
     ...read,
-    async findByIdForUpdate(id: string) {
-      const col = new ParamCollector(tx.dialect);
-      const lockSql = tx.dialect === "postgres" ? " FOR UPDATE" : "";
-      const rows = await tx.query<Record<string, unknown>>(
-        \`SELECT * FROM \${tbl} WHERE "id" = \${col.add(id)} LIMIT 1\${lockSql}\`,
-        col.values,
-      );
-      return rows[0] ? convertRow(rows[0], entity, tx.dialect) : null;
-    },
     async insert(data: Partial<Record<string, unknown>>) {
       const now = new Date().toISOString();
       const row: Record<string, unknown> = { ...data };

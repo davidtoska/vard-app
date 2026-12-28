@@ -3308,16 +3308,41 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
+            "op": "eq",
             "left": {
               "var": "actor.role"
             },
             "right": {
-              "lit": [
-                "treasurer",
-                "admin"
-              ]
+              "lit": "admin"
             }
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "treasurer"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "m",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "m.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": [
@@ -3430,7 +3455,14 @@ export const SRV_SPEC: SrvSpec = {
       ],
       "emits": [
         "AccountCreated"
-      ]
+      ],
+      "target": {
+        "name": "organization",
+        "entity": "Organization",
+        "by": "organization_id",
+        "not_found_error": "OrgNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "freezeAccount": {
       "access": {
@@ -3570,16 +3602,41 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
+            "op": "eq",
             "left": {
               "var": "actor.role"
             },
             "right": {
-              "lit": [
-                "treasurer",
-                "admin"
-              ]
+              "lit": "admin"
             }
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "treasurer"
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "m",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "m.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": [
@@ -3682,6 +3739,7 @@ export const SRV_SPEC: SrvSpec = {
         }
       },
       "errors": {
+        "OrgNotFound": 404,
         "AccountNotFound": 404,
         "SameAccountTransfer": 422,
         "CurrencyMismatch": 422,
@@ -3703,6 +3761,13 @@ export const SRV_SPEC: SrvSpec = {
         "ComplianceScreened",
         "TransferInitiated"
       ],
+      "target": {
+        "name": "organization",
+        "entity": "Organization",
+        "by": "organization_id",
+        "not_found_error": "OrgNotFound",
+        "on_not_found": "forbid"
+      },
       "uses_ports": [
         "ComplianceCheckPort"
       ]
@@ -3711,17 +3776,44 @@ export const SRV_SPEC: SrvSpec = {
       "access": {
         "permit": [
           {
-            "op": "in",
+            "op": "eq",
             "left": {
               "var": "actor.role"
             },
             "right": {
-              "lit": [
-                "analyst",
-                "treasurer",
-                "admin"
-              ]
+              "lit": "admin"
             }
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "analyst",
+                    "treasurer"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "relation": "memberships",
+                "alias": "m",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "m.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
           }
         ],
         "forbid": [
@@ -3826,7 +3918,14 @@ export const SRV_SPEC: SrvSpec = {
       ],
       "emits": [
         "CounterpartyRegistered"
-      ]
+      ],
+      "target": {
+        "name": "organization",
+        "entity": "Organization",
+        "by": "organization_id",
+        "not_found_error": "OrgNotFound",
+        "on_not_found": "forbid"
+      }
     },
     "rejectTransfer": {
       "access": {

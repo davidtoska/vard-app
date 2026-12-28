@@ -539,6 +539,179 @@ describe("Nexus ERP (52-entity srv/1 scale verification)", () => {
     expect(names).toContain("TicketResolved");
   });
 
+  it("counts a global role only inside the tenants the actor is a member of", async () => {
+    const harness = await seedWorld();
+    try {
+      const now = "2026-01-01T10:00:00.000Z";
+      const roles = ["hr_manager", "finance_controller", "sales_rep", "warehouse_ops"] as const;
+      type Role = (typeof roles)[number];
+      // One user per role who is only a member of t-2, and one who is only a member of t-1.
+      for (const role of roles) {
+        for (const tenant of ["t-1", "t-2"]) {
+          const id = `${tenant}-${role}`;
+          await harness.db.execute(
+            `INSERT INTO "user" (id, created_at, updated_at, version, email, name, role) VALUES (?, ?, ?, 1, ?, ?, ?)`,
+            [id, now, now, `${id}@nexus.test`, id, role],
+          );
+          await harness.db.execute(
+            `INSERT INTO "tenant_membership" (id, created_at, updated_at, version, created_by_id, tenant_id, user_id, role, is_primary) VALUES (?, ?, ?, 1, 'u-admin', ?, ?, 'member', 1)`,
+            [`tm-${id}`, now, now, tenant, id],
+          );
+        }
+      }
+      const as = (id: string, role: string) =>
+        harness.asActor({ id, role: role as Role, clientId: "erp_web" });
+      const member = (role: Role) => as(`t-1-${role}`, role);
+      const stranger = (role: Role) => as(`t-2-${role}`, role);
+
+      let n = 0;
+      type Input = Record<string, unknown>;
+      const both = async (role: Role, name: string, input: Input) => {
+        const key = () => ({ idempotencyKey: `tenant-${++n}` });
+        const denied = await stranger(role).command(name, input, key());
+        expect(denied.status, `${name} by a stranger`).toBe(403);
+        const ok = await member(role).command<{ data: Record<string, string> }>(name, input, key());
+        expect(ok.status, `${name} by a member: ${JSON.stringify(ok.body)}`).toBe(200);
+        return ok.body.data;
+      };
+
+      const t = { tenant_id: "t-1" };
+      const { employee_id } = await both("hr_manager", "hireEmployee", {
+        ...t,
+        user_id: "u-employee",
+        department_id: "dept-eng",
+        position_id: "pos-swe",
+        employee_code: "E-77",
+        base_salary_cents: 60_000_000,
+      });
+      const leave = await both("sales_rep", "submitLeaveRequest", {
+        ...t,
+        employee_id,
+        start_at: "2026-07-01T00:00:00.000Z",
+        end_at: "2026-07-10T00:00:00.000Z",
+      });
+      await both("hr_manager", "approveLeaveRequest", {
+        leave_request_id: leave.leave_request_id,
+        expected_version: 1,
+      });
+      await both("finance_controller", "runPayroll", {
+        ...t,
+        subsidiary_id: "sub-1",
+        period_code: "2026-01",
+      });
+      const { customer_id } = await both("sales_rep", "createCustomer", {
+        ...t,
+        code: "C-77",
+        name: "Customer",
+      });
+      const { product_id } = await both("warehouse_ops", "createProduct", {
+        ...t,
+        sku: "SKU-77",
+        name: "Product",
+        unit_price_cents: 100,
+        unit_cost_cents: 50,
+      });
+      const { sales_order_id } = await both("sales_rep", "createSalesOrder", {
+        ...t,
+        customer_id,
+        product_id,
+        quantity: 1,
+        order_number: "SO-77",
+      });
+      await both("warehouse_ops", "confirmSalesOrder", { sales_order_id, expected_version: 1 });
+      await both("warehouse_ops", "adjustInventory", {
+        ...t,
+        warehouse_id: "wh-oslo",
+        product_id,
+        movement_type: "inbound",
+        quantity: 5,
+      });
+      const { purchase_order_id } = await both("warehouse_ops", "createPurchaseOrder", {
+        ...t,
+        vendor_id: "v-1",
+        po_number: "PO-77",
+        total_cents: 100,
+      });
+      await both("finance_controller", "approvePurchaseOrder", {
+        purchase_order_id,
+        expected_version: 1,
+      });
+      const entry = {
+        fiscal_year_id: "fy-2026",
+        debit_account_id: "acct-cash",
+        credit_account_id: "acct-rev",
+        description: "Entry",
+        amount_cents: 100,
+      };
+      await both("finance_controller", "postJournalEntry", {
+        ...t,
+        ...entry,
+        entry_number: "JE-77",
+      });
+      const { invoice_id } = await both("finance_controller", "issueCustomerInvoice", {
+        ...t,
+        customer_id,
+        invoice_number: "INV-77",
+        total_cents: 100,
+        due_at: "2026-02-01T00:00:00.000Z",
+      });
+      const payment = {
+        customer_invoice_id: invoice_id,
+        amount_cents: 100,
+        reference_code: "PAY-77",
+      };
+      await both("finance_controller", "recordPayment", { ...t, ...payment });
+      await both("sales_rep", "submitExpenseReport", {
+        ...t,
+        employee_id,
+        title: "Travel",
+        amount_cents: 100,
+        description: "Train",
+      });
+      const { ticket_id } = await both("sales_rep", "openSupportTicket", {
+        ...t,
+        ticket_number: "T-77",
+        subject: "Help",
+        initial_comment: "Hello",
+      });
+      await both("sales_rep", "resolveSupportTicket", { ticket_id, expected_version: 1 });
+
+      // sys_admin is global, but may not mix rows from two tenants.
+      const admin = as("u-admin", "sys_admin");
+      const mixed = await admin.command<{ code: string }>(
+        "recordPayment",
+        { tenant_id: "t-2", ...payment },
+        { idempotencyKey: "mixed-1" },
+      );
+      expect([mixed.status, mixed.body.code]).toEqual([404, "InvoiceNotFound"]);
+      await harness.db.execute(
+        `INSERT INTO "fiscal_year" (id, created_at, updated_at, version, created_by_id, tenant_id, code, start_at, end_at, is_closed) VALUES ('fy-t2', ?, ?, 1, 'u-admin', 't-2', 'FY2026', ?, ?, 0)`,
+        [now, now, now, "2026-12-31T00:00:00.000Z"],
+      );
+      const foreignAccounts = await stranger("finance_controller").command<{ code: string }>(
+        "postJournalEntry",
+        { ...entry, tenant_id: "t-2", fiscal_year_id: "fy-t2", entry_number: "JE-78" },
+        { idempotencyKey: "mixed-2" },
+      );
+      expect([foreignAccounts.status, foreignAccounts.body.code]).toEqual([404, "AccountNotFound"]);
+
+      const rows = async (caller: ReturnType<typeof as>, view: string, params?: Input) => {
+        const res = await caller.view<{ items: unknown[] }>(view, params ? { params } : {});
+        expect(res.status, view).toBe(200);
+        return res.body.items.length;
+      };
+      for (const view of ["auditLogs", "payrollRuns", "journalEntries"]) {
+        expect(await rows(stranger("finance_controller"), view, t), view).toBe(0);
+        expect(await rows(member("finance_controller"), view, t), view).toBeGreaterThan(0);
+      }
+      // myPayslips shows your own payslips, also when you run payroll.
+      expect(await rows(member("hr_manager"), "myPayslips")).toBe(0);
+      expect(await rows(as("u-employee", "employee"), "myPayslips")).toBe(1);
+    } finally {
+      await harness.close();
+    }
+  });
+
   it("enforces on_not_found: forbid, extra_where stripping, DB UNIQUE/CHECK mapping, and ROW_NUMBER bounded includes", async () => {
     const harness = await seedWorld();
     const asAdmin = actorFetch(harness, {

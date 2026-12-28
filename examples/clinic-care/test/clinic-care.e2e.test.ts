@@ -478,6 +478,45 @@ describe("clinic-care E2E", () => {
     expect(await harness.getOutbox()).toEqual([]);
   });
 
+  it("lets patients book only for themselves, and never double-books a doctor", async () => {
+    const registered = await asNurse().command<CmdResp<{ patient_id: string }>>(
+      "registerPatient",
+      { user_id: patientUserA.id, mrn: "MRN-A", date_of_birth: "1990-01-01" },
+      { idempotencyKey: "reg-booking" },
+    );
+    expect(registered.status).toBe(200);
+    const patientA = registered.body.data.patient_id;
+    const book = async (
+      caller: ReturnType<typeof asPatientB>,
+      hour: string,
+      over: Record<string, unknown> = {},
+    ) => {
+      const res = await caller.command<{ code?: string }>("scheduleAppointment", {
+        patient_id: patientA,
+        doctor_id: doctor.id,
+        appointment_type_id: followUpOpt.id,
+        specialty_id: cardiologyOpt.id,
+        start_at: `2026-12-30T${hour}:00:00.000Z`,
+        end_at: `2026-12-30T${hour}:30:00.000Z`,
+        ...over,
+      });
+      return [res.status, res.body.code];
+    };
+    expect(await book(asPatientB(), "08")).toEqual([403, "Forbidden"]);
+    expect(await book(asPatientB(), "08", { patient_id: generateUuidV7() })).toEqual([
+      403,
+      "Forbidden",
+    ]);
+    expect(await book(asPatientA(), "08")).toEqual([200, undefined]);
+    expect(await book(asNurse(), "08")).toEqual([409, "DoctorConflict"]);
+    expect(await book(asNurse(), "09")).toEqual([200, undefined]);
+    expect(await book(asTriageAgent(), "10")).toEqual([200, undefined]);
+    expect(await book(asPatientA(), "11", { doctor_id: patientUserA.id })).toEqual([
+      404,
+      "DoctorNotFound",
+    ]);
+  });
+
   it("enforces Cedar forbid on locked clinical notes and billing writes", async () => {
     const reg = await asDoctor().command<CmdResp<{ patient_id: string }>>(
       "registerPatient",

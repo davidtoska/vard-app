@@ -1302,11 +1302,66 @@ export const SRV_SPEC: SrvSpec = {
                   },
                   "right": {
                     "lit": [
-                      "instructor",
                       "registrar",
                       "admin"
                     ]
                   }
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "instructor"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "submission.assignment.module.course",
+                      "alias": "c",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "c.instructor_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "actor.role"
+                      },
+                      "right": {
+                        "lit": "instructor"
+                      }
+                    },
+                    {
+                      "op": "exists",
+                      "relation": "submission.assignment.module.course.staff",
+                      "alias": "s",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "s.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -1624,24 +1679,56 @@ export const SRV_SPEC: SrvSpec = {
                   "right": {
                     "lit": [
                       "registrar",
-                      "admin",
-                      "instructor"
+                      "admin"
                     ]
                   }
                 },
                 {
-                  "op": "exists",
-                  "relation": "assignment.module.course.staff",
-                  "alias": "s",
-                  "where": {
-                    "op": "eq",
-                    "left": {
-                      "var": "s.user_id"
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "eq",
+                          "left": {
+                            "var": "actor.role"
+                          },
+                          "right": {
+                            "lit": "instructor"
+                          }
+                        },
+                        {
+                          "op": "exists",
+                          "relation": "assignment.module.course",
+                          "alias": "c",
+                          "where": {
+                            "op": "eq",
+                            "left": {
+                              "var": "c.instructor_id"
+                            },
+                            "right": {
+                              "var": "actor.id"
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "right": {
-                      "var": "actor.id"
+                    {
+                      "op": "exists",
+                      "relation": "assignment.module.course.staff",
+                      "alias": "s",
+                      "where": {
+                        "op": "eq",
+                        "left": {
+                          "var": "s.user_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
                     }
-                  }
+                  ]
                 }
               ]
             }
@@ -1658,12 +1745,74 @@ export const SRV_SPEC: SrvSpec = {
                 },
                 "right": {
                   "lit": [
-                    "instructor",
-                    "ta",
                     "registrar",
                     "admin"
                   ]
                 }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": [
+                        "instructor",
+                        "ta"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "and",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "actor.role"
+                            },
+                            "right": {
+                              "lit": "instructor"
+                            }
+                          },
+                          {
+                            "op": "exists",
+                            "relation": "assignment.module.course",
+                            "alias": "c",
+                            "where": {
+                              "op": "eq",
+                              "left": {
+                                "var": "c.instructor_id"
+                              },
+                              "right": {
+                                "var": "actor.id"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "op": "exists",
+                        "relation": "assignment.module.course.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "op": "and",
@@ -1696,10 +1845,10 @@ export const SRV_SPEC: SrvSpec = {
                   {
                     "op": "eq",
                     "left": {
-                      "var": "actor.role"
+                      "var": "row.student_id"
                     },
                     "right": {
-                      "lit": "student"
+                      "var": "actor.id"
                     }
                   },
                   {
@@ -1724,12 +1873,74 @@ export const SRV_SPEC: SrvSpec = {
                 },
                 "right": {
                   "lit": [
-                    "instructor",
-                    "ta",
                     "registrar",
                     "admin"
                   ]
                 }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": [
+                        "instructor",
+                        "ta"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "and",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "actor.role"
+                            },
+                            "right": {
+                              "lit": "instructor"
+                            }
+                          },
+                          {
+                            "op": "exists",
+                            "relation": "assignment.module.course",
+                            "alias": "c",
+                            "where": {
+                              "op": "eq",
+                              "left": {
+                                "var": "c.instructor_id"
+                              },
+                              "right": {
+                                "var": "actor.id"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "op": "exists",
+                        "relation": "assignment.module.course.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "op": "and",
@@ -1762,10 +1973,10 @@ export const SRV_SPEC: SrvSpec = {
                   {
                     "op": "eq",
                     "left": {
-                      "var": "actor.role"
+                      "var": "row.student_id"
                     },
                     "right": {
-                      "lit": "student"
+                      "var": "actor.id"
                     }
                   },
                   {
@@ -1790,12 +2001,74 @@ export const SRV_SPEC: SrvSpec = {
                 },
                 "right": {
                   "lit": [
-                    "instructor",
-                    "ta",
                     "registrar",
                     "admin"
                   ]
                 }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": [
+                        "instructor",
+                        "ta"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "and",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "actor.role"
+                            },
+                            "right": {
+                              "lit": "instructor"
+                            }
+                          },
+                          {
+                            "op": "exists",
+                            "relation": "assignment.module.course",
+                            "alias": "c",
+                            "where": {
+                              "op": "eq",
+                              "left": {
+                                "var": "c.instructor_id"
+                              },
+                              "right": {
+                                "var": "actor.id"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "op": "exists",
+                        "relation": "assignment.module.course.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "op": "and",
@@ -1828,10 +2101,10 @@ export const SRV_SPEC: SrvSpec = {
                   {
                     "op": "eq",
                     "left": {
-                      "var": "actor.role"
+                      "var": "row.student_id"
                     },
                     "right": {
-                      "lit": "student"
+                      "var": "actor.id"
                     }
                   },
                   {
@@ -1856,12 +2129,74 @@ export const SRV_SPEC: SrvSpec = {
                 },
                 "right": {
                   "lit": [
-                    "instructor",
-                    "ta",
                     "registrar",
                     "admin"
                   ]
                 }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": [
+                        "instructor",
+                        "ta"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "and",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "left": {
+                              "var": "actor.role"
+                            },
+                            "right": {
+                              "lit": "instructor"
+                            }
+                          },
+                          {
+                            "op": "exists",
+                            "relation": "assignment.module.course",
+                            "alias": "c",
+                            "where": {
+                              "op": "eq",
+                              "left": {
+                                "var": "c.instructor_id"
+                              },
+                              "right": {
+                                "var": "actor.id"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "op": "exists",
+                        "relation": "assignment.module.course.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "op": "and",
@@ -1894,10 +2229,10 @@ export const SRV_SPEC: SrvSpec = {
                   {
                     "op": "eq",
                     "left": {
-                      "var": "actor.role"
+                      "var": "row.student_id"
                     },
                     "right": {
-                      "lit": "student"
+                      "var": "actor.id"
                     }
                   },
                   {

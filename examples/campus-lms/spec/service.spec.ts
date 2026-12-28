@@ -25,6 +25,32 @@ const SubmissionType = enumType("SubmissionType", ["text", "link", "file"]);
 const SubmissionStatus = enumType("SubmissionStatus", ["submitted", "graded", "returned"]);
 const AppealStatus = enumType("AppealStatus", ["open", "under_review", "resolved", "rejected"]);
 
+/** Course staff: the instructor who owns the course, or someone listed in CourseStaff. */
+const courseInstructor = (course: string) =>
+  allow.all(
+    allow.role("instructor"),
+    allow.where(e.exists(course, "c", () => e.eq(e.col("c", "instructor_id"), "actor.id"))),
+  );
+const listedStaff = (course: string) =>
+  allow.where(e.exists(`${course}.staff`, "s", () => e.eq(e.col("s", "user_id"), "actor.id")));
+
+const submissionCourseStaff = allow.any(
+  courseInstructor("assignment.module.course"),
+  listedStaff("assignment.module.course"),
+);
+
+/** Nobody sees their own grade before it is published, whatever their global role is. */
+const gradePolicy = {
+  permit: [
+    allow.role("registrar", "admin"),
+    allow.all(allow.role("instructor", "ta"), submissionCourseStaff),
+    allow.all(allow.owner("student_id"), allow.where(e.eq("row.grade_published", true))),
+  ],
+  forbid: [
+    forbid.all(forbid.owner("student_id"), forbid.where(e.eq("row.grade_published", false))),
+  ],
+};
+
 export default defineService({
   service: {
     id: "campus-lms",
@@ -330,48 +356,14 @@ export default defineService({
       visibility: {
         row: allow.any(
           allow.owner("student_id"),
-          allow.role("registrar", "admin", "instructor"),
-          allow.where(
-            e.exists("assignment.module.course.staff", "s", (s) => e.eq(s.user_id!, "actor.id")),
-          ),
+          allow.role("registrar", "admin"),
+          submissionCourseStaff,
         ),
         fields: {
-          score: {
-            permit: [
-              allow.role("instructor", "ta", "registrar", "admin"),
-              allow.all(allow.owner("student_id"), allow.where(e.eq("row.grade_published", true))),
-            ],
-            forbid: [
-              forbid.all(forbid.role("student"), forbid.where(e.eq("row.grade_published", false))),
-            ],
-          },
-          feedback: {
-            permit: [
-              allow.role("instructor", "ta", "registrar", "admin"),
-              allow.all(allow.owner("student_id"), allow.where(e.eq("row.grade_published", true))),
-            ],
-            forbid: [
-              forbid.all(forbid.role("student"), forbid.where(e.eq("row.grade_published", false))),
-            ],
-          },
-          graded_at: {
-            permit: [
-              allow.role("instructor", "ta", "registrar", "admin"),
-              allow.all(allow.owner("student_id"), allow.where(e.eq("row.grade_published", true))),
-            ],
-            forbid: [
-              forbid.all(forbid.role("student"), forbid.where(e.eq("row.grade_published", false))),
-            ],
-          },
-          graded_by_id: {
-            permit: [
-              allow.role("instructor", "ta", "registrar", "admin"),
-              allow.all(allow.owner("student_id"), allow.where(e.eq("row.grade_published", true))),
-            ],
-            forbid: [
-              forbid.all(forbid.role("student"), forbid.where(e.eq("row.grade_published", false))),
-            ],
-          },
+          score: gradePolicy,
+          feedback: gradePolicy,
+          graded_at: gradePolicy,
+          graded_by_id: gradePolicy,
         },
       },
     }),
@@ -400,7 +392,12 @@ export default defineService({
         resolved_by_id: f.ref("User").onDelete("set_null").nullable(),
       },
       visibility: {
-        row: allow.any(allow.owner("student_id"), allow.role("instructor", "registrar", "admin")),
+        row: allow.any(
+          allow.owner("student_id"),
+          allow.role("registrar", "admin"),
+          courseInstructor("submission.assignment.module.course"),
+          allow.all(allow.role("instructor"), listedStaff("submission.assignment.module.course")),
+        ),
       },
     }),
 

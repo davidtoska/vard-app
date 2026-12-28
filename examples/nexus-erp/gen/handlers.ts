@@ -8,6 +8,7 @@ export interface FindManyOptions<Row> {
 }
 
 export interface ReadRepo<Row> {
+  findByIdForUpdate(id: string): Promise<Row | null>;
   findById(id: string): Promise<Row | null>;
   findOne(where: Partial<Row>): Promise<Row | null>;
   findMany(where?: Partial<Row>, opts?: FindManyOptions<Row>): Promise<Row[]>;
@@ -16,7 +17,6 @@ export interface ReadRepo<Row> {
 }
 
 export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
-  findByIdForUpdate(id: string): Promise<Row | null>;
   insert(data: Partial<Row>): Promise<Row>;
   update(id: string, patch: Partial<Row>, opts?: { expectedVersion?: number }): Promise<Row>;
   delete(id: string): Promise<void>;
@@ -60,6 +60,9 @@ export type AddTenantMemberHandler = (
 export interface AdjustInventoryContext {
   actor: Actor;
   client: "erp_web" | "field_mobile" | "integration_worker";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     InventoryStock: ReadWriteRepo<InventoryStockRow>;
     Product: ReadRepo<ProductRow>;
@@ -145,6 +148,9 @@ export type ConfirmSalesOrderHandler = (
 export interface CreateCustomerContext {
   actor: Actor;
   client: "erp_web" | "field_mobile";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Customer: ReadWriteRepo<CustomerRow>;
   };
@@ -177,6 +183,9 @@ export type CreateDepartmentHandler = (
 export interface CreateProductContext {
   actor: Actor;
   client: "erp_web";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Product: ReadWriteRepo<ProductRow>;
   };
@@ -191,6 +200,9 @@ export type CreateProductHandler = (
 export interface CreatePurchaseOrderContext {
   actor: Actor;
   client: "erp_web";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     PurchaseOrder: ReadWriteRepo<PurchaseOrderRow>;
     Vendor: ReadRepo<VendorRow>;
@@ -206,6 +218,9 @@ export type CreatePurchaseOrderHandler = (
 export interface CreateSalesOrderContext {
   actor: Actor;
   client: "copilot_agent" | "erp_web" | "field_mobile";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Customer: ReadRepo<CustomerRow>;
     Product: ReadRepo<ProductRow>;
@@ -244,6 +259,9 @@ export type CreateTenantHandler = (
 export interface HireEmployeeContext {
   actor: Actor;
   client: "erp_web";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     AuditLog: ReadWriteRepo<AuditLogRow>;
     Department: ReadRepo<DepartmentRow>;
@@ -267,6 +285,9 @@ export type HireEmployeeHandler = (
 export interface IssueCustomerInvoiceContext {
   actor: Actor;
   client: "erp_web";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Customer: ReadRepo<CustomerRow>;
     CustomerInvoice: ReadWriteRepo<CustomerInvoiceRow>;
@@ -282,6 +303,9 @@ export type IssueCustomerInvoiceHandler = (
 export interface OpenSupportTicketContext {
   actor: Actor;
   client: "copilot_agent" | "erp_web" | "field_mobile";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     SupportTicket: ReadWriteRepo<SupportTicketRow>;
     TicketComment: ReadWriteRepo<TicketCommentRow>;
@@ -297,6 +321,9 @@ export type OpenSupportTicketHandler = (
 export interface PostJournalEntryContext {
   actor: Actor;
   client: "erp_web" | "integration_worker";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     AuditLog: ReadWriteRepo<AuditLogRow>;
     FiscalYear: ReadRepo<FiscalYearRow>;
@@ -360,6 +387,9 @@ export type ResolveSupportTicketHandler = (
 export interface RunPayrollContext {
   actor: Actor;
   client: "erp_web";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     AuditLog: ReadWriteRepo<AuditLogRow>;
     Employee: ReadRepo<EmployeeRow>;
@@ -383,6 +413,9 @@ export type RunPayrollHandler = (
 export interface SubmitExpenseReportContext {
   actor: Actor;
   client: "erp_web" | "field_mobile";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Employee: ReadRepo<EmployeeRow>;
     ExpenseItem: ReadWriteRepo<ExpenseItemRow>;
@@ -399,6 +432,9 @@ export type SubmitExpenseReportHandler = (
 export interface SubmitLeaveRequestContext {
   actor: Actor;
   client: "erp_web" | "field_mobile";
+  target: {
+    tenant: TenantRow;
+  };
   tx: {
     Employee: ReadRepo<EmployeeRow>;
     LeaveRequest: ReadWriteRepo<LeaveRequestRow>;
