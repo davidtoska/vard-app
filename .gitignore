@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build outputs & caches
+packages/*/dist/
+examples/*/dist/*
+!examples/taskhub/dist/srv.json
+*.tsbuildinfo
+.turbo/
+coverage/
+
+# Databases & local state
+*.db
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Environment & logs
+.env
+.env.*
+!.env.example
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
