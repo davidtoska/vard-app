@@ -1,5 +1,7 @@
 # Evaluering av srv/1 backend-DSL: funn og forslag til endringer
 
+> **Status:** Evalueringen gjelder koden før pull request 1. De viktigste funnene er rettet der, så kodehenvisninger og linjenumre stemmer ikke lenger med `main`.
+
 - **Dato:** 28. desember 2026
 - **Vurdert commit:** `b28f710` (`main` på evalueringstidspunktet)
 - **Omfang:** de fem pakkene under `packages/`, de sju eksempelappene under `examples/`, dokumentasjonen og verktøykjeden
