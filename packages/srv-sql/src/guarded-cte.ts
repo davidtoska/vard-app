@@ -1,6 +1,8 @@
 import {
   type EntityDef,
   type FieldDef,
+  has,
+  own,
   SRV_OPTION_ENTITY,
   SRV_OPTION_FIELDS,
   type SrvSpec,
@@ -45,6 +47,9 @@ export interface CompiledQuery {
 }
 
 interface CursorPayload {
+  /** View and sort order the cursor was issued for. */
+  v: string;
+  o: string;
   s: unknown[];
   id: string;
 }
@@ -54,13 +59,25 @@ function encodeCursor(payload: CursorPayload): string {
 }
 
 function decodeCursor(cursor: string): CursorPayload {
-  const raw = Buffer.from(cursor, "base64url").toString("utf8");
-  const parsed = JSON.parse(raw) as CursorPayload;
-  if (!parsed || !Array.isArray(parsed.s) || typeof parsed.id !== "string") {
+  let parsed: CursorPayload | undefined;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as CursorPayload;
+  } catch {
+    // Reported below.
+  }
+  if (
+    !parsed ||
+    typeof parsed.id !== "string" ||
+    !Array.isArray(parsed.s) ||
+    parsed.s.some((v) => typeof v === "object" && v !== null)
+  ) {
     throw new Error("Invalid pagination cursor.");
   }
   return parsed;
 }
+
+type SortField = { field: string; dir: "asc" | "desc" };
+const sortKey = (fields: SortField[]): string => fields.map((s) => `${s.field}:${s.dir}`).join(",");
 
 function convertFieldValue(
   value: unknown,
@@ -73,7 +90,9 @@ function convertFieldValue(
   if (fieldDef.type === "bool" && dialect === "sqlite") {
     return value === 1 || value === true;
   }
-  if (fieldDef.type === "json" && typeof value === "string") {
+  // The pg driver returns BIGINT as a string, and parses JSONB itself.
+  if (fieldDef.type === "int" && typeof value === "string") return Number(value);
+  if (fieldDef.type === "json" && typeof value === "string" && dialect === "sqlite") {
     try {
       return JSON.parse(value);
     } catch {
@@ -112,7 +131,7 @@ function compileGuardedCteParts(
   const allCols = [...neededColumns].sort();
   // 1. CTE SELECT list params (collected first)
   for (const col of allCols) {
-    const fpol = fieldPolicies[col];
+    const fpol = own(fieldPolicies, col);
     if (fpol) {
       protectedFields.push(col);
       const condVal = compilePolicy(fpol, {
@@ -251,7 +270,7 @@ export function compileViewQuery(
   actor: RuntimeActor,
   dialect: SqlDialect,
 ): CompiledQuery {
-  const view = spec.views[viewName];
+  const view = own(spec.views, viewName);
   if (!view) throw new Error(`Unknown view "${viewName}".`);
   const entity = spec.entities[view.from];
   if (!entity) throw new Error(`Unknown entity "${view.from}" for view "${viewName}".`);
@@ -261,7 +280,7 @@ export function compileViewQuery(
   const limits = view.query_limits ?? entity.query_limits ?? {};
   const defaultLimit = limits.default_limit ?? 25;
   const maxLimit = limits.max_limit ?? 100;
-  const limit = Math.min(Math.max(1, req.limit ?? defaultLimit), maxLimit);
+  const limit = Math.min(Math.max(1, Math.trunc(req.limit ?? defaultLimit) || 1), maxLimit);
 
   // Determine sort fields (default to ["id"] when sort_by is omitted)
   const allowedSort = new Set(view.sort_by ?? ["id"]);
@@ -306,6 +325,14 @@ export function compileViewQuery(
 
   // Outer WHERE builder (evaluated strictly after CTE params)
   const parsedCursor = req.cursor ? decodeCursor(req.cursor) : null;
+  if (
+    parsedCursor &&
+    (parsedCursor.v !== viewName ||
+      parsedCursor.o !== sortKey(sortFields) ||
+      parsedCursor.s.length !== sortFields.length)
+  ) {
+    throw new Error("Invalid pagination cursor.");
+  }
   const buildOuterWheres = (c: ParamCollector): string[] => {
     const outerWheres: string[] = [];
     for (const w of view.where ?? []) {
@@ -329,7 +356,7 @@ export function compileViewQuery(
         outerWheres.push(
           c.dialect === "postgres"
             ? `${quoteIdent(w.field)} ILIKE ${ph} ESCAPE '\\'`
-            : `LOWER(${quoteIdent(w.field)}) LIKE LOWER(${ph}) ESCAPE '\\'`,
+            : `srv_lower(${quoteIdent(w.field)}) LIKE srv_lower(${ph}) ESCAPE '\\'`,
         );
       } else if (val === null && (w.op === "eq" || w.op === "neq")) {
         outerWheres.push(
@@ -341,7 +368,10 @@ export function compileViewQuery(
     }
 
     for (const ew of req.extra_where ?? []) {
-      if (!(ew.field in entity.fields)) {
+      if (!Object.hasOwn(OP_SQL, ew.op) && !["in", "contains", "starts_with"].includes(ew.op)) {
+        throw new Error(`Unknown filter operator "${ew.op}".`);
+      }
+      if (!has(entity.fields, ew.field)) {
         throw new Error(`Unknown filter field "${ew.field}" on entity "${view.from}".`);
       }
       if (ew.op === "in") {
@@ -359,7 +389,7 @@ export function compileViewQuery(
         outerWheres.push(
           c.dialect === "postgres"
             ? `${quoteIdent(ew.field)} ILIKE ${ph} ESCAPE '\\'`
-            : `LOWER(${quoteIdent(ew.field)}) LIKE LOWER(${ph}) ESCAPE '\\'`,
+            : `srv_lower(${quoteIdent(ew.field)}) LIKE srv_lower(${ph}) ESCAPE '\\'`,
         );
       } else if (ew.value === null && (ew.op === "eq" || ew.op === "neq")) {
         outerWheres.push(
@@ -665,7 +695,7 @@ export async function executeViewQuery<T = Record<string, unknown>>(
   req: ViewQueryRequest,
   actor: RuntimeActor,
 ): Promise<ViewQueryResult<T>> {
-  const view = spec.views[viewName];
+  const view = own(spec.views, viewName);
   if (!view) throw new Error(`Unknown view "${viewName}".`);
   const entity = spec.entities[view.from];
   if (!entity) throw new Error(`Unknown entity "${view.from}".`);
@@ -692,6 +722,8 @@ export async function executeViewQuery<T = Record<string, unknown>>(
   if (hasMore && pageRaw.length > 0) {
     const last = pageRaw[pageRaw.length - 1]!;
     nextCursor = encodeCursor({
+      v: viewName,
+      o: sortKey(compiled.sortFields),
       s: compiled.sortFields.map((s) => last[s.field] ?? null),
       id: String(last.id),
     });

@@ -132,6 +132,7 @@ function tryFoldRuntimeCmp(
   right: ExprIR,
   ctx: ExprCompileContext,
 ): string | null {
+  // A null operand is never folded: SQL then yields "unknown", which denies in permit and forbid.
   if (op === "eq" || op === "neq") {
     let varNode: { var: string } | null = null;
     let litVal: unknown;
@@ -145,14 +146,14 @@ function tryFoldRuntimeCmp(
     if (!varNode) return null;
     const [root, rest] = splitVar(varNode.var);
     const rt = getRuntimeValue(root, rest, ctx);
-    if (!rt.found) return null;
+    if (!rt.found || rt.value === null || rt.value === undefined) return null;
     if (op === "eq") return rt.value === litVal ? "(1 = 1)" : "(1 = 0)";
     return rt.value !== litVal ? "(1 = 1)" : "(1 = 0)";
   }
   if (op === "in" && isVarNode(left)) {
     const [root, rest] = splitVar(left.var);
     const rt = getRuntimeValue(root, rest, ctx);
-    if (!rt.found) return null;
+    if (!rt.found || rt.value === null || rt.value === undefined) return null;
     if ("lit" in right && Array.isArray(right.lit)) {
       return right.lit.includes(rt.value as never) ? "(1 = 1)" : "(1 = 0)";
     }
@@ -169,11 +170,15 @@ function tryFoldRuntimeCmp(
 
 export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
   if ("lit" in node) {
-    if (node.lit === true) return "(1 = 1)";
-    if (node.lit === false || node.lit === null) return "(1 = 0)";
-    return ctx.collector.add(node.lit);
+    return node.lit === true ? "(1 = 1)" : "(1 = 0)";
   }
   if ("var" in node) {
+    const [root, rest] = splitVar(node.var);
+    const rt = getRuntimeValue(root, rest, ctx);
+    if (rt.found) {
+      if (rt.value === null || rt.value === undefined) return "(NULL)";
+      return rt.value === true ? "(1 = 1)" : "(1 = 0)";
+    }
     return compileOperand(node, ctx);
   }
   switch (node.op) {
@@ -242,24 +247,31 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
     case "contains":
     case "starts_with": {
       const leftSql = compileOperand(node.left, ctx);
-      let rawNeedle: string;
+      const pg = ctx.collector.dialect === "postgres";
+      let needle: unknown;
       if ("lit" in node.right) {
-        rawNeedle = String(node.right.lit ?? "");
-      } else if (isVarNode(node.right)) {
-        const [rr, rrest] = splitVar(node.right.var);
-        const rrt = getRuntimeValue(rr, rrest, ctx);
-        rawNeedle = rrt.found ? String(rrt.value ?? "") : "";
+        needle = node.right.lit;
       } else {
-        rawNeedle = "";
+        const [rr, rrest] = isVarNode(node.right) ? splitVar(node.right.var) : ["", ""];
+        const rrt = getRuntimeValue(rr, rrest, ctx);
+        if (!rrt.found) {
+          // The needle is another column: LIKE would treat its % and _ as wildcards.
+          const l = pg ? `LOWER(${leftSql})` : `srv_lower(${leftSql})`;
+          const right = compileOperand(node.right, ctx);
+          const n = pg ? `LOWER(${right})` : `srv_lower(${right})`;
+          if (node.op === "contains")
+            return pg ? `(STRPOS(${l}, ${n}) > 0)` : `(INSTR(${l}, ${n}) > 0)`;
+          return pg ? `STARTS_WITH(${l}, ${n})` : `(INSTR(${l}, ${n}) = 1)`;
+        }
+        needle = rrt.value;
       }
-      const pattern =
-        node.op === "contains"
-          ? `%${escapeLikePattern(rawNeedle)}%`
-          : `${escapeLikePattern(rawNeedle)}%`;
-      const ph = ctx.collector.add(pattern);
-      return ctx.collector.dialect === "postgres"
+      // An absent needle is unknown, not "matches everything".
+      if (needle === null || needle === undefined) return "(NULL)";
+      const escaped = escapeLikePattern(String(needle));
+      const ph = ctx.collector.add(node.op === "contains" ? `%${escaped}%` : `${escaped}%`);
+      return pg
         ? `(${leftSql} ILIKE ${ph} ESCAPE '\\')`
-        : `(LOWER(${leftSql}) LIKE LOWER(${ph}) ESCAPE '\\')`;
+        : `(srv_lower(${leftSql}) LIKE srv_lower(${ph}) ESCAPE '\\')`;
     }
     case "exists": {
       let curEntity: EntityDef | undefined;
@@ -288,8 +300,8 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
         const hopName = hops[i]!;
         const rel: RelationDef | undefined = curEntity?.relations?.[hopName];
         if (!rel) throw new Error(`Unknown relation hop "${hopName}" in "${node.relation}".`);
-        const isLast = i === hops.length - 1;
-        const hopAlias = isLast ? node.alias : `_h${++ctx.hopCounter.value}`;
+        // Generated aliases cannot clash with author-chosen ones or with "_t" and "_tgt".
+        const hopAlias = `_h${++ctx.hopCounter.value}`;
         const targetTable = getEntityTable(ctx.spec, rel.target);
         lastEntityName = rel.target;
 
@@ -310,7 +322,7 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
       }
 
       const childAliases = new Map(ctx.tableAliases ?? []);
-      childAliases.set(node.alias, { sqlAlias: node.alias, entityName: lastEntityName });
+      childAliases.set(node.alias, { sqlAlias: prevAlias, entityName: lastEntityName });
       const whereSql = compileExpr(node.where, { ...ctx, tableAliases: childAliases });
       const joinSql = joins.length > 0 ? ` ${joins.join(" ")}` : "";
       return `EXISTS (SELECT 1 FROM ${fromClause}${joinSql} WHERE ${linkWhere} AND ${whereSql})`;
@@ -394,74 +406,72 @@ function evalOperand(node: ExprIR, ctx: InMemoryPolicyContext): unknown {
   return evalExpr(node, ctx);
 }
 
-function evalExpr(node: ExprIR, ctx: InMemoryPolicyContext): boolean {
-  if ("lit" in node) return Boolean(node.lit);
-  if ("var" in node) return Boolean(evalOperand(node, ctx));
+const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
+
+/**
+ * Three-valued like SQL: null means "unknown" (a comparison with a missing value). It must agree with
+ * compileExpr, since a policy may be evaluated by either.
+ */
+function evalExpr(node: ExprIR, ctx: InMemoryPolicyContext): boolean | null {
+  if ("lit" in node) return node.lit === true;
+  if ("var" in node) {
+    const v = evalOperand(node, ctx);
+    return isNil(v) ? null : v === true || v === 1;
+  }
   switch (node.op) {
-    case "and":
-      return node.args.every((a) => evalExpr(a, ctx));
-    case "or":
-      return node.args.some((a) => evalExpr(a, ctx));
-    case "not":
-      return !evalExpr(node.arg, ctx);
-    case "is_null": {
-      const v = evalOperand(node.arg, ctx);
-      return v === null || v === undefined;
+    case "and": {
+      const vals = node.args.map((a) => evalExpr(a, ctx));
+      return vals.includes(false) ? false : vals.includes(null) ? null : true;
     }
-    case "eq":
-      return evalOperand(node.left, ctx) === evalOperand(node.right, ctx);
-    case "neq":
-      return evalOperand(node.left, ctx) !== evalOperand(node.right, ctx);
-    case "lt": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (lv === null || lv === undefined || rv === null || rv === undefined) return false;
-      return (lv as number | string) < (rv as number | string);
+    case "or": {
+      const vals = node.args.map((a) => evalExpr(a, ctx));
+      return vals.includes(true) ? true : vals.includes(null) ? null : false;
     }
-    case "lte": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (lv === null || lv === undefined || rv === null || rv === undefined) return false;
-      return (lv as number | string) <= (rv as number | string);
+    case "not": {
+      const v = evalExpr(node.arg, ctx);
+      return v === null ? null : !v;
     }
-    case "gt": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (lv === null || lv === undefined || rv === null || rv === undefined) return false;
-      return (lv as number | string) > (rv as number | string);
-    }
-    case "gte": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (lv === null || lv === undefined || rv === null || rv === undefined) return false;
-      return (lv as number | string) >= (rv as number | string);
-    }
-    case "in": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      return Array.isArray(rv) && rv.includes(lv);
-    }
-    case "contains": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (typeof lv !== "string" || typeof rv !== "string") return false;
-      return lv.toLowerCase().includes(rv.toLowerCase());
-    }
-    case "starts_with": {
-      const lv = evalOperand(node.left, ctx);
-      const rv = evalOperand(node.right, ctx);
-      if (typeof lv !== "string" || typeof rv !== "string") return false;
-      return lv.toLowerCase().startsWith(rv.toLowerCase());
-    }
+    case "is_null":
+      return isNil(evalOperand(node.arg, ctx));
     case "exists":
       throw new Error("exists expressions must be evaluated via SQL compiler.");
   }
+
+  const { op, left, right } = node;
+  if ((op === "eq" || op === "neq") && (isNullLit(left) || isNullLit(right))) {
+    return isNil(evalOperand(isNullLit(left) ? right : left, ctx)) === (op === "eq");
+  }
+  const lv = evalOperand(left, ctx);
+  const rv = evalOperand(right, ctx);
+  if (op === "in") {
+    if (!Array.isArray(rv) || rv.length === 0) return false;
+    if (isNil(lv)) return null;
+    return rv.includes(lv);
+  }
+  if (isNil(lv) || isNil(rv)) return null;
+  switch (op) {
+    case "eq":
+      return lv === rv;
+    case "neq":
+      return lv !== rv;
+    case "lt":
+      return (lv as number | string) < (rv as number | string);
+    case "lte":
+      return (lv as number | string) <= (rv as number | string);
+    case "gt":
+      return (lv as number | string) > (rv as number | string);
+    case "gte":
+      return (lv as number | string) >= (rv as number | string);
+    case "contains":
+      return String(lv).toLowerCase().includes(String(rv).toLowerCase());
+    case "starts_with":
+      return String(lv).toLowerCase().startsWith(String(rv).toLowerCase());
+  }
 }
 
+/** Allowed only when a permit is certainly true and every forbid is certainly false. */
 export function evaluatePolicyInMemory(policy: PolicyBlock, ctx: InMemoryPolicyContext): boolean {
   if (policy.permit.length === 0) return false;
-  const permitted = policy.permit.some((p) => evalExpr(p, ctx));
-  if (!permitted) return false;
-  const forbidden = policy.forbid.some((f) => evalExpr(f, ctx));
-  return !forbidden;
+  if (!policy.permit.some((p) => evalExpr(p, ctx) === true)) return false;
+  return policy.forbid.every((f) => evalExpr(f, ctx) === false);
 }
