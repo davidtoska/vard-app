@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -53,7 +56,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "patient" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -80,7 +83,7 @@ CREATE INDEX IF NOT EXISTS "idx_patient_user_id" ON "patient" ("user_id");
 CREATE INDEX IF NOT EXISTS "idx_patient_primary_doctor_id" ON "patient" ("primary_doctor_id");
 
 CREATE TABLE IF NOT EXISTS "clinic_room" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -98,7 +101,7 @@ CREATE INDEX IF NOT EXISTS "idx_clinic_room_created_by_id" ON "clinic_room" ("cr
 CREATE INDEX IF NOT EXISTS "idx_clinic_room_specialty_id" ON "clinic_room" ("specialty_id");
 
 CREATE TABLE IF NOT EXISTS "appointment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -130,7 +133,7 @@ CREATE INDEX IF NOT EXISTS "idx_appointment_appointment_type_id" ON "appointment
 CREATE INDEX IF NOT EXISTS "idx_appointment_specialty_id" ON "appointment" ("specialty_id");
 
 CREATE TABLE IF NOT EXISTS "encounter" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -160,7 +163,7 @@ CREATE INDEX IF NOT EXISTS "idx_encounter_doctor_id" ON "encounter" ("doctor_id"
 CREATE INDEX IF NOT EXISTS "idx_encounter_nurse_id" ON "encounter" ("nurse_id");
 
 CREATE TABLE IF NOT EXISTS "clinical_note" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -188,7 +191,7 @@ CREATE INDEX IF NOT EXISTS "idx_clinical_note_author_id" ON "clinical_note" ("au
 CREATE INDEX IF NOT EXISTS "idx_clinical_note_locked_by_id" ON "clinical_note" ("locked_by_id");
 
 CREATE TABLE IF NOT EXISTS "invoice" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -214,7 +217,7 @@ CREATE INDEX IF NOT EXISTS "idx_invoice_patient_id" ON "invoice" ("patient_id");
 CREATE INDEX IF NOT EXISTS "idx_invoice_encounter_id" ON "invoice" ("encounter_id");
 
 CREATE TABLE IF NOT EXISTS "insurance_claim" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -239,7 +242,7 @@ CREATE INDEX IF NOT EXISTS "idx_insurance_claim_invoice_id" ON "insurance_claim"
 CREATE INDEX IF NOT EXISTS "idx_insurance_claim_patient_id" ON "insurance_claim" ("patient_id");
 
 CREATE TABLE IF NOT EXISTS "prescription" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -268,7 +271,7 @@ CREATE INDEX IF NOT EXISTS "idx_prescription_patient_id" ON "prescription" ("pat
 CREATE INDEX IF NOT EXISTS "idx_prescription_prescribed_by_id" ON "prescription" ("prescribed_by_id");
 
 CREATE TABLE IF NOT EXISTS "vital_sign" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

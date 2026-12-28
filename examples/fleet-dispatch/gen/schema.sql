@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -52,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "depot" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -72,7 +75,7 @@ CREATE INDEX IF NOT EXISTS "idx_depot_created_by_id" ON "depot" ("created_by_id"
 CREATE INDEX IF NOT EXISTS "idx_depot_parent_depot_id" ON "depot" ("parent_depot_id");
 
 CREATE TABLE IF NOT EXISTS "vehicle" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -97,7 +100,7 @@ CREATE INDEX IF NOT EXISTS "idx_vehicle_created_by_id" ON "vehicle" ("created_by
 CREATE INDEX IF NOT EXISTS "idx_vehicle_home_depot_id" ON "vehicle" ("home_depot_id");
 
 CREATE TABLE IF NOT EXISTS "dispatch" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -132,7 +135,7 @@ CREATE INDEX IF NOT EXISTS "idx_dispatch_driver_id" ON "dispatch" ("driver_id");
 CREATE INDEX IF NOT EXISTS "idx_dispatch_cargo_class_id" ON "dispatch" ("cargo_class_id");
 
 CREATE TABLE IF NOT EXISTS "dispatch_event_log" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -152,7 +155,7 @@ CREATE INDEX IF NOT EXISTS "idx_dispatch_event_log_dispatch_id" ON "dispatch_eve
 CREATE INDEX IF NOT EXISTS "idx_dispatch_event_log_recorded_by_id" ON "dispatch_event_log" ("recorded_by_id");
 
 CREATE TABLE IF NOT EXISTS "driver_profile" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -174,7 +177,7 @@ CREATE INDEX IF NOT EXISTS "idx_driver_profile_user_id" ON "driver_profile" ("us
 CREATE INDEX IF NOT EXISTS "idx_driver_profile_home_depot_id" ON "driver_profile" ("home_depot_id");
 
 CREATE TABLE IF NOT EXISTS "geofence_alert" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -194,7 +197,7 @@ CREATE INDEX IF NOT EXISTS "idx_geofence_alert_vehicle_id" ON "geofence_alert" (
 CREATE INDEX IF NOT EXISTS "idx_geofence_alert_depot_id" ON "geofence_alert" ("depot_id");
 
 CREATE TABLE IF NOT EXISTS "incident_report" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -224,7 +227,7 @@ CREATE INDEX IF NOT EXISTS "idx_incident_report_reported_by_id" ON "incident_rep
 CREATE INDEX IF NOT EXISTS "idx_incident_report_severity_id" ON "incident_report" ("severity_id");
 
 CREATE TABLE IF NOT EXISTS "maintenance_ticket" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -251,7 +254,7 @@ CREATE INDEX IF NOT EXISTS "idx_maintenance_ticket_assigned_mechanic_id" ON "mai
 CREATE INDEX IF NOT EXISTS "idx_maintenance_ticket_category_id" ON "maintenance_ticket" ("category_id");
 
 CREATE TABLE IF NOT EXISTS "safety_inspection" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -274,7 +277,7 @@ CREATE INDEX IF NOT EXISTS "idx_safety_inspection_vehicle_id" ON "safety_inspect
 CREATE INDEX IF NOT EXISTS "idx_safety_inspection_inspector_id" ON "safety_inspection" ("inspector_id");
 
 CREATE TABLE IF NOT EXISTS "telemetry_reading" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

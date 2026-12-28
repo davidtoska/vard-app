@@ -1076,6 +1076,7 @@ export default defineService({
         InvoiceNotFound: 404,
         VersionConflict: 409,
         InvoiceAlreadyPaid: 409,
+        InvoiceNotPayable: 409,
       },
       writes: ["Invoice"],
       emits: ["InvoicePaid"],

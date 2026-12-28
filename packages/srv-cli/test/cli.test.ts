@@ -106,12 +106,14 @@ describe("@srv/cli", () => {
     const v2Renamed = structuredClone(v1);
     delete v2Renamed.entities.Note!.fields.body;
     v2Renamed.entities.Note!.fields.content = { type: "string", renamed_from: "body" };
+    v2Renamed.views.listNotes!.fields = ["id", "content", "version"];
     const v2RenamePath = join(dir, "v2-rename.srv.json");
     writeFileSync(v2RenamePath, JSON.stringify(v2Renamed, null, 2), "utf8");
     expect(runDiff(v1Path, v2RenamePath).result.ok).toBe(true);
 
     const v2Drop = structuredClone(v1);
     delete v2Drop.entities.Note!.fields.body;
+    v2Drop.views.listNotes!.fields = ["id", "version"];
     const v2DropPath = join(dir, "v2-drop.srv.json");
     writeFileSync(v2DropPath, JSON.stringify(v2Drop, null, 2), "utf8");
     const dropDiff = runDiff(v1Path, v2DropPath);

@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -52,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "project" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -66,7 +69,7 @@ CREATE TABLE IF NOT EXISTS "project" (
 CREATE INDEX IF NOT EXISTS "idx_project_created_by_id" ON "project" ("created_by_id");
 
 CREATE TABLE IF NOT EXISTS "task" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

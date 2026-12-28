@@ -1106,6 +1106,7 @@ export default defineService({
         TransferNotFound: 404,
         TransferVersionConflict: 409,
         InvalidTransferState: 409,
+        AccountFrozen: 409,
         SettlementRejected: 409,
       },
       input: {

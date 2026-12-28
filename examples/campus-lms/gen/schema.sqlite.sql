@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -52,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "department" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -76,7 +79,7 @@ CREATE INDEX IF NOT EXISTS "idx_department_group_id" ON "department" ("group_id"
 CREATE INDEX IF NOT EXISTS "idx_department_chair_id" ON "department" ("chair_id");
 
 CREATE TABLE IF NOT EXISTS "course" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -107,7 +110,7 @@ CREATE INDEX IF NOT EXISTS "idx_course_instructor_id" ON "course" ("instructor_i
 CREATE INDEX IF NOT EXISTS "idx_course_prerequisite_course_id" ON "course" ("prerequisite_course_id");
 
 CREATE TABLE IF NOT EXISTS "announcement" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -128,7 +131,7 @@ CREATE INDEX IF NOT EXISTS "idx_announcement_course_id" ON "announcement" ("cour
 CREATE INDEX IF NOT EXISTS "idx_announcement_author_id" ON "announcement" ("author_id");
 
 CREATE TABLE IF NOT EXISTS "module" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -148,7 +151,7 @@ CREATE INDEX IF NOT EXISTS "idx_module_course_id" ON "module" ("course_id");
 CREATE INDEX IF NOT EXISTS "idx_module_topic_id" ON "module" ("topic_id");
 
 CREATE TABLE IF NOT EXISTS "assignment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -169,7 +172,7 @@ CREATE INDEX IF NOT EXISTS "idx_assignment_created_by_id" ON "assignment" ("crea
 CREATE INDEX IF NOT EXISTS "idx_assignment_module_id" ON "assignment" ("module_id");
 
 CREATE TABLE IF NOT EXISTS "audit_log" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -188,7 +191,7 @@ CREATE INDEX IF NOT EXISTS "idx_audit_log_created_by_id" ON "audit_log" ("create
 CREATE INDEX IF NOT EXISTS "idx_audit_log_actor_id" ON "audit_log" ("actor_id");
 
 CREATE TABLE IF NOT EXISTS "course_staff" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -208,7 +211,7 @@ CREATE INDEX IF NOT EXISTS "idx_course_staff_user_id" ON "course_staff" ("user_i
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_course_staff_course_id_user_id" ON "course_staff" ("course_id", "user_id");
 
 CREATE TABLE IF NOT EXISTS "enrollment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -230,7 +233,7 @@ CREATE INDEX IF NOT EXISTS "idx_enrollment_student_id" ON "enrollment" ("student
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_enrollment_course_id_student_id" ON "enrollment" ("course_id", "student_id");
 
 CREATE TABLE IF NOT EXISTS "submission" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -259,7 +262,7 @@ CREATE INDEX IF NOT EXISTS "idx_submission_graded_by_id" ON "submission" ("grade
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_submission_assignment_id_student_id" ON "submission" ("assignment_id", "student_id");
 
 CREATE TABLE IF NOT EXISTS "grade_appeal" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

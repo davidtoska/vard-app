@@ -29,6 +29,8 @@ export interface ProblemDetails {
   detail: string;
   code: string;
   errors?: Array<{ field: string; message: string }>;
+  /** Present on 500 responses; the same id is passed to onError. */
+  error_id?: string;
 }
 
 export interface SrvOptionRow {
@@ -916,6 +918,13 @@ export class DriverNotFoundError extends SrvDomainError {
   }
 }
 
+export class DriverUnavailableError extends SrvDomainError {
+  constructor(message = "DriverUnavailable") {
+    super("DriverUnavailable", 409, message);
+    this.name = "DriverUnavailableError";
+  }
+}
+
 export class OdometerRegressionError extends SrvDomainError {
   constructor(message = "OdometerRegression") {
     super("OdometerRegression", 422, message);
@@ -969,6 +978,20 @@ export class VehicleNotFoundError extends SrvDomainError {
   constructor(message = "VehicleNotFound") {
     super("VehicleNotFound", 404, message);
     this.name = "VehicleNotFoundError";
+  }
+}
+
+export class VehicleOverCapacityError extends SrvDomainError {
+  constructor(message = "VehicleOverCapacity") {
+    super("VehicleOverCapacity", 422, message);
+    this.name = "VehicleOverCapacityError";
+  }
+}
+
+export class VehicleUnavailableError extends SrvDomainError {
+  constructor(message = "VehicleUnavailable") {
+    super("VehicleUnavailable", 409, message);
+    this.name = "VehicleUnavailableError";
   }
 }
 

@@ -60,6 +60,10 @@
                 "message"
               ]
             }
+          },
+          "error_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -173,6 +177,14 @@
           "clinic_web",
           "patient_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -182,6 +194,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "id": {
                         "type": "string",
@@ -319,6 +332,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -361,6 +375,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -386,6 +401,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -411,6 +427,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -467,6 +484,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -530,6 +548,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -680,6 +699,14 @@
           "clinic_web",
           "patient_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -689,6 +716,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "id": {
                         "type": "string",
@@ -839,6 +867,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -868,6 +897,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -926,6 +956,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -982,6 +1013,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1126,6 +1158,17 @@
           "patient_mobile",
           "triage_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1135,6 +1178,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "patient_id": {
                         "type": [
@@ -1279,6 +1323,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1312,6 +1357,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1337,6 +1383,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1368,6 +1415,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "key": {
                                     "type": "string"
@@ -1390,6 +1438,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "key": {
                                     "type": "string"
@@ -1489,13 +1538,25 @@
         }
       }
     },
-    "/v1/views/listClinicalNotes": {
+    "/v1/views/listClinicRooms": {
       "post": {
-        "operationId": "view_listClinicalNotes",
-        "summary": "Query view listClinicalNotes (from ClinicalNote)",
+        "operationId": "view_listClinicRooms",
+        "summary": "Query view listClinicRooms (from ClinicRoom)",
         "x-srv-clients": [
           "clinic_web",
-          "patient_mobile"
+          "patient_mobile",
+          "triage_agent"
+        ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
         ],
         "requestBody": {
           "required": false,
@@ -1506,6 +1567,222 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "specialty_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      }
+                    }
+                  },
+                  "sort_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "enum": [
+                            "code",
+                            "floor",
+                            "created_at"
+                          ]
+                        },
+                        "dir": {
+                          "type": "string",
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "dir"
+                      ]
+                    }
+                  },
+                  "cursor": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paginated view response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "code": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 24
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "floor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "specialty_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "specialty": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "code",
+                          "name",
+                          "floor",
+                          "specialty_id",
+                          "active",
+                          "created_at",
+                          "specialty"
+                        ]
+                      }
+                    },
+                    "page_info": {
+                      "type": "object",
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_cursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page_info"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ValidationError (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/listClinicalNotes": {
+      "post": {
+        "operationId": "view_listClinicalNotes",
+        "summary": "Query view listClinicalNotes (from ClinicalNote)",
+        "x-srv-clients": [
+          "clinic_web",
+          "patient_mobile"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "encounter_id": {
                         "type": [
@@ -1625,6 +1902,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1722,212 +2000,6 @@
         }
       }
     },
-    "/v1/views/listClinicRooms": {
-      "post": {
-        "operationId": "view_listClinicRooms",
-        "summary": "Query view listClinicRooms (from ClinicRoom)",
-        "x-srv-clients": [
-          "clinic_web",
-          "patient_mobile",
-          "triage_agent"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "params": {
-                    "type": "object",
-                    "properties": {
-                      "specialty_id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "format": "uuid"
-                      }
-                    }
-                  },
-                  "sort_by": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "field": {
-                          "type": "string",
-                          "enum": [
-                            "code",
-                            "floor",
-                            "created_at"
-                          ]
-                        },
-                        "dir": {
-                          "type": "string",
-                          "enum": [
-                            "asc",
-                            "desc"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "field",
-                        "dir"
-                      ]
-                    }
-                  },
-                  "cursor": {
-                    "type": "string"
-                  },
-                  "limit": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Paginated view response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "code": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 24
-                          },
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
-                          },
-                          "floor": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 100
-                          },
-                          "specialty_id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "active": {
-                            "type": "boolean"
-                          },
-                          "created_at": {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          "specialty": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "key": {
-                                    "type": "string"
-                                  },
-                                  "label": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "key",
-                                  "label"
-                                ]
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "code",
-                          "name",
-                          "floor",
-                          "specialty_id",
-                          "active",
-                          "created_at",
-                          "specialty"
-                        ]
-                      }
-                    },
-                    "page_info": {
-                      "type": "object",
-                      "properties": {
-                        "has_more": {
-                          "type": "boolean"
-                        },
-                        "next_cursor": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "has_more",
-                        "next_cursor"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "page_info"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "ValidationError (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/views/listInvoices": {
       "post": {
         "operationId": "view_listInvoices",
@@ -1937,6 +2009,17 @@
           "clinic_web",
           "patient_mobile"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1946,6 +2029,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "patient_id": {
                         "type": [
@@ -2084,6 +2168,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2126,6 +2211,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -2276,6 +2362,17 @@
           "clinic_web",
           "patient_mobile"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -2285,6 +2382,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "mrn_contains": {
                         "type": [
@@ -2444,6 +2542,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2473,6 +2572,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2581,6 +2681,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -2598,6 +2703,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "encounter_id": {
                     "type": "string",
@@ -2763,6 +2869,14 @@
           "billing_service",
           "clinic_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -2780,6 +2894,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "patient_id": {
                     "type": "string",
@@ -2964,6 +3079,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -2981,6 +3101,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "note_id": {
                     "type": "string",
@@ -3139,6 +3260,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3156,6 +3282,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "patient_id": {
                     "type": "string",
@@ -3352,6 +3479,14 @@
           "billing_service",
           "clinic_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3369,6 +3504,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "invoice_id": {
                     "type": "string",
@@ -3538,6 +3674,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3555,6 +3696,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "encounter_id": {
                     "type": "string",
@@ -3746,6 +3888,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3763,6 +3910,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "user_id": {
                     "type": "string",
@@ -3965,6 +4113,17 @@
           "patient_mobile",
           "triage_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3982,6 +4141,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "patient_id": {
                     "type": "string",
@@ -4178,6 +4338,11 @@
         "x-srv-clients": [
           "clinic_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4195,6 +4360,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "note_id": {
                     "type": "string",
@@ -4356,6 +4522,14 @@
           "clinic_web",
           "patient_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4373,6 +4547,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "patient_id": {
                     "type": "string",
@@ -4544,6 +4719,14 @@
           "billing_service",
           "clinic_web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -4561,6 +4744,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "invoice_id": {
                     "type": "string",
@@ -4794,6 +4978,16 @@
           },
           "401": {
             "description": "Unauthorized (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {

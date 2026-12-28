@@ -60,6 +60,10 @@
                 "message"
               ]
             }
+          },
+          "error_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -174,6 +178,17 @@
           "registrar_service",
           "student_mobile"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -183,6 +198,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "assignment_id": {
                         "type": [
@@ -339,6 +355,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -374,6 +391,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -399,6 +417,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -504,6 +523,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -513,6 +540,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "entity_type": {
                         "type": [
@@ -619,6 +647,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -724,6 +753,17 @@
           "student_mobile",
           "study_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -733,6 +773,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "search": {
                         "type": [
@@ -894,6 +935,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -933,6 +975,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -960,6 +1003,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -985,6 +1029,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1103,6 +1148,17 @@
           "student_mobile",
           "study_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1112,6 +1168,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "code": {
                         "type": [
@@ -1212,6 +1269,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1243,6 +1301,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1268,6 +1327,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1289,6 +1349,7 @@
                                   "type": "array",
                                   "items": {
                                     "type": "object",
+                                    "additionalProperties": false,
                                     "properties": {
                                       "id": {
                                         "type": "string",
@@ -1318,6 +1379,7 @@
                                         "type": "array",
                                         "items": {
                                           "type": "object",
+                                          "additionalProperties": false,
                                           "properties": {
                                             "id": {
                                               "type": "string",
@@ -1486,6 +1548,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1495,6 +1565,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "course_id": {
                         "type": [
@@ -1593,6 +1664,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1630,6 +1702,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1734,6 +1807,17 @@
           "student_mobile",
           "study_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -1743,6 +1827,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "active": {
                         "type": [
@@ -1858,6 +1943,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -1889,6 +1975,7 @@
                             "type": "array",
                             "items": {
                               "type": "object",
+                              "additionalProperties": false,
                               "properties": {
                                 "id": {
                                   "type": "string",
@@ -1926,6 +2013,7 @@
                                   "type": "array",
                                   "items": {
                                     "type": "object",
+                                    "additionalProperties": false,
                                     "properties": {
                                       "id": {
                                         "type": "string",
@@ -1947,6 +2035,7 @@
                                         "type": "array",
                                         "items": {
                                           "type": "object",
+                                          "additionalProperties": false,
                                           "properties": {
                                             "id": {
                                               "type": "string",
@@ -2087,6 +2176,14 @@
           "campus_web",
           "student_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -2096,6 +2193,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "status": {
                         "type": [
@@ -2216,6 +2314,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2261,6 +2360,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2286,6 +2386,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2394,6 +2495,17 @@
           "student_mobile",
           "study_agent"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -2403,6 +2515,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "course_id": {
                         "type": [
@@ -2524,6 +2637,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2570,6 +2684,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -2674,6 +2789,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -2691,6 +2814,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "course_code": {
                     "type": "string",
@@ -2869,6 +2993,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -2886,6 +3018,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "code": {
                     "type": "string",
@@ -3096,6 +3229,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3113,6 +3254,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "code": {
                     "type": "string",
@@ -3296,6 +3438,17 @@
           "registrar_service",
           "student_mobile"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3313,6 +3466,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "enrollment_id": {
                     "type": "string",
@@ -3482,6 +3636,17 @@
           "registrar_service",
           "student_mobile"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -3499,6 +3664,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "course_id": {
                     "type": "string",
@@ -3668,6 +3834,14 @@
           "campus_web",
           "student_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3685,6 +3859,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "submission_id": {
                     "type": "string",
@@ -3846,6 +4021,11 @@
         "x-srv-clients": [
           "campus_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -3863,6 +4043,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "submission_id": {
                     "type": "string",
@@ -4045,6 +4226,14 @@
           "campus_web",
           "student_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4062,6 +4251,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "course_id": {
                     "type": "string",
@@ -4232,6 +4422,11 @@
         "x-srv-clients": [
           "campus_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4249,6 +4444,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "assignment_id": {
                     "type": "string",
@@ -4408,6 +4604,14 @@
           "campus_web",
           "registrar_service"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4425,6 +4629,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "course_id": {
                     "type": "string",
@@ -4588,6 +4793,11 @@
         "x-srv-clients": [
           "campus_web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -4605,6 +4815,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "appeal_id": {
                     "type": "string",
@@ -4786,6 +4997,14 @@
           "campus_web",
           "student_mobile"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -4803,6 +5022,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "assignment_id": {
                     "type": "string",
@@ -5012,6 +5232,16 @@
           },
           "401": {
             "description": "Unauthorized (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {

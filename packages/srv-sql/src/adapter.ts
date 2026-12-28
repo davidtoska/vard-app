@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { SQLInputValue } from "node:sqlite";
 import type { SqlDialect } from "./dialect.js";
 
 export interface DbQueryResult<T = Record<string, unknown>> {
@@ -81,6 +81,8 @@ export function createSqliteAdapter(
   filename = ":memory:",
   options: SqliteAdapterOptions = {},
 ): DbAdapter {
+  // Loaded on demand: the module prints an ExperimentalWarning that PostgreSQL users and the CLI can do without.
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
   const db = new DatabaseSync(filename);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(options.busyTimeoutMs ?? 2000))};`);

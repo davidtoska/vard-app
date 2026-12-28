@@ -4073,6 +4073,7 @@
         "TransferNotFound": 404,
         "TransferVersionConflict": 409,
         "InvalidTransferState": 409,
+        "AccountFrozen": 409,
         "SettlementRejected": 409
       },
       "reads": [
@@ -4387,14 +4388,27 @@
   },
   "derived": {
     "invalidation_map": {
+      "addOrgMember": [
+        "getTransferByRef",
+        "getTreasuryAccountByCode",
+        "listCounterparties",
+        "listJournalEntries",
+        "listOrganizations",
+        "listTransfers",
+        "listTreasuryAccounts"
+      ],
       "approveTransfer": [
         "getTransferByRef",
         "listJournalEntries",
         "listTransfers"
       ],
       "createOrganization": [
+        "getTransferByRef",
         "getTreasuryAccountByCode",
+        "listCounterparties",
+        "listJournalEntries",
         "listOrganizations",
+        "listTransfers",
         "listTreasuryAccounts"
       ],
       "createTreasuryAccount": [

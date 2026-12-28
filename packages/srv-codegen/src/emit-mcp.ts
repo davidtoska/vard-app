@@ -1,5 +1,5 @@
 import type { SrvSpec } from "@srv/format";
-import { fieldToJsonSchema } from "./util.js";
+import { byCodeUnit, fieldToJsonSchema } from "./util.js";
 
 export function emitMcpManifest(spec: SrvSpec): string {
   const agentClients = new Set(
@@ -10,7 +10,7 @@ export function emitMcpManifest(spec: SrvSpec): string {
 
   const tools: Array<Record<string, unknown>> = [];
 
-  for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [vname, vdef] of Object.entries(spec.views).sort(([a], [b]) => byCodeUnit(a, b))) {
     if (!vdef.clients.some((c) => agentClients.has(c))) continue;
     const paramProps: Record<string, unknown> = {};
     const required: string[] = [];
@@ -25,9 +25,11 @@ export function emitMcpManifest(spec: SrvSpec): string {
       endpoint: `/v1/views/${vname}`,
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           params: {
             type: "object",
+            additionalProperties: false,
             properties: paramProps,
             ...(required.length > 0 ? { required } : {}),
           },
@@ -45,7 +47,8 @@ export function emitMcpManifest(spec: SrvSpec): string {
           limit: {
             type: "integer",
             minimum: 1,
-            maximum: vdef.query_limits?.max_limit ?? 100,
+            maximum:
+              (vdef.query_limits ?? spec.entities[vdef.from]?.query_limits)?.max_limit ?? 100,
           },
           cursor: { type: "string" },
         },
@@ -54,9 +57,7 @@ export function emitMcpManifest(spec: SrvSpec): string {
     });
   }
 
-  for (const [cname, cdef] of Object.entries(spec.commands).sort(([a], [b]) =>
-    a.localeCompare(b),
-  )) {
+  for (const [cname, cdef] of Object.entries(spec.commands).sort(([a], [b]) => byCodeUnit(a, b))) {
     if (!cdef.clients.some((c) => agentClients.has(c))) continue;
     const props: Record<string, unknown> = {};
     const required: string[] = [];
@@ -72,6 +73,7 @@ export function emitMcpManifest(spec: SrvSpec): string {
       idempotency: cdef.idempotency,
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: props,
         ...(required.length > 0 ? { required } : {}),
       },

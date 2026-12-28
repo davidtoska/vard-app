@@ -11,6 +11,14 @@ export const payInvoice: PayInvoiceHandler = async (_input, ctx) => {
     );
   }
 
+  if (invoice.status !== "issued") {
+    throw new SrvDomainError(
+      "InvoiceNotPayable",
+      409,
+      `Invoice "${invoice.id}" is ${invoice.status} and cannot be paid.`,
+    );
+  }
+
   const paidAt = new Date().toISOString();
   const updated = await ctx.tx.Invoice.update(invoice.id, {
     status: "paid",

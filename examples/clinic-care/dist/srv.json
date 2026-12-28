@@ -3396,7 +3396,8 @@
       "errors": {
         "InvoiceNotFound": 404,
         "VersionConflict": 409,
-        "InvoiceAlreadyPaid": 409
+        "InvoiceAlreadyPaid": 409,
+        "InvoiceNotPayable": 409
       },
       "reads": [],
       "writes": [
@@ -4266,6 +4267,7 @@
         "getEncounter",
         "getPatient",
         "listAppointments",
+        "listClinicalNotes",
         "listInvoices",
         "listPatients"
       ],
@@ -4281,6 +4283,7 @@
         "getEncounter",
         "getPatient",
         "listAppointments",
+        "listClinicalNotes",
         "listInvoices",
         "listPatients"
       ],

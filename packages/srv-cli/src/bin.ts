@@ -1,17 +1,17 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import type { SqlDialect } from "@srv/sql";
-import { runBuild, runCheck, runDev, runDiff, runGen, runInit } from "./commands.js";
+import { type ParsedCommand, parseCommand } from "./args.js";
+import {
+  type CliResult,
+  runBuild,
+  runCheck,
+  runDev,
+  runDiff,
+  runGen,
+  runInit,
+} from "./commands.js";
 import { runTestAuth } from "./test-auth.js";
-
-function getFlag(args: string[], name: string): string | undefined {
-  const idx = args.indexOf(name);
-  if (idx === -1) return undefined;
-  return args[idx + 1];
-}
-
-function hasFlag(args: string[], name: string): boolean {
-  return args.includes(name);
-}
 
 function printHelp() {
   console.log(`srv — srv/1 Backend DSL CLI
@@ -21,99 +21,113 @@ Usage:
   srv build [--spec spec/service.spec.ts] [--out dist/srv.json]
   srv check [dist/srv.json] [--json]
   srv diff <old.srv.json> <new.srv.json> [--json] [--allow-destructive] [--fail-on-breaking] [--fail-on-security-review]
+  srv diff --base-git <ref> [dist/srv.json] [same flags]
   srv gen [--spec-json dist/srv.json] [--out gen] [--dialect sqlite|postgres]
   srv test-auth [dist/srv.json] [--snapshot <path>] [--update-snapshot] [--json]
   srv dev [--spec spec/service.spec.ts] [--out dist/srv.json] [--gen gen] [--dialect sqlite|postgres]
+  srv --version
+
+Exit codes: 0 = ok, 1 = a check failed, 2 = wrong usage, unreadable file or internal error.
 `);
 }
 
-async function main() {
+/**
+ * Sets process.exitCode instead of calling process.exit(): exiting right after a write
+ * drops everything beyond the 64 KiB pipe buffer when stdout is a pipe.
+ */
+function finish(result: CliResult, json = false): void {
+  if (result.message) (result.ok || json ? console.log : console.error)(result.message);
+  process.exitCode = result.exitCode;
+}
+
+async function run(cmd: string, args: ParsedCommand): Promise<void> {
+  const [first, second] = args.positionals;
+  const json = args.flag("json");
+  const specPath = args.text("spec") ?? "spec/service.spec.ts";
+  const dialect = (args.text("dialect") ?? "sqlite") as SqlDialect;
+
+  switch (cmd) {
+    case "init":
+      return finish(runInit(first ?? "."));
+    case "build":
+      return finish((await runBuild(specPath, args.text("out") ?? "dist/srv.json")).result);
+    case "check":
+      return finish(runCheck(first ?? "dist/srv.json", { json }), json);
+    case "diff": {
+      const gitRef = args.text("base-git");
+      if (gitRef ? second !== undefined : !first || !second) {
+        throw new Error(
+          "srv diff needs <old.srv.json> <new.srv.json>, or --base-git <ref> [new.srv.json]",
+        );
+      }
+      const { result } = runDiff(
+        gitRef ? { gitRef } : first!,
+        gitRef ? (first ?? "dist/srv.json") : second!,
+        {
+          json,
+          allowDestructive: args.flag("allow-destructive"),
+          failOnBreaking: args.flag("fail-on-breaking"),
+          failOnSecurityReview: args.flag("fail-on-security-review"),
+        },
+      );
+      return finish(result, json);
+    }
+    case "gen":
+      return finish(
+        runGen(
+          args.text("spec-json") ?? first ?? "dist/srv.json",
+          args.text("out") ?? "gen",
+          dialect,
+        ),
+      );
+    case "test-auth": {
+      const { result } = await runTestAuth(first ?? "dist/srv.json", {
+        snapshotPath: args.text("snapshot"),
+        updateSnapshot: args.flag("update-snapshot"),
+        json,
+      });
+      return finish(result, json);
+    }
+    case "dev":
+      await runDev({
+        specPath,
+        outPath: args.text("out") ?? "dist/srv.json",
+        genDir: args.text("gen") ?? "gen",
+        dialect,
+      });
+  }
+}
+
+async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
-  if (!cmd || cmd === "--help" || cmd === "-h") {
-    printHelp();
-    process.exit(0);
-  }
-
-  if (cmd === "init") {
-    const dir = rest[0] ?? ".";
-    const res = runInit(dir);
-    if (res.message) console.log(res.message);
-    process.exit(res.exitCode);
-  }
-
-  if (cmd === "build") {
-    const specPath = getFlag(rest, "--spec") ?? "spec/service.spec.ts";
-    const outPath = getFlag(rest, "--out") ?? "dist/srv.json";
-    const { result } = await runBuild(specPath, outPath);
-    if (result.message) (result.ok ? console.log : console.error)(result.message);
-    process.exit(result.exitCode);
-  }
-
-  if (cmd === "check") {
-    const positional = rest.filter((a) => !a.startsWith("--"));
-    const jsonPath = positional[0] ?? "dist/srv.json";
-    const res = runCheck(jsonPath, { json: hasFlag(rest, "--json") });
-    if (res.message) (res.ok ? console.log : console.error)(res.message);
-    process.exit(res.exitCode);
-  }
-
-  if (cmd === "diff") {
-    const positional = rest.filter((a) => !a.startsWith("--"));
-    const oldPath = positional[0];
-    const newPath = positional[1];
-    if (!oldPath || !newPath) {
-      console.error("Usage: srv diff <old.srv.json> <new.srv.json>");
-      process.exit(1);
-    }
-    const { result } = runDiff(oldPath, newPath, {
-      json: hasFlag(rest, "--json"),
-      allowDestructive: hasFlag(rest, "--allow-destructive"),
-      failOnBreaking: hasFlag(rest, "--fail-on-breaking"),
-      failOnSecurityReview: hasFlag(rest, "--fail-on-security-review"),
-    });
-    if (result.message) (result.ok ? console.log : console.error)(result.message);
-    process.exit(result.exitCode);
-  }
-
-  if (cmd === "test-auth") {
-    const snapFlagIdx = rest.indexOf("--snapshot");
-    const skip = new Set<number>();
-    if (snapFlagIdx !== -1) {
-      skip.add(snapFlagIdx);
-      skip.add(snapFlagIdx + 1);
-    }
-    const positional = rest.filter((a, i) => !a.startsWith("--") && !skip.has(i));
-    const jsonPath = positional[0] ?? "dist/srv.json";
-    const { result } = await runTestAuth(jsonPath, {
-      snapshotPath: getFlag(rest, "--snapshot"),
-      updateSnapshot: hasFlag(rest, "--update-snapshot"),
-      json: hasFlag(rest, "--json"),
-    });
-    if (result.message) (result.ok ? console.log : console.error)(result.message);
-    process.exit(result.exitCode);
-  }
-
-  if (cmd === "gen") {
-    const jsonPath = getFlag(rest, "--spec-json") ?? "dist/srv.json";
-    const outDir = getFlag(rest, "--out") ?? "gen";
-    const dialect = (getFlag(rest, "--dialect") ?? "sqlite") as SqlDialect;
-    const res = runGen(jsonPath, outDir, dialect);
-    if (res.message) (res.ok ? console.log : console.error)(res.message);
-    process.exit(res.exitCode);
-  }
-
-  if (cmd === "dev") {
-    const specPath = getFlag(rest, "--spec") ?? "spec/service.spec.ts";
-    const outPath = getFlag(rest, "--out") ?? "dist/srv.json";
-    const genDir = getFlag(rest, "--gen") ?? "gen";
-    const dialect = (getFlag(rest, "--dialect") ?? "sqlite") as SqlDialect;
-    await runDev({ specPath, outPath, genDir, dialect });
+  if (!cmd || cmd === "--help" || cmd === "-h") return printHelp();
+  if (cmd === "--version") {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    console.log((pkg as { version: string }).version);
     return;
   }
 
-  console.error(`Unknown command: "${cmd}"`);
-  printHelp();
-  process.exit(1);
+  let args: ParsedCommand;
+  try {
+    args = parseCommand(cmd, rest);
+    if (args.flag("help")) return printHelp();
+  } catch (err) {
+    console.error(
+      `srv: ${err instanceof Error ? err.message : String(err)}\nRun srv --help for usage.`,
+    );
+    process.exitCode = 2;
+    return;
+  }
+  await run(cmd, args);
 }
 
-void main();
+main().catch((err: unknown) => {
+  const message = err instanceof Error ? err.message : String(err);
+  if (process.argv.includes("--json")) {
+    const error = { severity: "error", code: "INTERNAL_ERROR", path: "$", message };
+    console.log(JSON.stringify({ valid: false, errors: [error], warnings: [] }, null, 2));
+  } else {
+    console.error(`srv: ${message}`);
+  }
+  process.exitCode = 2;
+});

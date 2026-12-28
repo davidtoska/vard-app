@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS "_srv_options" (
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );
 
@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );
 
@@ -34,15 +34,18 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );
+
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
 
 CREATE TABLE IF NOT EXISTS "user" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
   "role" TEXT NOT NULL DEFAULT 'driver',
@@ -51,9 +54,9 @@ CREATE TABLE IF NOT EXISTS "user" (
 
 CREATE TABLE IF NOT EXISTS "depot" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "code" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
@@ -71,19 +74,19 @@ CREATE INDEX IF NOT EXISTS "idx_depot_parent_depot_id" ON "depot" ("parent_depot
 
 CREATE TABLE IF NOT EXISTS "vehicle" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "vin" TEXT NOT NULL UNIQUE,
   "plate_number" TEXT NOT NULL UNIQUE,
   "model" TEXT NOT NULL,
   "home_depot_id" UUID NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'available',
-  "odometer_km" INTEGER NOT NULL DEFAULT 0,
-  "capacity_kg" INTEGER NOT NULL,
+  "odometer_km" BIGINT NOT NULL DEFAULT 0,
+  "capacity_kg" BIGINT NOT NULL,
   "last_telemetry_snapshot" JSONB,
-  "internal_cost_cents" INTEGER NOT NULL DEFAULT 0,
+  "internal_cost_cents" BIGINT NOT NULL DEFAULT 0,
   CHECK ("status" IN ('available', 'in_transit', 'maintenance', 'decommissioned')),
   CONSTRAINT "chk_vehicle_capacity_positive" CHECK (("capacity_kg" > 0)),
   CONSTRAINT "chk_vehicle_odometer_non_negative" CHECK (("odometer_km" >= 0)),
@@ -96,9 +99,9 @@ CREATE INDEX IF NOT EXISTS "idx_vehicle_home_depot_id" ON "vehicle" ("home_depot
 
 CREATE TABLE IF NOT EXISTS "dispatch" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "shipment_code" TEXT NOT NULL UNIQUE,
   "origin_depot_id" UUID NOT NULL,
@@ -106,11 +109,11 @@ CREATE TABLE IF NOT EXISTS "dispatch" (
   "vehicle_id" UUID,
   "driver_id" UUID,
   "cargo_class_id" UUID NOT NULL,
-  "weight_kg" INTEGER NOT NULL,
+  "weight_kg" BIGINT NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'draft',
   "notes" TEXT,
-  "scheduled_departure_at" TIMESTAMPTZ,
-  "delivered_at" TIMESTAMPTZ,
+  "scheduled_departure_at" TIMESTAMPTZ(3),
+  "delivered_at" TIMESTAMPTZ(3),
   CHECK ("status" IN ('draft', 'assigned', 'in_transit', 'delivered', 'cancelled')),
   CONSTRAINT "chk_dispatch_distinct_depots" CHECK (("origin_depot_id" <> "destination_depot_id")),
   CONSTRAINT "chk_dispatch_weight_positive" CHECK (("weight_kg" > 0)),
@@ -131,9 +134,9 @@ CREATE INDEX IF NOT EXISTS "idx_dispatch_cargo_class_id" ON "dispatch" ("cargo_c
 
 CREATE TABLE IF NOT EXISTS "dispatch_event_log" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "dispatch_id" UUID NOT NULL,
   "event_type" TEXT NOT NULL,
@@ -151,15 +154,15 @@ CREATE INDEX IF NOT EXISTS "idx_dispatch_event_log_recorded_by_id" ON "dispatch_
 
 CREATE TABLE IF NOT EXISTS "driver_profile" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "user_id" UUID NOT NULL UNIQUE,
   "license_number" TEXT NOT NULL UNIQUE,
   "home_depot_id" UUID NOT NULL,
   "duty_status" TEXT NOT NULL DEFAULT 'off_duty',
-  "max_payload_kg" INTEGER NOT NULL,
+  "max_payload_kg" BIGINT NOT NULL,
   "certifications_json" JSONB,
   CHECK ("duty_status" IN ('off_duty', 'available', 'on_route')),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
@@ -173,9 +176,9 @@ CREATE INDEX IF NOT EXISTS "idx_driver_profile_home_depot_id" ON "driver_profile
 
 CREATE TABLE IF NOT EXISTS "geofence_alert" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "vehicle_id" UUID NOT NULL,
   "depot_id" UUID,
@@ -193,9 +196,9 @@ CREATE INDEX IF NOT EXISTS "idx_geofence_alert_depot_id" ON "geofence_alert" ("d
 
 CREATE TABLE IF NOT EXISTS "incident_report" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "incident_code" TEXT NOT NULL UNIQUE,
   "vehicle_id" UUID NOT NULL,
@@ -223,9 +226,9 @@ CREATE INDEX IF NOT EXISTS "idx_incident_report_severity_id" ON "incident_report
 
 CREATE TABLE IF NOT EXISTS "maintenance_ticket" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "ticket_code" TEXT NOT NULL UNIQUE,
   "vehicle_id" UUID NOT NULL,
@@ -233,8 +236,8 @@ CREATE TABLE IF NOT EXISTS "maintenance_ticket" (
   "category_id" UUID NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'scheduled',
   "summary" TEXT NOT NULL,
-  "cost_cents" INTEGER NOT NULL DEFAULT 0,
-  "completed_at" TIMESTAMPTZ,
+  "cost_cents" BIGINT NOT NULL DEFAULT 0,
+  "completed_at" TIMESTAMPTZ(3),
   CHECK ("status" IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
   CONSTRAINT "chk_maintenance_ticket_cost_non_negative" CHECK (("cost_cents" >= 0)),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
@@ -250,16 +253,16 @@ CREATE INDEX IF NOT EXISTS "idx_maintenance_ticket_category_id" ON "maintenance_
 
 CREATE TABLE IF NOT EXISTS "safety_inspection" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "vehicle_id" UUID NOT NULL,
   "inspector_id" UUID NOT NULL,
   "outcome" TEXT NOT NULL,
-  "score" INTEGER NOT NULL,
+  "score" BIGINT NOT NULL,
   "findings_json" JSONB,
-  "inspected_at" TIMESTAMPTZ NOT NULL,
+  "inspected_at" TIMESTAMPTZ(3) NOT NULL,
   CHECK ("outcome" IN ('pass', 'fail', 'conditional')),
   CONSTRAINT "chk_safety_inspection_score_range" CHECK ((("score" >= 0) AND ("score" <= 100))),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),
@@ -273,12 +276,12 @@ CREATE INDEX IF NOT EXISTS "idx_safety_inspection_inspector_id" ON "safety_inspe
 
 CREATE TABLE IF NOT EXISTS "telemetry_reading" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "vehicle_id" UUID NOT NULL,
-  "recorded_at" TIMESTAMPTZ NOT NULL,
+  "recorded_at" TIMESTAMPTZ(3) NOT NULL,
   "latitude" DOUBLE PRECISION NOT NULL,
   "longitude" DOUBLE PRECISION NOT NULL,
   "speed_kph" DOUBLE PRECISION NOT NULL,

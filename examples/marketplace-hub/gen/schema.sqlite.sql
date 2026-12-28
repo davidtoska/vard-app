@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -52,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "store" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -72,7 +75,7 @@ CREATE INDEX IF NOT EXISTS "idx_store_created_by_id" ON "store" ("created_by_id"
 CREATE INDEX IF NOT EXISTS "idx_store_owner_id" ON "store" ("owner_id");
 
 CREATE TABLE IF NOT EXISTS "order" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -104,7 +107,7 @@ CREATE INDEX IF NOT EXISTS "idx_order_seller_id" ON "order" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_order_shipping_tier_id" ON "order" ("shipping_tier_id");
 
 CREATE TABLE IF NOT EXISTS "dispute" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -125,7 +128,7 @@ CREATE INDEX IF NOT EXISTS "idx_dispute_order_id" ON "dispute" ("order_id");
 CREATE INDEX IF NOT EXISTS "idx_dispute_opened_by_id" ON "dispute" ("opened_by_id");
 
 CREATE TABLE IF NOT EXISTS "product" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -157,7 +160,7 @@ CREATE INDEX IF NOT EXISTS "idx_product_seller_id" ON "product" ("seller_id");
 CREATE INDEX IF NOT EXISTS "idx_product_category_id" ON "product" ("category_id");
 
 CREATE TABLE IF NOT EXISTS "moderation_action" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -177,7 +180,7 @@ CREATE INDEX IF NOT EXISTS "idx_moderation_action_product_id" ON "moderation_act
 CREATE INDEX IF NOT EXISTS "idx_moderation_action_moderator_id" ON "moderation_action" ("moderator_id");
 
 CREATE TABLE IF NOT EXISTS "order_item" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -200,7 +203,7 @@ CREATE INDEX IF NOT EXISTS "idx_order_item_order_id" ON "order_item" ("order_id"
 CREATE INDEX IF NOT EXISTS "idx_order_item_product_id" ON "order_item" ("product_id");
 
 CREATE TABLE IF NOT EXISTS "public_inquiry" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -218,7 +221,7 @@ CREATE TABLE IF NOT EXISTS "public_inquiry" (
 CREATE INDEX IF NOT EXISTS "idx_public_inquiry_product_id" ON "public_inquiry" ("product_id");
 
 CREATE TABLE IF NOT EXISTS "review" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -242,7 +245,7 @@ CREATE INDEX IF NOT EXISTS "idx_review_product_id" ON "review" ("product_id");
 CREATE INDEX IF NOT EXISTS "idx_review_author_id" ON "review" ("author_id");
 
 CREATE TABLE IF NOT EXISTS "seller_payout" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -264,7 +267,7 @@ CREATE INDEX IF NOT EXISTS "idx_seller_payout_store_id" ON "seller_payout" ("sto
 CREATE INDEX IF NOT EXISTS "idx_seller_payout_seller_id" ON "seller_payout" ("seller_id");
 
 CREATE TABLE IF NOT EXISTS "shipment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

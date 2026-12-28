@@ -3,7 +3,7 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "_srv_options" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "set_key" TEXT NOT NULL,
   "key" TEXT NOT NULL,
   "label" TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
 );
 
 CREATE TABLE IF NOT EXISTS "_srv_outbox" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "event_name" TEXT NOT NULL,
   "payload_json" TEXT NOT NULL,
   "actor_id" TEXT,
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "processed_at" TEXT
 );
 
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
+
 CREATE TABLE IF NOT EXISTS "user" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -53,7 +56,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 );
 
 CREATE TABLE IF NOT EXISTS "tenant" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -70,7 +73,7 @@ CREATE TABLE IF NOT EXISTS "tenant" (
 CREATE INDEX IF NOT EXISTS "idx_tenant_created_by_id" ON "tenant" ("created_by_id");
 
 CREATE TABLE IF NOT EXISTS "subsidiary" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -89,7 +92,7 @@ CREATE INDEX IF NOT EXISTS "idx_subsidiary_tenant_id" ON "subsidiary" ("tenant_i
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_subsidiary_tenant_id_code" ON "subsidiary" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "department" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -112,7 +115,7 @@ CREATE INDEX IF NOT EXISTS "idx_department_parent_department_id" ON "department"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_department_tenant_id_code" ON "department" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "position" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -136,7 +139,7 @@ CREATE INDEX IF NOT EXISTS "idx_position_department_id" ON "position" ("departme
 CREATE INDEX IF NOT EXISTS "idx_position_job_grade_id" ON "position" ("job_grade_id");
 
 CREATE TABLE IF NOT EXISTS "employee" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -169,7 +172,7 @@ CREATE INDEX IF NOT EXISTS "idx_employee_manager_id" ON "employee" ("manager_id"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_employee_tenant_id_employee_code" ON "employee" ("tenant_id", "employee_code");
 
 CREATE TABLE IF NOT EXISTS "asset" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -193,7 +196,7 @@ CREATE INDEX IF NOT EXISTS "idx_asset_assigned_employee_id" ON "asset" ("assigne
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_asset_tenant_id_asset_tag" ON "asset" ("tenant_id", "asset_tag");
 
 CREATE TABLE IF NOT EXISTS "audit_log" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -214,7 +217,7 @@ CREATE INDEX IF NOT EXISTS "idx_audit_log_tenant_id" ON "audit_log" ("tenant_id"
 CREATE INDEX IF NOT EXISTS "idx_audit_log_actor_user_id" ON "audit_log" ("actor_user_id");
 
 CREATE TABLE IF NOT EXISTS "warehouse" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -235,7 +238,7 @@ CREATE INDEX IF NOT EXISTS "idx_warehouse_region_id" ON "warehouse" ("region_id"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_warehouse_tenant_id_code" ON "warehouse" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "bin_location" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -256,7 +259,7 @@ CREATE INDEX IF NOT EXISTS "idx_bin_location_warehouse_id" ON "bin_location" ("w
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_bin_location_warehouse_id_code" ON "bin_location" ("warehouse_id", "code");
 
 CREATE TABLE IF NOT EXISTS "compliance_control" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -280,7 +283,7 @@ CREATE INDEX IF NOT EXISTS "idx_compliance_control_owner_id" ON "compliance_cont
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_compliance_control_tenant_id_control_code" ON "compliance_control" ("tenant_id", "control_code");
 
 CREATE TABLE IF NOT EXISTS "compliance_finding" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -300,7 +303,7 @@ CREATE INDEX IF NOT EXISTS "idx_compliance_finding_tenant_id" ON "compliance_fin
 CREATE INDEX IF NOT EXISTS "idx_compliance_finding_control_id" ON "compliance_finding" ("control_id");
 
 CREATE TABLE IF NOT EXISTS "cost_center" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -321,7 +324,7 @@ CREATE INDEX IF NOT EXISTS "idx_cost_center_department_id" ON "cost_center" ("de
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_cost_center_tenant_id_code" ON "cost_center" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "customer" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -343,7 +346,7 @@ CREATE INDEX IF NOT EXISTS "idx_customer_account_owner_id" ON "customer" ("accou
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_customer_tenant_id_code" ON "customer" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "customer_contact" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -364,7 +367,7 @@ CREATE INDEX IF NOT EXISTS "idx_customer_contact_tenant_id" ON "customer_contact
 CREATE INDEX IF NOT EXISTS "idx_customer_contact_customer_id" ON "customer_contact" ("customer_id");
 
 CREATE TABLE IF NOT EXISTS "opportunity" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -389,7 +392,7 @@ CREATE INDEX IF NOT EXISTS "idx_opportunity_customer_id" ON "opportunity" ("cust
 CREATE INDEX IF NOT EXISTS "idx_opportunity_owner_id" ON "opportunity" ("owner_id");
 
 CREATE TABLE IF NOT EXISTS "quote" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -414,7 +417,7 @@ CREATE INDEX IF NOT EXISTS "idx_quote_opportunity_id" ON "quote" ("opportunity_i
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_quote_tenant_id_quote_number" ON "quote" ("tenant_id", "quote_number");
 
 CREATE TABLE IF NOT EXISTS "sales_order" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -440,7 +443,7 @@ CREATE INDEX IF NOT EXISTS "idx_sales_order_quote_id" ON "sales_order" ("quote_i
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_sales_order_tenant_id_order_number" ON "sales_order" ("tenant_id", "order_number");
 
 CREATE TABLE IF NOT EXISTS "customer_invoice" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -465,7 +468,7 @@ CREATE INDEX IF NOT EXISTS "idx_customer_invoice_sales_order_id" ON "customer_in
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_customer_invoice_tenant_id_invoice_number" ON "customer_invoice" ("tenant_id", "invoice_number");
 
 CREATE TABLE IF NOT EXISTS "employment_contract" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -488,7 +491,7 @@ CREATE INDEX IF NOT EXISTS "idx_employment_contract_tenant_id" ON "employment_co
 CREATE INDEX IF NOT EXISTS "idx_employment_contract_employee_id" ON "employment_contract" ("employee_id");
 
 CREATE TABLE IF NOT EXISTS "expense_report" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -512,7 +515,7 @@ CREATE INDEX IF NOT EXISTS "idx_expense_report_employee_id" ON "expense_report" 
 CREATE INDEX IF NOT EXISTS "idx_expense_report_approved_by_id" ON "expense_report" ("approved_by_id");
 
 CREATE TABLE IF NOT EXISTS "expense_item" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -535,7 +538,7 @@ CREATE INDEX IF NOT EXISTS "idx_expense_item_expense_report_id" ON "expense_item
 CREATE INDEX IF NOT EXISTS "idx_expense_item_category_id" ON "expense_item" ("category_id");
 
 CREATE TABLE IF NOT EXISTS "fiscal_year" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -555,7 +558,7 @@ CREATE INDEX IF NOT EXISTS "idx_fiscal_year_tenant_id" ON "fiscal_year" ("tenant
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_fiscal_year_tenant_id_code" ON "fiscal_year" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "vendor" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -575,7 +578,7 @@ CREATE INDEX IF NOT EXISTS "idx_vendor_tenant_id" ON "vendor" ("tenant_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_vendor_tenant_id_code" ON "vendor" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "purchase_requisition" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -599,7 +602,7 @@ CREATE INDEX IF NOT EXISTS "idx_purchase_requisition_requester_id" ON "purchase_
 CREATE INDEX IF NOT EXISTS "idx_purchase_requisition_department_id" ON "purchase_requisition" ("department_id");
 
 CREATE TABLE IF NOT EXISTS "purchase_order" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -627,7 +630,7 @@ CREATE INDEX IF NOT EXISTS "idx_purchase_order_approved_by_id" ON "purchase_orde
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_purchase_order_tenant_id_po_number" ON "purchase_order" ("tenant_id", "po_number");
 
 CREATE TABLE IF NOT EXISTS "goods_receipt" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -653,7 +656,7 @@ CREATE INDEX IF NOT EXISTS "idx_goods_receipt_received_by_id" ON "goods_receipt"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_goods_receipt_tenant_id_receipt_code" ON "goods_receipt" ("tenant_id", "receipt_code");
 
 CREATE TABLE IF NOT EXISTS "inventory_audit" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -678,7 +681,7 @@ CREATE INDEX IF NOT EXISTS "idx_inventory_audit_auditor_id" ON "inventory_audit"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_inventory_audit_tenant_id_audit_code" ON "inventory_audit" ("tenant_id", "audit_code");
 
 CREATE TABLE IF NOT EXISTS "product_category" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -698,7 +701,7 @@ CREATE INDEX IF NOT EXISTS "idx_product_category_parent_category_id" ON "product
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_product_category_tenant_id_code" ON "product_category" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "product" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -721,7 +724,7 @@ CREATE INDEX IF NOT EXISTS "idx_product_category_id" ON "product" ("category_id"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_product_tenant_id_sku" ON "product" ("tenant_id", "sku");
 
 CREATE TABLE IF NOT EXISTS "inventory_stock" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -745,7 +748,7 @@ CREATE INDEX IF NOT EXISTS "idx_inventory_stock_product_id" ON "inventory_stock"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_inventory_stock_warehouse_id_product_id" ON "inventory_stock" ("warehouse_id", "product_id");
 
 CREATE TABLE IF NOT EXISTS "journal_entry" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -768,7 +771,7 @@ CREATE INDEX IF NOT EXISTS "idx_journal_entry_fiscal_year_id" ON "journal_entry"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_journal_entry_tenant_id_entry_number" ON "journal_entry" ("tenant_id", "entry_number");
 
 CREATE TABLE IF NOT EXISTS "ledger_account" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -788,7 +791,7 @@ CREATE INDEX IF NOT EXISTS "idx_ledger_account_tenant_id" ON "ledger_account" ("
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_ledger_account_tenant_id_account_number" ON "ledger_account" ("tenant_id", "account_number");
 
 CREATE TABLE IF NOT EXISTS "journal_line" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -812,7 +815,7 @@ CREATE INDEX IF NOT EXISTS "idx_journal_line_journal_entry_id" ON "journal_line"
 CREATE INDEX IF NOT EXISTS "idx_journal_line_account_id" ON "journal_line" ("account_id");
 
 CREATE TABLE IF NOT EXISTS "lead" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -837,7 +840,7 @@ CREATE INDEX IF NOT EXISTS "idx_lead_owner_id" ON "lead" ("owner_id");
 CREATE INDEX IF NOT EXISTS "idx_lead_source_id" ON "lead" ("source_id");
 
 CREATE TABLE IF NOT EXISTS "leave_request" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -866,7 +869,7 @@ CREATE INDEX IF NOT EXISTS "idx_leave_request_leave_type_id" ON "leave_request" 
 CREATE INDEX IF NOT EXISTS "idx_leave_request_approved_by_id" ON "leave_request" ("approved_by_id");
 
 CREATE TABLE IF NOT EXISTS "vendor_bill" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -892,7 +895,7 @@ CREATE INDEX IF NOT EXISTS "idx_vendor_bill_purchase_order_id" ON "vendor_bill" 
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_vendor_bill_tenant_id_bill_number" ON "vendor_bill" ("tenant_id", "bill_number");
 
 CREATE TABLE IF NOT EXISTS "payment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -916,7 +919,7 @@ CREATE INDEX IF NOT EXISTS "idx_payment_vendor_bill_id" ON "payment" ("vendor_bi
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_payment_tenant_id_reference_code" ON "payment" ("tenant_id", "reference_code");
 
 CREATE TABLE IF NOT EXISTS "payroll_run" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -940,7 +943,7 @@ CREATE INDEX IF NOT EXISTS "idx_payroll_run_subsidiary_id" ON "payroll_run" ("su
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_payroll_run_tenant_id_period_code" ON "payroll_run" ("tenant_id", "period_code");
 
 CREATE TABLE IF NOT EXISTS "payslip" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -965,7 +968,7 @@ CREATE INDEX IF NOT EXISTS "idx_payslip_employee_id" ON "payslip" ("employee_id"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_payslip_payroll_run_id_employee_id" ON "payslip" ("payroll_run_id", "employee_id");
 
 CREATE TABLE IF NOT EXISTS "project" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -990,7 +993,7 @@ CREATE INDEX IF NOT EXISTS "idx_project_customer_id" ON "project" ("customer_id"
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_project_tenant_id_code" ON "project" ("tenant_id", "code");
 
 CREATE TABLE IF NOT EXISTS "project_milestone" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1010,7 +1013,7 @@ CREATE INDEX IF NOT EXISTS "idx_project_milestone_tenant_id" ON "project_milesto
 CREATE INDEX IF NOT EXISTS "idx_project_milestone_project_id" ON "project_milestone" ("project_id");
 
 CREATE TABLE IF NOT EXISTS "project_task" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1038,7 +1041,7 @@ CREATE INDEX IF NOT EXISTS "idx_project_task_assignee_id" ON "project_task" ("as
 CREATE INDEX IF NOT EXISTS "idx_project_task_priority_id" ON "project_task" ("priority_id");
 
 CREATE TABLE IF NOT EXISTS "purchase_order_line" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1060,7 +1063,7 @@ CREATE INDEX IF NOT EXISTS "idx_purchase_order_line_purchase_order_id" ON "purch
 CREATE INDEX IF NOT EXISTS "idx_purchase_order_line_product_id" ON "purchase_order_line" ("product_id");
 
 CREATE TABLE IF NOT EXISTS "sales_order_line" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1083,7 +1086,7 @@ CREATE INDEX IF NOT EXISTS "idx_sales_order_line_sales_order_id" ON "sales_order
 CREATE INDEX IF NOT EXISTS "idx_sales_order_line_product_id" ON "sales_order_line" ("product_id");
 
 CREATE TABLE IF NOT EXISTS "stock_movement" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1107,7 +1110,7 @@ CREATE INDEX IF NOT EXISTS "idx_stock_movement_warehouse_id" ON "stock_movement"
 CREATE INDEX IF NOT EXISTS "idx_stock_movement_product_id" ON "stock_movement" ("product_id");
 
 CREATE TABLE IF NOT EXISTS "support_ticket" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1135,7 +1138,7 @@ CREATE INDEX IF NOT EXISTS "idx_support_ticket_assignee_id" ON "support_ticket" 
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_support_ticket_tenant_id_ticket_number" ON "support_ticket" ("tenant_id", "ticket_number");
 
 CREATE TABLE IF NOT EXISTS "tenant_membership" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1156,7 +1159,7 @@ CREATE INDEX IF NOT EXISTS "idx_tenant_membership_user_id" ON "tenant_membership
 CREATE UNIQUE INDEX IF NOT EXISTS "uidx_tenant_membership_tenant_id_user_id" ON "tenant_membership" ("tenant_id", "user_id");
 
 CREATE TABLE IF NOT EXISTS "ticket_comment" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1178,7 +1181,7 @@ CREATE INDEX IF NOT EXISTS "idx_ticket_comment_ticket_id" ON "ticket_comment" ("
 CREATE INDEX IF NOT EXISTS "idx_ticket_comment_author_id" ON "ticket_comment" ("author_id");
 
 CREATE TABLE IF NOT EXISTS "time_entry" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1201,7 +1204,7 @@ CREATE INDEX IF NOT EXISTS "idx_time_entry_project_task_id" ON "time_entry" ("pr
 CREATE INDEX IF NOT EXISTS "idx_time_entry_user_id" ON "time_entry" ("user_id");
 
 CREATE TABLE IF NOT EXISTS "timesheet" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
@@ -1224,7 +1227,7 @@ CREATE INDEX IF NOT EXISTS "idx_timesheet_tenant_id" ON "timesheet" ("tenant_id"
 CREATE INDEX IF NOT EXISTS "idx_timesheet_employee_id" ON "timesheet" ("employee_id");
 
 CREATE TABLE IF NOT EXISTS "vendor_contract" (
-  "id" TEXT PRIMARY KEY,
+  "id" TEXT PRIMARY KEY NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,

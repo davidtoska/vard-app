@@ -16,8 +16,9 @@ export interface ReadRepo<Row> {
 }
 
 export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
+  findByIdForUpdate(id: string): Promise<Row | null>;
   insert(data: Partial<Row>): Promise<Row>;
-  update(id: string, patch: Partial<Row>): Promise<Row>;
+  update(id: string, patch: Partial<Row>, opts?: { expectedVersion?: number }): Promise<Row>;
   delete(id: string): Promise<void>;
 }
 

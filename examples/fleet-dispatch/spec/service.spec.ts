@@ -891,7 +891,10 @@ export default defineService({
         VersionConflict: 409,
         VehicleNotFound: 404,
         VehicleDecommissioned: 409,
+        VehicleUnavailable: 409,
+        VehicleOverCapacity: 422,
         DriverNotFound: 404,
+        DriverUnavailable: 409,
       },
       input: {
         shipment_code: f.string(),

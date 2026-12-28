@@ -60,6 +60,10 @@
                 "message"
               ]
             }
+          },
+          "error_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -172,6 +176,11 @@
         "x-srv-clients": [
           "admin"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -181,6 +190,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {}
                   },
                   "sort_by": {
@@ -355,6 +365,14 @@
           "mobile",
           "web"
         ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -364,6 +382,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {}
                   },
                   "sort_by": {
@@ -449,6 +468,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -555,6 +575,17 @@
           "mobile",
           "web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -564,6 +595,7 @@
                 "properties": {
                   "params": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                       "project_id": {
                         "type": "string",
@@ -697,6 +729,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -726,6 +759,7 @@
                             "anyOf": [
                               {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                   "id": {
                                     "type": "string",
@@ -843,6 +877,11 @@
           "admin",
           "web"
         ],
+        "security": [
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "required",
         "parameters": [
           {
@@ -860,6 +899,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "task_id": {
                     "type": "string",
@@ -1026,6 +1066,17 @@
           "mobile",
           "web"
         ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
         "x-srv-idempotency": "optional",
         "parameters": [
           {
@@ -1043,6 +1094,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "project_id": {
                     "type": "string",
@@ -1261,6 +1313,16 @@
           },
           "401": {
             "description": "Unauthorized (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / ClientNotAllowed (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {

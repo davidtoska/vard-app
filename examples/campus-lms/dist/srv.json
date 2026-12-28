@@ -4301,14 +4301,23 @@
   "derived": {
     "invalidation_map": {
       "assignCourseStaff": [
-        "auditLogList"
-      ],
-      "createCourse": [
+        "assignmentSubmissions",
         "auditLogList",
         "courseCatalog",
         "courseDeepOutline",
         "courseWaitlist",
         "departmentHierarchy",
+        "gradeAppealsQueue",
+        "myEnrollments"
+      ],
+      "createCourse": [
+        "assignmentSubmissions",
+        "auditLogList",
+        "courseCatalog",
+        "courseDeepOutline",
+        "courseWaitlist",
+        "departmentHierarchy",
+        "gradeAppealsQueue",
         "myEnrollments"
       ],
       "createDepartment": [
@@ -4348,11 +4357,13 @@
         "gradeAppealsQueue"
       ],
       "publishCourse": [
+        "assignmentSubmissions",
         "auditLogList",
         "courseCatalog",
         "courseDeepOutline",
         "courseWaitlist",
         "departmentHierarchy",
+        "gradeAppealsQueue",
         "myEnrollments"
       ],
       "resolveGradeAppeal": [

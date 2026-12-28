@@ -60,17 +60,9 @@ export function createMcpAgentClient(config: ClientConfig) {
     }
     const data = (await res.json()) as T;
     if (checkInvalidates && config.onInvalidate) {
-      const hdr = res.headers.get("X-Srv-Invalidates");
-      if (hdr) {
-        try {
-          const parsed = JSON.parse(hdr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            config.onInvalidate(parsed.map(String));
-          }
-        } catch {
-          // ignore malformed header
-        }
-      }
+      // The body carries the same list as X-Srv-Invalidates, and is readable across origins.
+      const names = (data as { meta?: { invalidates?: unknown } }).meta?.invalidates;
+      if (Array.isArray(names) && names.length > 0) config.onInvalidate(names.map(String));
     }
     return data;
   };
@@ -98,18 +90,6 @@ export function createMcpAgentClient(config: ClientConfig) {
           `/v1/system/options/${encodeURIComponent(setKey)}${includeArchived ? "?include_archived=true" : ""}`,
           { method: "GET", signal: opts?.signal },
         ),
-      create: (input: { set_key: string; key: string; label: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/create", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
-      update: (input: { id: string; label?: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/update", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
-      reorder: (input: { set_key: string; ordered_ids: string[] }, opts?: ViewCallOptions): Promise<{ ok: boolean }> =>
-        request<{ ok: boolean }>("/v1/system/options/reorder", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
-      archive: (input: { id: string }, opts?: ViewCallOptions): Promise<{ id: string; set_key: string; active: boolean }> =>
-        request<{ id: string; set_key: string; active: boolean }>("/v1/system/options/archive", {
-          method: "POST",
-          body: JSON.stringify(input),
-          signal: opts?.signal,
-        }),
     },
   };
 }

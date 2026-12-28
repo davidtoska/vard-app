@@ -60,17 +60,9 @@ export function createPatientMobileClient(config: ClientConfig) {
     }
     const data = (await res.json()) as T;
     if (checkInvalidates && config.onInvalidate) {
-      const hdr = res.headers.get("X-Srv-Invalidates");
-      if (hdr) {
-        try {
-          const parsed = JSON.parse(hdr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            config.onInvalidate(parsed.map(String));
-          }
-        } catch {
-          // ignore malformed header
-        }
-      }
+      // The body carries the same list as X-Srv-Invalidates, and is readable across origins.
+      const names = (data as { meta?: { invalidates?: unknown } }).meta?.invalidates;
+      if (Array.isArray(names) && names.length > 0) config.onInvalidate(names.map(String));
     }
     return data;
   };
@@ -83,10 +75,10 @@ export function createPatientMobileClient(config: ClientConfig) {
       request<GetPatientResponse>("/v1/views/getPatient", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
     listAppointments: (req: ListAppointmentsRequest = {}, opts?: ViewCallOptions): Promise<ListAppointmentsResponse> =>
       request<ListAppointmentsResponse>("/v1/views/listAppointments", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
-    listClinicalNotes: (req: ListClinicalNotesRequest = {}, opts?: ViewCallOptions): Promise<ListClinicalNotesResponse> =>
-      request<ListClinicalNotesResponse>("/v1/views/listClinicalNotes", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
     listClinicRooms: (req: ListClinicRoomsRequest = {}, opts?: ViewCallOptions): Promise<ListClinicRoomsResponse> =>
       request<ListClinicRoomsResponse>("/v1/views/listClinicRooms", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
+    listClinicalNotes: (req: ListClinicalNotesRequest = {}, opts?: ViewCallOptions): Promise<ListClinicalNotesResponse> =>
+      request<ListClinicalNotesResponse>("/v1/views/listClinicalNotes", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
     listInvoices: (req: ListInvoicesRequest = {}, opts?: ViewCallOptions): Promise<ListInvoicesResponse> =>
       request<ListInvoicesResponse>("/v1/views/listInvoices", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
     listPatients: (req: ListPatientsRequest = {}, opts?: ViewCallOptions): Promise<ListPatientsResponse> =>

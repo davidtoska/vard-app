@@ -1,18 +1,16 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createSqliteAdapter, type DbAdapter } from "@srv/sql";
+import { createSqliteAdapter, type DbAdapter, findSchemaDrift } from "@srv/sql";
 import { createServer } from "../gen/router.js";
+import { SQLITE_DDL } from "../gen/schema.js";
+import { SRV_SPEC } from "../gen/views.js";
 import { authenticateRequest } from "./auth.js";
 import { nexusHandlers } from "./handlers/index.js";
 import { createDefaultPorts } from "./ports.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
 export async function initializeSchema(db: DbAdapter): Promise<void> {
-  const schemaPath = join(__dirname, "../gen/schema.sqlite.sql");
-  const ddl = readFileSync(schemaPath, "utf8");
-  await db.exec!(ddl);
+  await db.exec!(SQLITE_DDL);
+  // The DDL only creates missing tables. Refuse to start on a database that needs a migration.
+  const drift = await findSchemaDrift(db, SRV_SPEC);
+  if (drift.length > 0) throw new Error(`Database schema is out of date:\n${drift.join("\n")}`);
 }
 
 export async function createNexusErpApp(options: { dbPath?: string } = {}) {

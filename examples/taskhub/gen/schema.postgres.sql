@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS "_srv_options" (
   "color" TEXT,
   "sort_order" INTEGER NOT NULL DEFAULT 0,
   "active" BOOLEAN NOT NULL DEFAULT TRUE,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
   UNIQUE ("set_key", "key")
 );
 
@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS "_srv_idempotency" (
   "response_status" INTEGER,
   "response_body" TEXT,
   "invalidates_json" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "expires_at" TIMESTAMPTZ NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "expires_at" TIMESTAMPTZ(3) NOT NULL,
   PRIMARY KEY ("actor_id", "command", "idem_key")
 );
 
@@ -34,15 +34,18 @@ CREATE TABLE IF NOT EXISTS "_srv_outbox" (
   "actor_id" TEXT,
   "command" TEXT NOT NULL,
   "idempotency_key" TEXT,
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "processed_at" TIMESTAMPTZ
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "processed_at" TIMESTAMPTZ(3)
 );
+
+CREATE INDEX IF NOT EXISTS "idx_srv_idempotency_expires_at" ON "_srv_idempotency" ("expires_at");
+CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("processed_at");
 
 CREATE TABLE IF NOT EXISTS "user" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
   "role" TEXT NOT NULL DEFAULT 'member',
@@ -51,9 +54,9 @@ CREATE TABLE IF NOT EXISTS "user" (
 
 CREATE TABLE IF NOT EXISTS "project" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "slug" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
@@ -65,16 +68,16 @@ CREATE INDEX IF NOT EXISTS "idx_project_created_by_id" ON "project" ("created_by
 
 CREATE TABLE IF NOT EXISTS "task" (
   "id" UUID PRIMARY KEY DEFAULT uuidv7(),
-  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT NOW(),
+  "version" BIGINT NOT NULL DEFAULT 1,
   "created_by_id" UUID NOT NULL,
   "project_id" UUID NOT NULL,
   "assignee_id" UUID,
   "category_id" UUID,
   "title" TEXT NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'todo',
-  "internal_cost_cents" INTEGER,
+  "internal_cost_cents" BIGINT,
   CHECK ("status" IN ('todo', 'in_progress', 'done', 'archived')),
   CONSTRAINT "chk_task_non_negative_cost" CHECK ((("internal_cost_cents" IS NULL) OR ("internal_cost_cents" >= 0))),
   FOREIGN KEY ("created_by_id") REFERENCES "user"("id"),

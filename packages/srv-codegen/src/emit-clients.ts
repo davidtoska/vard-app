@@ -1,16 +1,19 @@
 import type { SrvSpec } from "@srv/format";
-import { GENERATED_HEADER, pascalCase } from "./util.js";
+import { byCodeUnit, choiceSetReaders, GENERATED_HEADER, pascalCase } from "./util.js";
 
 export function emitClientSdk(spec: SrvSpec, clientId: string): string {
   const allowedViews = Object.entries(spec.views)
     .filter(([, v]) => v.clients.includes(clientId))
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => byCodeUnit(a, b));
   const allowedCommands = Object.entries(spec.commands)
     .filter(([, c]) => c.clients.includes(clientId))
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => byCodeUnit(a, b));
 
-  const hasChoiceSets = Boolean(spec.choice_sets && Object.keys(spec.choice_sets).length > 0);
-  const isAnonClient = spec.clients[clientId]?.actor_kind === "anonymous";
+  // Same rules as the router: only list what this client can read, only edit from default-exposed clients.
+  const hasChoiceSets = Object.values(choiceSetReaders(spec)).some((r) => r.includes(clientId));
+  const clientDef = spec.clients[clientId];
+  const readOnlyOptions =
+    clientDef?.actor_kind === "anonymous" || clientDef?.default_exposed !== true;
   const typeImports = new Set<string>(
     hasChoiceSets ? ["ProblemDetails", "SrvOptionRow"] : ["ProblemDetails"],
   );
@@ -57,7 +60,7 @@ export function emitClientSdk(spec: SrvSpec, clientId: string): string {
 
   const optionsBlock = !hasChoiceSets
     ? ""
-    : isAnonClient
+    : readOnlyOptions
       ? `
     options: {
       list: (setKey: string, includeArchived = false, opts?: ViewCallOptions): Promise<{ items: SrvOptionRow[] }> =>
@@ -148,17 +151,9 @@ export function ${factoryName}(config: ClientConfig) {
     }
     const data = (await res.json()) as T;
     if (checkInvalidates && config.onInvalidate) {
-      const hdr = res.headers.get("X-Srv-Invalidates");
-      if (hdr) {
-        try {
-          const parsed = JSON.parse(hdr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            config.onInvalidate(parsed.map(String));
-          }
-        } catch {
-          // ignore malformed header
-        }
-      }
+      // The body carries the same list as X-Srv-Invalidates, and is readable across origins.
+      const names = (data as { meta?: { invalidates?: unknown } }).meta?.invalidates;
+      if (Array.isArray(names) && names.length > 0) config.onInvalidate(names.map(String));
     }
     return data;
   };

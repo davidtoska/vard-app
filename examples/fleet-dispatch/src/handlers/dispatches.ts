@@ -78,7 +78,7 @@ export const createDispatch: CreateDispatchHandler = async (input, ctx) => {
 
 export const assignDispatch: AssignDispatchHandler = async (input, ctx) => {
   const dispatch = ctx.target.target;
-  const vehicle = await ctx.tx.Vehicle.findById(input.vehicle_id);
+  const vehicle = await ctx.tx.Vehicle.findByIdForUpdate(input.vehicle_id);
   if (!vehicle) {
     throw new SrvDomainError("VehicleNotFound", 404, `Vehicle "${input.vehicle_id}" not found.`);
   }
@@ -89,10 +89,41 @@ export const assignDispatch: AssignDispatchHandler = async (input, ctx) => {
       `Vehicle "${vehicle.vin}" is decommissioned and cannot be dispatched.`,
     );
   }
+  // Re-assigning a dispatch that already uses this vehicle is allowed.
+  const sameVehicle = dispatch.vehicle_id === vehicle.id;
+  if (!sameVehicle && vehicle.status !== "available") {
+    throw new SrvDomainError(
+      "VehicleUnavailable",
+      409,
+      `Vehicle "${vehicle.vin}" is ${vehicle.status}.`,
+    );
+  }
+  if (dispatch.weight_kg > vehicle.capacity_kg) {
+    throw new SrvDomainError(
+      "VehicleOverCapacity",
+      422,
+      `Load ${dispatch.weight_kg} kg exceeds capacity ${vehicle.capacity_kg} kg.`,
+    );
+  }
 
   const driver = await ctx.tx.User.findById(input.driver_id);
-  if (!driver) {
+  if (driver?.role !== "driver") {
     throw new SrvDomainError("DriverNotFound", 404, `Driver "${input.driver_id}" not found.`);
+  }
+  const driverJobs = await ctx.tx.Dispatch.findMany({ driver_id: driver.id, status: "assigned" });
+  if (driverJobs.some((d) => d.id !== dispatch.id)) {
+    throw new SrvDomainError(
+      "DriverUnavailable",
+      409,
+      `Driver "${driver.id}" already has an assigned dispatch.`,
+    );
+  }
+  // The dispatch moves to another vehicle: release the previous one.
+  if (dispatch.vehicle_id && !sameVehicle) {
+    const previous = await ctx.tx.Vehicle.findById(dispatch.vehicle_id);
+    if (previous && previous.status === "in_transit") {
+      await ctx.tx.Vehicle.update(previous.id, { status: "available" });
+    }
   }
 
   const updated = await ctx.tx.Dispatch.update(dispatch.id, {
