@@ -35,6 +35,31 @@ function isPolicyRule(val: PolicyInput): val is PolicyRule {
   return "__rule" in val;
 }
 
+function requireStrings<T extends string>(fn: string, values: T[]): T[] {
+  if (values.length === 0 || values.some((v) => typeof v !== "string")) {
+    throw new Error(
+      `${fn}() expects one or more strings as separate arguments, e.g. ${fn}("a", "b").`,
+    );
+  }
+  return values;
+}
+
+function requireRules<T extends PolicyRule>(fn: string, rules: T[]): T[] {
+  if (rules.length === 0) {
+    const hint = fn === "allow.all" ? " Use allow.public() for public access." : "";
+    throw new Error(`${fn}() needs at least one rule.${hint}`);
+  }
+  for (const r of rules) assertRule(r, `${fn}()`);
+  return rules;
+}
+
+function assertRule(rule: unknown, where: string): void {
+  if (typeof rule === "object" && rule !== null && "__rule" in rule) return;
+  throw new Error(
+    `${where} expects allow.* or forbid.* rules. Wrap a plain expression in allow.where(...) or forbid.where(...).`,
+  );
+}
+
 /**
  * The 7 fixed access patterns for srv/1 authoring DSL.
  * All patterns desugar cleanly to closed ExprIR nodes in srv.json.
@@ -44,21 +69,45 @@ export const allow = {
   authenticated: (): AllowRule => ({ __rule: "authenticated" }),
   self: (): AllowRule => ({ __rule: "self" }),
   owner: (field = "created_by_id"): AllowRule => ({ __rule: "owner", field }),
-  role: (...roles: string[]): AllowRule => ({ __rule: "role", roles }),
-  actorKind: (...kinds: ActorKind[]): AllowRule => ({ __rule: "actor_kind", kinds }),
-  any: (...rules: AllowRule[]): AllowRule => ({ __rule: "any", rules }),
-  all: (...rules: AllowRule[]): AllowRule => ({ __rule: "all", rules }),
+  role: (...roles: string[]): AllowRule => ({
+    __rule: "role",
+    roles: requireStrings("allow.role", roles),
+  }),
+  actorKind: (...kinds: ActorKind[]): AllowRule => ({
+    __rule: "actor_kind",
+    kinds: requireStrings("allow.actorKind", kinds),
+  }),
+  any: (...rules: AllowRule[]): AllowRule => ({
+    __rule: "any",
+    rules: requireRules("allow.any", rules),
+  }),
+  all: (...rules: AllowRule[]): AllowRule => ({
+    __rule: "all",
+    rules: requireRules("allow.all", rules),
+  }),
   where: (exprNode: ExprIR): AllowRule => ({ __rule: "where", expr: exprNode }),
 };
 
 export const forbid = {
   where: (exprNode: ExprIR): ForbidRule => ({ __rule: "forbid_where", expr: exprNode }),
-  role: (...roles: string[]): ForbidRule => ({ __rule: "forbid_role", roles }),
-  actorKind: (...kinds: ActorKind[]): ForbidRule => ({ __rule: "forbid_actor_kind", kinds }),
+  role: (...roles: string[]): ForbidRule => ({
+    __rule: "forbid_role",
+    roles: requireStrings("forbid.role", roles),
+  }),
+  actorKind: (...kinds: ActorKind[]): ForbidRule => ({
+    __rule: "forbid_actor_kind",
+    kinds: requireStrings("forbid.actorKind", kinds),
+  }),
   owner: (field = "created_by_id"): ForbidRule => ({ __rule: "forbid_owner", field }),
   self: (): ForbidRule => ({ __rule: "forbid_self" }),
-  all: (...rules: PolicyRule[]): ForbidRule => ({ __rule: "forbid_all", rules }),
-  any: (...rules: PolicyRule[]): ForbidRule => ({ __rule: "forbid_any", rules }),
+  all: (...rules: PolicyRule[]): ForbidRule => ({
+    __rule: "forbid_all",
+    rules: requireRules("forbid.all", rules),
+  }),
+  any: (...rules: PolicyRule[]): ForbidRule => ({
+    __rule: "forbid_any",
+    rules: requireRules("forbid.any", rules),
+  }),
 };
 
 function ruleToExpr(rule: PolicyRule, ctx: PolicyContext): ExprIR {
@@ -163,6 +212,16 @@ export function desugarPolicy(input: PolicyInput | undefined, ctx: PolicyContext
     assertNoNestedForbid(input);
     return { permit: [ruleToExpr(input, ctx)], forbid: [] };
   }
+  for (const key of Object.keys(input)) {
+    if (key !== "permit" && key !== "forbid") {
+      const isExpr = key === "op" || key === "var" || key === "lit";
+      throw new Error(
+        isExpr
+          ? "A policy cannot be a plain expression. Wrap it in allow.where(...) or forbid.where(...)."
+          : `Unknown policy key "${key}". Use permit and forbid.`,
+      );
+    }
+  }
   const permitList = input.permit
     ? Array.isArray(input.permit)
       ? input.permit
@@ -173,7 +232,9 @@ export function desugarPolicy(input: PolicyInput | undefined, ctx: PolicyContext
       ? input.forbid
       : [input.forbid]
     : [];
+  for (const r of forbidList) assertRule(r, "forbid");
   for (const r of permitList) {
+    assertRule(r, "permit");
     assertNoNestedForbid(r);
   }
   return {

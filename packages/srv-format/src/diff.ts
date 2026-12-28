@@ -1,3 +1,5 @@
+import { canonicalExpr, diffPolicies } from "./policy-diff.js";
+import { diffResidual } from "./residual-diff.js";
 import type {
   ContractChange,
   DbChange,
@@ -5,62 +7,12 @@ import type {
   PolicyBlock,
   SpecDiff,
   SrvSpec,
+  ViewIncludeDef,
 } from "./types.js";
-
-function canonicalExpr(expr: unknown): string {
-  return JSON.stringify(expr);
-}
-
-function diffPolicies(
-  target: string,
-  oldPol: PolicyBlock | undefined,
-  newPol: PolicyBlock | undefined,
-  contractChanges: ContractChange[],
-) {
-  if (!oldPol && !newPol) return;
-  const oldPermit = new Set((oldPol?.permit ?? []).map(canonicalExpr));
-  const newPermit = new Set((newPol?.permit ?? []).map(canonicalExpr));
-  const oldForbid = new Set((oldPol?.forbid ?? []).map(canonicalExpr));
-  const newForbid = new Set((newPol?.forbid ?? []).map(canonicalExpr));
-
-  const addedPermit = [...newPermit].some((p) => !oldPermit.has(p));
-  const removedPermit = [...oldPermit].some((p) => !newPermit.has(p));
-  const addedForbid = [...newForbid].some((f) => !oldForbid.has(f));
-  const removedForbid = [...oldForbid].some((f) => !newForbid.has(f));
-
-  if (addedForbid || removedPermit) {
-    contractChanges.push({
-      kind: "POLICY_TIGHTENED",
-      target,
-      breaking: false,
-      note: "Policy is stricter (added forbid or removed permit). May block existing flows safely.",
-    });
-  }
-  if (addedPermit || removedForbid) {
-    const oldHasPublic = oldPermit.has('{"lit":true}');
-    const newHasPublic = newPermit.has('{"lit":true}');
-    if (!oldHasPublic && newHasPublic) {
-      contractChanges.push({
-        kind: "PUBLIC_ACCESS_ADDED",
-        target,
-        breaking: false,
-        securityReviewRequired: true,
-        note: "Policy now permits public (unauthenticated) access via allow.public(). Requires security review.",
-      });
-    } else {
-      contractChanges.push({
-        kind: "POLICY_WIDENED",
-        target,
-        breaking: false,
-        securityReviewRequired: true,
-        note: "Policy grants broader access (added permit or removed forbid). Requires security review.",
-      });
-    }
-  }
-}
+import { has, own } from "./validate.js";
 
 function isAgentClient(spec: SrvSpec, clientId: string): boolean {
-  return spec.clients[clientId]?.actor_kind === "agent";
+  return own(spec.clients, clientId)?.actor_kind === "agent";
 }
 
 function isFieldOptional(field: FieldDef): boolean {
@@ -71,6 +23,25 @@ function policyHasPublicPermit(policy: PolicyBlock | undefined): boolean {
   return Boolean(policy?.permit.some((p) => canonicalExpr(p) === '{"lit":true}'));
 }
 
+/** Clients where newly readable data deserves a second look. */
+function isExposedClient(spec: SrvSpec, clientId: string): boolean {
+  const c = own(spec.clients, clientId);
+  return c?.actor_kind === "agent" || c?.auth === "none";
+}
+
+/** "field" and "relation.field" paths an include tree makes readable. */
+function includePaths(
+  includes: Record<string, ViewIncludeDef> | undefined,
+  prefix = "",
+  out = new Set<string>(),
+): Set<string> {
+  for (const [rel, inc] of Object.entries(includes ?? {})) {
+    for (const f of inc.fields) out.add(`${prefix}${rel}.${f}`);
+    includePaths(inc.include, `${prefix}${rel}.`, out);
+  }
+  return out;
+}
+
 const IDEMPOTENCY_RANK: Record<string, number> = { none: 0, optional: 1, required: 2 };
 
 export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
@@ -79,7 +50,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
 
   // 0. Client auth / actor_kind / default_exposed & choice_set role regressions
   for (const [cid, newClient] of Object.entries(newSpec.clients)) {
-    const oldClient = oldSpec.clients[cid];
+    const oldClient = own(oldSpec.clients, cid);
     if (!oldClient) {
       if (newClient.actor_kind === "agent" && newClient.default_exposed) {
         contractChanges.push({
@@ -130,10 +101,21 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     }
   }
 
+  if (oldSpec.auth.default_role !== newSpec.auth.default_role) {
+    contractChanges.push({
+      kind: "DEFAULT_ROLE_CHANGED",
+      target: "auth.default_role",
+      from: oldSpec.auth.default_role,
+      breaking: false,
+      securityReviewRequired: true,
+      note: `New users get role "${newSpec.auth.default_role}" instead of "${oldSpec.auth.default_role}".`,
+    });
+  }
+
   for (const [ckey, newCs] of Object.entries(newSpec.choice_sets ?? {})) {
-    const oldCs = oldSpec.choice_sets?.[ckey];
-    if (!oldCs) continue;
-    const oldRoles = new Set(oldCs.managed_by_roles);
+    const oldCs = own(oldSpec.choice_sets, ckey);
+    // A new choice set opens write endpoints to its managing roles; admin-only is the default.
+    const oldRoles = new Set(oldCs?.managed_by_roles ?? ["admin"]);
     const addedRoles = newCs.managed_by_roles.filter((r) => !oldRoles.has(r));
     if (addedRoles.length > 0) {
       contractChanges.push({
@@ -151,7 +133,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
   const oldTypes = oldSpec.types ?? {};
   const newTypes = newSpec.types ?? {};
   for (const [tname, newEnum] of Object.entries(newTypes)) {
-    const oldEnum = oldTypes[tname];
+    const oldEnum = own(oldTypes, tname);
     if (!oldEnum) continue;
     const oldVals = new Set(oldEnum.values);
     const newVals = new Set(newEnum.values);
@@ -183,7 +165,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
   const newEntities = newSpec.entities;
 
   for (const entityName of Object.keys(oldEntities)) {
-    if (!(entityName in newEntities)) {
+    if (!has(newEntities, entityName)) {
       dbChanges.push({
         kind: "DROP_ENTITY",
         entity: entityName,
@@ -194,7 +176,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
   }
 
   for (const [entityName, newEnt] of Object.entries(newEntities)) {
-    const oldEnt = oldEntities[entityName];
+    const oldEnt = own(oldEntities, entityName);
     if (!oldEnt) {
       dbChanges.push({
         kind: "ADD_ENTITY",
@@ -213,6 +195,17 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       continue;
     }
 
+    if (oldEnt.table !== newEnt.table) {
+      dbChanges.push({
+        kind: "RENAME_TABLE",
+        entity: entityName,
+        from: oldEnt.table,
+        to: newEnt.table,
+        destructive: true,
+        note: `Table "${oldEnt.table}" is renamed to "${newEnt.table}". The generated DDL creates a new, empty table; existing rows must be migrated.`,
+      });
+    }
+
     const oldFields = oldEnt.fields;
     const newFields = newEnt.fields;
     const renamedSources = new Set<string>();
@@ -221,8 +214,8 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     for (const [newFieldName, newField] of Object.entries(newFields)) {
       if (
         newField.renamed_from &&
-        newField.renamed_from in oldFields &&
-        !(newField.renamed_from in newFields)
+        has(oldFields, newField.renamed_from) &&
+        !has(newFields, newField.renamed_from)
       ) {
         renamedSources.add(newField.renamed_from);
         dbChanges.push({
@@ -247,7 +240,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
 
     // Removed fields
     for (const [oldFieldName, oldField] of Object.entries(oldFields)) {
-      if (!(oldFieldName in newFields) && !renamedSources.has(oldFieldName)) {
+      if (!has(newFields, oldFieldName) && !renamedSources.has(oldFieldName)) {
         const wasDeprecated = oldField.deprecated === true;
         dbChanges.push({
           kind: "DROP_FIELD",
@@ -269,7 +262,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
 
     // Added & changed fields
     for (const [newFieldName, newField] of Object.entries(newFields)) {
-      const oldField = oldFields[newFieldName];
+      const oldField = own(oldFields, newFieldName);
       if (!oldField) {
         if (!newField.renamed_from || !renamedSources.has(newField.renamed_from)) {
           dbChanges.push({
@@ -298,6 +291,28 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
           note: `Field type changed from "${oldField.type}" to "${newField.type}".`,
         });
       }
+      const stricter = [
+        oldField.nullable && !newField.nullable ? "is now NOT NULL" : "",
+        !oldField.unique && newField.unique ? "is now UNIQUE" : "",
+        newField.references &&
+        canonicalExpr(oldField.references) !== canonicalExpr(newField.references)
+          ? "has a new foreign key"
+          : "",
+      ].filter(Boolean);
+      const looser = [
+        !oldField.nullable && newField.nullable ? "is now nullable" : "",
+        oldField.unique && !newField.unique ? "is no longer unique" : "",
+        oldField.references && !newField.references ? "has no foreign key any more" : "",
+      ].filter(Boolean);
+      if (stricter.length + looser.length > 0) {
+        dbChanges.push({
+          kind: "CHANGE_FIELD_CONSTRAINT",
+          entity: entityName,
+          field: newFieldName,
+          destructive: stricter.length > 0,
+          note: `Field ${[...stricter, ...looser].join(" and ")}. Existing tables are not altered by the generated DDL${stricter.length > 0 ? ", and existing rows may violate the constraint" : ""}.`,
+        });
+      }
     }
 
     // Entity visibility policy diffs
@@ -312,10 +327,12 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       ...Object.keys(newEnt.visibility.fields ?? {}),
     ]);
     for (const fname of visFieldNames) {
+      // A dropped field takes its policy with it; that is not a widening.
+      if (!has(newFields, fname) && !renamedSources.has(fname)) continue;
       diffPolicies(
         `entity.${entityName}.visibility.fields.${fname}`,
-        oldEnt.visibility.fields?.[fname],
-        newEnt.visibility.fields?.[fname],
+        own(oldEnt.visibility.fields, fname),
+        own(newEnt.visibility.fields, fname),
         contractChanges,
       );
     }
@@ -324,7 +341,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     const oldRels = oldEnt.relations ?? {};
     const newRels = newEnt.relations ?? {};
     for (const [rname, newRel] of Object.entries(newRels)) {
-      const oldRel = oldRels[rname];
+      const oldRel = own(oldRels, rname);
       if (oldRel && oldRel.on_delete !== newRel.on_delete) {
         contractChanges.push({
           kind: "RELATION_ON_DELETE_CHANGED",
@@ -341,7 +358,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     const newInvs = newEnt.invariants ?? {};
     const allInvs = new Set([...Object.keys(oldInvs), ...Object.keys(newInvs)]);
     for (const iname of allInvs) {
-      if (canonicalExpr(oldInvs[iname]) !== canonicalExpr(newInvs[iname])) {
+      if (canonicalExpr(own(oldInvs, iname)) !== canonicalExpr(own(newInvs, iname))) {
         contractChanges.push({
           kind: "INVARIANT_CHANGED",
           target: `entity.${entityName}.invariants.${iname}`,
@@ -354,14 +371,28 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
 
   // 2. Views
   for (const vname of Object.keys(oldSpec.views)) {
-    if (!(vname in newSpec.views)) {
+    if (!has(newSpec.views, vname)) {
       contractChanges.push({ kind: "VIEW_REMOVED", target: `view.${vname}`, breaking: true });
     }
   }
   for (const [vname, newView] of Object.entries(newSpec.views)) {
-    const oldView = oldSpec.views[vname];
+    const oldView = own(oldSpec.views, vname);
     if (!oldView) {
-      contractChanges.push({ kind: "VIEW_ADDED", target: `view.${vname}`, breaking: false });
+      // Renaming an operation must not smuggle in a wider policy.
+      const replaces = Object.entries(oldSpec.views)
+        .filter(([n, v]) => !has(newSpec.views, n) && v.from === newView.from)
+        .map(([n]) => n);
+      contractChanges.push({
+        kind: "VIEW_ADDED",
+        target: `view.${vname}`,
+        breaking: false,
+        ...(replaces.length > 0
+          ? {
+              securityReviewRequired: true,
+              note: `May replace removed view(s) [${replaces.join(", ")}]. access: ${canonicalExpr(newView.access)} row_scope: ${canonicalExpr(newView.row_scope ?? null)}`,
+            }
+          : {}),
+      });
       if (policyHasPublicPermit(newView.access)) {
         contractChanges.push({
           kind: "PUBLIC_ACCESS_ADDED",
@@ -422,7 +453,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     const oldParams = oldView.params ?? {};
     const newParams = newView.params ?? {};
     for (const [pname, pdef] of Object.entries(newParams)) {
-      if (!(pname in oldParams)) {
+      if (!has(oldParams, pname)) {
         if (isFieldOptional(pdef)) {
           contractChanges.push({
             kind: "PARAM_OPTIONAL_ADDED",
@@ -441,12 +472,74 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       }
     }
     for (const pname of Object.keys(oldParams)) {
-      if (!(pname in newParams)) {
+      if (!has(newParams, pname)) {
         contractChanges.push({
           kind: "PARAM_REMOVED",
           target: `view.${vname}`,
           field: pname,
           breaking: true,
+        });
+      }
+    }
+    if (oldView.from !== newView.from) {
+      contractChanges.push({
+        kind: "VIEW_FROM_CHANGED",
+        target: `view.${vname}`,
+        from: oldView.from,
+        breaking: true,
+        securityReviewRequired: true,
+        note: `View now reads "${newView.from}" instead of "${oldView.from}".`,
+      });
+    }
+    const exposed = newView.clients.filter((c) => isExposedClient(newSpec, c));
+    const exposure =
+      exposed.length > 0
+        ? {
+            securityReviewRequired: true,
+            note: `Now readable by exposed client(s) [${exposed.join(", ")}]. Requires security review.`,
+          }
+        : {};
+    for (const f of newView.fields) {
+      if (!oldView.fields.includes(f)) {
+        contractChanges.push({
+          kind: "VIEW_FIELD_ADDED",
+          target: `view.${vname}`,
+          field: f,
+          breaking: false,
+          ...exposure,
+        });
+      }
+    }
+    const oldIncPaths = includePaths(oldView.include);
+    const newIncPaths = includePaths(newView.include);
+    for (const ip of newIncPaths) {
+      if (!oldIncPaths.has(ip)) {
+        contractChanges.push({
+          kind: "VIEW_INCLUDE_ADDED",
+          target: `view.${vname}`,
+          field: ip,
+          breaking: false,
+          ...exposure,
+        });
+      }
+    }
+    if (canonicalExpr(oldView.include) !== canonicalExpr(newView.include)) {
+      const removed = [...oldIncPaths].filter((ip) => !newIncPaths.has(ip));
+      const relationKept = removed.filter((ip) => has(newView.include, ip.split(".")[0]!));
+      for (const ip of relationKept) {
+        contractChanges.push({
+          kind: "VIEW_INCLUDE_REMOVED",
+          target: `view.${vname}`,
+          field: ip,
+          breaking: true,
+        });
+      }
+      if (removed.length === 0 && [...newIncPaths].every((ip) => oldIncPaths.has(ip))) {
+        contractChanges.push({
+          kind: "DETAIL_CHANGED",
+          target: `views.${vname}.include`,
+          breaking: false,
+          note: "Include limit or sort order changed.",
         });
       }
     }
@@ -464,7 +557,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
     const oldIncludes = oldView.include ?? {};
     const newIncludes = newView.include ?? {};
     for (const relName of Object.keys(oldIncludes)) {
-      if (!(relName in newIncludes)) {
+      if (!has(newIncludes, relName)) {
         contractChanges.push({
           kind: "VIEW_INCLUDE_REMOVED",
           target: `view.${vname}`,
@@ -490,14 +583,29 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
 
   // 3. Commands
   for (const cname of Object.keys(oldSpec.commands)) {
-    if (!(cname in newSpec.commands)) {
+    if (!has(newSpec.commands, cname)) {
       contractChanges.push({ kind: "COMMAND_REMOVED", target: `command.${cname}`, breaking: true });
     }
   }
   for (const [cname, newCmd] of Object.entries(newSpec.commands)) {
-    const oldCmd = oldSpec.commands[cname];
+    const oldCmd = own(oldSpec.commands, cname);
     if (!oldCmd) {
-      contractChanges.push({ kind: "COMMAND_ADDED", target: `command.${cname}`, breaking: false });
+      const replaces = Object.entries(oldSpec.commands)
+        .filter(
+          ([n, c]) => !has(newSpec.commands, n) && c.writes.some((w) => newCmd.writes.includes(w)),
+        )
+        .map(([n]) => n);
+      contractChanges.push({
+        kind: "COMMAND_ADDED",
+        target: `command.${cname}`,
+        breaking: false,
+        ...(replaces.length > 0
+          ? {
+              securityReviewRequired: true,
+              note: `May replace removed command(s) [${replaces.join(", ")}]. access: ${canonicalExpr(newCmd.access)}`,
+            }
+          : {}),
+      });
       if (policyHasPublicPermit(newCmd.access)) {
         contractChanges.push({
           kind: "PUBLIC_ACCESS_ADDED",
@@ -556,7 +664,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       }
     }
     for (const [iname, idef] of Object.entries(newCmd.input)) {
-      if (!(iname in oldCmd.input)) {
+      if (!has(oldCmd.input, iname)) {
         if (isFieldOptional(idef)) {
           contractChanges.push({
             kind: "INPUT_OPTIONAL_FIELD_ADDED",
@@ -575,7 +683,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       }
     }
     for (const iname of Object.keys(oldCmd.input)) {
-      if (!(iname in newCmd.input)) {
+      if (!has(newCmd.input, iname)) {
         contractChanges.push({
           kind: "INPUT_FIELD_REMOVED",
           target: `command.${cname}`,
@@ -585,7 +693,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       }
     }
     for (const oname of Object.keys(newCmd.output)) {
-      if (!(oname in oldCmd.output)) {
+      if (!has(oldCmd.output, oname)) {
         contractChanges.push({
           kind: "OUTPUT_FIELD_ADDED",
           target: `command.${cname}`,
@@ -595,7 +703,7 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
       }
     }
     for (const oname of Object.keys(oldCmd.output)) {
-      if (!(oname in newCmd.output)) {
+      if (!has(newCmd.output, oname)) {
         contractChanges.push({
           kind: "OUTPUT_FIELD_REMOVED",
           target: `command.${cname}`,
@@ -613,8 +721,44 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
         note: `Idempotency tightened from "${oldCmd.idempotency}" to "${newCmd.idempotency}".`,
       });
     }
+    if ((IDEMPOTENCY_RANK[newCmd.idempotency] ?? 0) < (IDEMPOTENCY_RANK[oldCmd.idempotency] ?? 0)) {
+      contractChanges.push({
+        kind: "IDEMPOTENCY_WEAKENED",
+        target: `command.${cname}`,
+        from: oldCmd.idempotency,
+        breaking: false,
+        securityReviewRequired: true,
+        note: `Idempotency lowered from "${oldCmd.idempotency}" to "${newCmd.idempotency}": retries may execute twice.`,
+      });
+    }
+    for (const key of ["writes", "uses_ports"] as const) {
+      const before = oldCmd[key] ?? [];
+      const after = newCmd[key] ?? [];
+      const added = after.filter((n) => !before.includes(n));
+      const removed = before.filter((n) => !after.includes(n));
+      if (added.length > 0) {
+        contractChanges.push({
+          kind: "COMMAND_CAPABILITY_WIDENED",
+          target: `command.${cname}`,
+          field: `${key}:${added.join(",")}`,
+          breaking: false,
+          securityReviewRequired: true,
+          note: `The handler gains ${key} access to [${added.join(", ")}].`,
+        });
+      }
+      if (removed.length > 0) {
+        contractChanges.push({
+          kind: "DETAIL_CHANGED",
+          target: `commands.${cname}.${key}`,
+          breaking: false,
+          note: `Removed [${removed.join(", ")}].`,
+        });
+      }
+    }
     diffPolicies(`command.${cname}.access`, oldCmd.access, newCmd.access, contractChanges);
   }
+
+  diffResidual(oldSpec, newSpec, contractChanges);
 
   return {
     dbChanges,

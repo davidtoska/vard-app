@@ -257,7 +257,9 @@ export interface DbChange {
     | "ADD_FIELD"
     | "DROP_FIELD"
     | "RENAME_FIELD"
-    | "CHANGE_FIELD_TYPE";
+    | "CHANGE_FIELD_TYPE"
+    | "CHANGE_FIELD_CONSTRAINT"
+    | "RENAME_TABLE";
   entity: string;
   field?: string;
   from?: string;
@@ -298,7 +300,15 @@ export interface ContractChange {
     | "PARAM_REMOVED"
     | "IDEMPOTENCY_TIGHTENED"
     | "RELATION_ON_DELETE_CHANGED"
-    | "INVARIANT_CHANGED";
+    | "INVARIANT_CHANGED"
+    | "DEFAULT_ROLE_CHANGED"
+    | "VIEW_FROM_CHANGED"
+    | "VIEW_FIELD_ADDED"
+    | "VIEW_INCLUDE_ADDED"
+    | "IDEMPOTENCY_WEAKENED"
+    | "COMMAND_CAPABILITY_WIDENED"
+    | "DETAIL_CHANGED"
+    | "UNCLASSIFIED_CHANGE";
   target: string;
   field?: string;
   from?: string;

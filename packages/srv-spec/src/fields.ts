@@ -109,6 +109,7 @@ export class FieldBuilder<TKind extends FieldKind = FieldKind> {
     return this.clone({ deprecated: true });
   }
 
+  /** @deprecated Has no effect: every entity already has `version` as its lock field. Throws at build. */
   optimisticLock(): FieldBuilder<TKind> {
     return this.clone({ optimisticLock: true });
   }
