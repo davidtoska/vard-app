@@ -9,7 +9,11 @@ export function emitClientSdk(spec: SrvSpec, clientId: string): string {
     .filter(([, c]) => c.clients.includes(clientId))
     .sort(([a], [b]) => a.localeCompare(b));
 
-  const typeImports = new Set<string>(["ProblemDetails", "SrvOptionRow"]);
+  const hasChoiceSets = Boolean(spec.choice_sets && Object.keys(spec.choice_sets).length > 0);
+  const isAnonClient = spec.clients[clientId]?.actor_kind === "anonymous";
+  const typeImports = new Set<string>(
+    hasChoiceSets ? ["ProblemDetails", "SrvOptionRow"] : ["ProblemDetails"],
+  );
   for (const [vname] of allowedViews) {
     const vp = pascalCase(vname);
     typeImports.add(`${vp}Request`);
@@ -28,9 +32,11 @@ export function emitClientSdk(spec: SrvSpec, clientId: string): string {
     const hasRequiredParams = Object.values(vdef.params ?? {}).some(
       (p) => !p.optional && !p.nullable && p.default === undefined,
     );
-    const paramSig = hasRequiredParams ? `req: ${vp}Request` : `req: ${vp}Request = {}`;
+    const paramSig = hasRequiredParams
+      ? `req: ${vp}Request, opts?: ViewCallOptions`
+      : `req: ${vp}Request = {}, opts?: ViewCallOptions`;
     return `    ${vname}: (${paramSig}): Promise<${vp}Response> =>
-      request<${vp}Response>("/v1/views/${vname}", { method: "POST", body: JSON.stringify(req) }),`;
+      request<${vp}Response>("/v1/views/${vname}", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),`;
   });
 
   const commandMethods = allowedCommands.map(([cname, cdef]) => {
@@ -43,11 +49,43 @@ export function emitClientSdk(spec: SrvSpec, clientId: string): string {
       const headers: Record<string, string> = {};${idempotencyLine}
       return request<${cp}Response>(
         "/v1/commands/${cname}",
-        { method: "POST", body: JSON.stringify(input), headers },
+        { method: "POST", body: JSON.stringify(input), headers, signal: opts?.signal },
         true,
       );
     },`;
   });
+
+  const optionsBlock = !hasChoiceSets
+    ? ""
+    : isAnonClient
+      ? `
+    options: {
+      list: (setKey: string, includeArchived = false, opts?: ViewCallOptions): Promise<{ items: SrvOptionRow[] }> =>
+        request<{ items: SrvOptionRow[] }>(
+          \`/v1/system/options/\${encodeURIComponent(setKey)}\${includeArchived ? "?include_archived=true" : ""}\`,
+          { method: "GET", signal: opts?.signal },
+        ),
+    },`
+      : `
+    options: {
+      list: (setKey: string, includeArchived = false, opts?: ViewCallOptions): Promise<{ items: SrvOptionRow[] }> =>
+        request<{ items: SrvOptionRow[] }>(
+          \`/v1/system/options/\${encodeURIComponent(setKey)}\${includeArchived ? "?include_archived=true" : ""}\`,
+          { method: "GET", signal: opts?.signal },
+        ),
+      create: (input: { set_key: string; key: string; label: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
+        request<SrvOptionRow>("/v1/system/options/create", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      update: (input: { id: string; label?: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
+        request<SrvOptionRow>("/v1/system/options/update", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      reorder: (input: { set_key: string; ordered_ids: string[] }, opts?: ViewCallOptions): Promise<{ ok: boolean }> =>
+        request<{ ok: boolean }>("/v1/system/options/reorder", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      archive: (input: { id: string }, opts?: ViewCallOptions): Promise<{ id: string; set_key: string; active: boolean }> =>
+        request<{ id: string; set_key: string; active: boolean }>("/v1/system/options/archive", {
+          method: "POST",
+          body: JSON.stringify(input),
+          signal: opts?.signal,
+        }),
+    },`;
 
   return `${GENERATED_HEADER}import type { ${[...typeImports].sort().join(", ")} } from "../types.js";
 
@@ -58,8 +96,13 @@ export interface ClientConfig {
   onInvalidate?: (viewNames: string[]) => void;
 }
 
+export interface ViewCallOptions {
+  signal?: AbortSignal;
+}
+
 export interface CommandCallOptions {
   idempotencyKey?: string;
+  signal?: AbortSignal;
 }
 
 export class SrvClientError extends Error {
@@ -126,25 +169,7 @@ ${viewMethods.join("\n")}
     },
     commands: {
 ${commandMethods.join("\n")}
-    },
-    options: {
-      list: (setKey: string, includeArchived = false): Promise<{ items: SrvOptionRow[] }> =>
-        request<{ items: SrvOptionRow[] }>(
-          \`/v1/system/options/\${encodeURIComponent(setKey)}\${includeArchived ? "?include_archived=true" : ""}\`,
-          { method: "GET" },
-        ),
-      create: (input: { set_key: string; key: string; label: string; color?: string | null; sort_order?: number }): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/create", { method: "POST", body: JSON.stringify(input) }),
-      update: (input: { id: string; label?: string; color?: string | null; sort_order?: number }): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/update", { method: "POST", body: JSON.stringify(input) }),
-      reorder: (input: { set_key: string; ordered_ids: string[] }): Promise<{ ok: boolean }> =>
-        request<{ ok: boolean }>("/v1/system/options/reorder", { method: "POST", body: JSON.stringify(input) }),
-      archive: (input: { id: string }): Promise<{ id: string; set_key: string; active: boolean }> =>
-        request<{ id: string; set_key: string; active: boolean }>("/v1/system/options/archive", {
-          method: "POST",
-          body: JSON.stringify(input),
-        }),
-    },
+    },${optionsBlock}
   };
 }
 

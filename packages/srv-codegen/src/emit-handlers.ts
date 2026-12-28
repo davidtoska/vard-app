@@ -1,6 +1,10 @@
 import type { SrvSpec } from "@srv/format";
 import { fieldToTsType, GENERATED_HEADER, pascalCase } from "./util.js";
 
+function portInterfaceName(name: string): string {
+  return name.endsWith("Port") ? name : `${name}Port`;
+}
+
 export function emitHandlers(spec: SrvSpec): string {
   const typeImports = new Set<string>(["Actor"]);
   for (const ename of Object.keys(spec.entities)) typeImports.add(`${ename}Row`);
@@ -46,7 +50,7 @@ export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
 
   // Port interfaces
   for (const [portName, portDef] of Object.entries(spec.ports ?? {})) {
-    const lines = [`export interface ${portName}Port {`];
+    const lines = [`export interface ${portInterfaceName(portName)} {`];
     for (const [mname, mdef] of Object.entries(portDef.methods)) {
       const inFields = Object.entries(mdef.input)
         .map(([k, f]) => {
@@ -111,7 +115,7 @@ export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
     if (cdef.uses_ports && cdef.uses_ports.length > 0) {
       lines.push("  ports: {");
       for (const pName of [...cdef.uses_ports].sort()) {
-        lines.push(`    ${pName}: ${pName}Port;`);
+        lines.push(`    ${pName}: ${portInterfaceName(pName)};`);
       }
       lines.push("  };");
     }
@@ -132,7 +136,7 @@ export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
   if (spec.ports && Object.keys(spec.ports).length > 0) {
     const portEntries = Object.keys(spec.ports)
       .sort()
-      .map((p) => `  ${p}: ${p}Port;`);
+      .map((p) => `  ${p}: ${portInterfaceName(p)};`);
     out.push(`export interface ServicePorts {\n${portEntries.join("\n")}\n}\n`);
   }
 

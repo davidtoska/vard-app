@@ -97,7 +97,6 @@ export const SRV_SPEC: SrvSpec = {
         },
         "created_by_id": {
           "type": "uuid",
-          "nullable": false,
           "system": true,
           "references": {
             "entity": "User",
@@ -204,7 +203,6 @@ export const SRV_SPEC: SrvSpec = {
         },
         "created_by_id": {
           "type": "uuid",
-          "nullable": false,
           "system": true,
           "references": {
             "entity": "User",
@@ -581,10 +579,10 @@ export const SRV_SPEC: SrvSpec = {
         "forbid": []
       },
       "clients": [
-        "web",
-        "mobile",
         "admin",
-        "mcp_agent"
+        "mcp_agent",
+        "mobile",
+        "web"
       ],
       "fields": [
         "id",
@@ -676,8 +674,8 @@ export const SRV_SPEC: SrvSpec = {
         "forbid": []
       },
       "clients": [
-        "web",
-        "admin"
+        "admin",
+        "web"
       ],
       "idempotency": "required",
       "input": {
@@ -742,10 +740,10 @@ export const SRV_SPEC: SrvSpec = {
         "forbid": []
       },
       "clients": [
-        "web",
-        "mobile",
         "admin",
-        "mcp_agent"
+        "mcp_agent",
+        "mobile",
+        "web"
       ],
       "idempotency": "optional",
       "input": {
@@ -854,6 +852,16 @@ export interface ViewExecContext {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const REGEX_CACHE = new Map<string, RegExp>();
+
+function getCompiledRegex(pattern: string): RegExp {
+  let cached = REGEX_CACHE.get(pattern);
+  if (!cached) {
+    cached = new RegExp(pattern);
+    REGEX_CACHE.set(pattern, cached);
+  }
+  return cached;
+}
 
 function validateScalarValue(
   name: string,
@@ -900,7 +908,7 @@ function validateScalarValue(
         if (def.constraints?.max_len !== undefined && val.length > def.constraints.max_len) {
           errors.push({ field: name, message: `Maximum length is ${def.constraints.max_len}.` });
         }
-        if (def.constraints?.pattern !== undefined && !new RegExp(def.constraints.pattern).test(val)) {
+        if (def.constraints?.pattern !== undefined && !getCompiledRegex(def.constraints.pattern).test(val)) {
           errors.push({ field: name, message: `Value does not match required pattern.` });
         }
       }
@@ -1010,13 +1018,47 @@ export async function executeView<T = Record<string, unknown>>(
       `Client "${ctx.clientId}" is not allowed to call view "${viewName}".`,
     );
   }
-  // 2. Param validation & defaults
+  // 2. Param & request-envelope validation & defaults
   const rawParams = (req.params ?? {}) as Record<string, unknown>;
+  if (typeof rawParams !== "object" || rawParams === null || Array.isArray(rawParams)) {
+    throw new SrvDomainError("ValidationError", 422, "View params must be a JSON object.");
+  }
   const params = view.params ? applyFieldDefaults(view.params, rawParams) : rawParams;
   if (view.params) {
     const errs = validateFieldValues(view.params, params, SRV_SPEC.types);
     if (errs.length > 0) {
       throw new SrvDomainError("ValidationError", 422, "Invalid view parameters.", errs);
+    }
+  }
+  if (req.limit !== undefined && (typeof req.limit !== "number" || !Number.isInteger(req.limit) || req.limit < 1)) {
+    throw new SrvDomainError("ValidationError", 422, "limit must be a positive integer.", [
+      { field: "limit", message: "Expected an integer >= 1." },
+    ]);
+  }
+  if (req.cursor !== undefined && typeof req.cursor !== "string") {
+    throw new SrvDomainError("ValidationError", 422, "cursor must be a string.", [
+      { field: "cursor", message: "Expected a string." },
+    ]);
+  }
+  if (req.sort_by !== undefined) {
+    if (!Array.isArray(req.sort_by)) {
+      throw new SrvDomainError("ValidationError", 422, "sort_by must be an array.", [
+        { field: "sort_by", message: "Expected an array of { field, dir }." },
+      ]);
+    }
+    const allowedSort = new Set(view.sort_by ?? ["id"]);
+    for (let i = 0; i < req.sort_by.length; i++) {
+      const s = req.sort_by[i];
+      if (!s || typeof s !== "object" || typeof s.field !== "string" || !allowedSort.has(s.field)) {
+        throw new SrvDomainError("ValidationError", 422, `Invalid sort_by field on view "${viewName}".`, [
+          { field: `sort_by[${i}].field`, message: `Allowed sort fields: ${[...allowedSort].join(", ")}.` },
+        ]);
+      }
+      if (s.dir !== "asc" && s.dir !== "desc") {
+        throw new SrvDomainError("ValidationError", 422, "Invalid sort_by direction.", [
+          { field: `sort_by[${i}].dir`, message: 'Expected "asc" or "desc".' },
+        ]);
+      }
     }
   }
   // 3. View access policy check (view.access cannot use exists — fail closed!)
@@ -1035,20 +1077,29 @@ export async function executeView<T = Record<string, unknown>>(
     throw new SrvDomainError("Forbidden", 403, `Actor is not allowed to access view "${viewName}".`);
   }
   // 4. Execute Guarded CTE query
-  const result = await executeViewQuery(
-    db,
-    SRV_SPEC,
-    viewName,
-    {
-      params,
-      sort_by: req.sort_by,
-      cursor: req.cursor,
-      limit: req.limit,
-      extra_where: req.extra_where,
-    },
-    ctx.actor,
-  );
-  return result as unknown as T;
+  try {
+    const result = await executeViewQuery(
+      db,
+      SRV_SPEC,
+      viewName,
+      {
+        params,
+        sort_by: req.sort_by,
+        cursor: req.cursor,
+        limit: req.limit,
+        extra_where: req.extra_where,
+      },
+      ctx.actor,
+    );
+    return result as unknown as T;
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes("cursor") || err.message.includes("JSON"))) {
+      throw new SrvDomainError("ValidationError", 422, "Invalid pagination cursor.", [
+        { field: "cursor", message: "Cursor could not be decoded." },
+      ]);
+    }
+    throw err;
+  }
 }
 
 export const views = {

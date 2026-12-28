@@ -394,7 +394,11 @@ describe("@srv/sql Guarded CTE & Security Matrix", () => {
     const ddl = generateDDL(spec, "sqlite");
     expect(ddl).toContain("ON DELETE CASCADE");
     expect(ddl).toContain("CHECK (\"status\" IN ('open', 'secret'))");
+    expect(ddl).toContain("CHECK (\"role\" IN ('member', 'admin'))");
     expect(ddl).toContain("chk_child_non_negative_score");
+
+    const pgDdl = generateDDL(spec, "postgres");
+    expect(pgDdl).toContain("CHECK (\"role\" IN ('member', 'admin'))");
 
     const db = createSqliteAdapter(":memory:");
     await db.exec!(ddl);
@@ -419,15 +423,18 @@ describe("@srv/sql Guarded CTE & Security Matrix", () => {
       ),
     ).rejects.toThrow(/CHECK constraint/);
 
-    for (const [id, label, status, score, note] of [
-      ["c1", "One", "open", 10, "hidden-1"],
-      ["c2", "Two", "open", 30, "hidden-2"],
-      ["c3", "Three", "open", 20, "hidden-3"],
-      ["c4", "Secret", "secret", 99, "hidden-4"],
+    for (const [id, parentId, label, status, score, note] of [
+      ["c1", "p1", "One", "open", 10, "hidden-1"],
+      ["c2", "p1", "Two", "open", 30, "hidden-2"],
+      ["c3", "p1", "Three", "open", 20, "hidden-3"],
+      ["c4", "p1", "Secret", "secret", 99, "hidden-4"],
+      ["c5", "p2", "P2-Low", "open", 5, "hidden-5"],
+      ["c6", "p2", "P2-High", "open", 50, "hidden-6"],
+      ["c7", "p2", "P2-Mid", "open", 25, "hidden-7"],
     ] as const) {
       await db.execute(
-        `INSERT INTO "child" (id, created_at, updated_at, version, created_by_id, parent_id, label, status, score, private_note) VALUES (?, ?, ?, 1, 'u1', 'p1', ?, ?, ?, ?)`,
-        [id, now, now, label, status, score, note],
+        `INSERT INTO "child" (id, created_at, updated_at, version, created_by_id, parent_id, label, status, score, private_note) VALUES (?, ?, ?, 1, 'u1', ?, ?, ?, ?, ?)`,
+        [id, now, now, parentId, label, status, score, note],
       );
     }
 
@@ -443,6 +450,21 @@ describe("@srv/sql Guarded CTE & Security Matrix", () => {
     const children = p1Res.items[0]!.children as Array<Record<string, unknown>>;
     expect(children.map((c) => c.id)).toEqual(["c2", "c3"]);
     expect(children.every((c) => !("private_note" in c))).toBe(true);
+
+    // SQL ROW_NUMBER() bounds EACH parent independently to limit=2
+    const bothRes = await executeViewQuery(
+      db,
+      spec,
+      "parents",
+      { sort_by: [{ field: "closed_at", dir: "asc" }], limit: 10 },
+      { id: "u1", role: "member", kind: "user" },
+    );
+    expect((bothRes.items[0]!.children as Array<Record<string, unknown>>).map((c) => c.id)).toEqual(
+      ["c2", "c3"],
+    );
+    expect((bothRes.items[1]!.children as Array<Record<string, unknown>>).map((c) => c.id)).toEqual(
+      ["c6", "c7"],
+    );
 
     // NULL-safe cursor pagination: p1 (non-null closed_at) then p2 (NULL closed_at)
     const pg1 = await executeViewQuery(

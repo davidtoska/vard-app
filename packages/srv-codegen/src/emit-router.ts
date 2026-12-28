@@ -95,8 +95,11 @@ function parseIdempotencyKey(header: string | null): string | null {
 
 function convertRow(row: Record<string, unknown>, entity: EntityDef, dialect: DbExecutor["dialect"]): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
-  if (dialect === "sqlite") {
-    for (const [k, fdef] of Object.entries(entity.fields)) {
+  for (const [k, fdef] of Object.entries(entity.fields)) {
+    if (out[k] instanceof Date) {
+      out[k] = (out[k] as Date).toISOString();
+    }
+    if (dialect === "sqlite") {
       if (fdef.type === "bool" && k in out && out[k] !== null && out[k] !== undefined) {
         out[k] = out[k] === 1 || out[k] === true;
       }
@@ -112,14 +115,20 @@ function convertRow(row: Record<string, unknown>, entity: EntityDef, dialect: Db
   return out;
 }
 
-function isCheckConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
+function mapDbError(err: unknown): Response | null {
+  if (!err || typeof err !== "object") return null;
   const rec = err as { code?: unknown; message?: unknown };
-  if (rec.code === "23514") return true;
-  if (typeof rec.message === "string" && rec.message.includes("CHECK constraint failed")) {
-    return true;
+  const msg = typeof rec.message === "string" ? rec.message : "";
+  if (rec.code === "23514" || msg.includes("CHECK constraint failed")) {
+    return problemResponse(422, "InvariantViolation", "Database constraint check failed.");
   }
-  return false;
+  if (rec.code === "23505" || msg.includes("UNIQUE constraint failed")) {
+    return problemResponse(409, "UniqueConflict", "A record with this unique value already exists.");
+  }
+  if (rec.code === "23503" || msg.includes("FOREIGN KEY constraint failed")) {
+    return problemResponse(422, "ForeignKeyViolation", "Referenced record constraint failed.");
+  }
+  return null;
 }
 
 function resolveAnonymousAuth(allowedClients?: string[]): AuthResult | null {
@@ -515,20 +524,34 @@ export function createServer(config: ServerConfig): { fetch(req: Request): Promi
         if (clientDef.actor_kind !== auth.actor.kind) {
           return problemResponse(403, "ActorKindNotAllowed", "Actor kind does not match client profile.");
         }
-        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-        const result = await executeView(db, viewName, body, {
-          actor: auth.actor,
-          clientId: auth.clientId,
-        });
+        const rawBody = await req.json().catch(() => ({}));
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+          return problemResponse(422, "ValidationError", "Request body must be a JSON object.");
+        }
+        const body = rawBody as Record<string, unknown>;
+        // Security: NEVER forward untrusted extra_where from HTTP bodies!
+        const result = await executeView(
+          db,
+          viewName,
+          {
+            params: body.params as Record<string, unknown> | undefined,
+            sort_by: body.sort_by as Array<{ field: string; dir: "asc" | "desc" }> | undefined,
+            cursor: body.cursor as string | undefined,
+            limit: body.limit as number | undefined,
+          },
+          {
+            actor: auth.actor,
+            clientId: auth.clientId,
+          },
+        );
         return jsonResponse(result);
       } catch (err) {
         if (err instanceof SrvDomainError) {
           return problemResponse(err.httpStatus, err.code, err.message, err.fieldErrors);
         }
-        if (isCheckConstraintError(err)) {
-          return problemResponse(422, "InvariantViolation", "Database constraint check failed.");
-        }
-        return problemResponse(500, "InternalError", err instanceof Error ? err.message : "Internal error");
+        const mapped = mapDbError(err);
+        if (mapped) return mapped;
+        return problemResponse(500, "InternalError", "An unexpected internal error occurred.");
       }
     }
 
@@ -889,10 +912,9 @@ export function createServer(config: ServerConfig): { fetch(req: Request): Promi
         if (err instanceof SrvDomainError) {
           return problemResponse(err.httpStatus, err.code, err.message, err.fieldErrors);
         }
-        if (isCheckConstraintError(err)) {
-          return problemResponse(422, "InvariantViolation", "Database constraint check failed.");
-        }
-        return problemResponse(500, "InternalError", err instanceof Error ? err.message : "Internal error");
+        const mapped = mapDbError(err);
+        if (mapped) return mapped;
+        return problemResponse(500, "InternalError", "An unexpected internal error occurred.");
       }
     }
 

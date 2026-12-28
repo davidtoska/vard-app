@@ -68,6 +68,7 @@ function convertFieldValue(
   dialect: SqlDialect,
 ): unknown {
   if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
   if (!fieldDef) return value;
   if (fieldDef.type === "bool" && dialect === "sqlite") {
     return value === 1 || value === true;
@@ -91,7 +92,7 @@ const OP_SQL: Record<string, string> = {
   gte: ">=",
 };
 
-function compileGuardedSelect(
+function compileGuardedCteParts(
   spec: SrvSpec,
   entityName: string,
   entity: EntityDef,
@@ -100,11 +101,8 @@ function compileGuardedSelect(
   requestedFields: string[],
   neededColumns: Set<string>,
   buildRowScopeSql: ((collector: ParamCollector, hopCounter: { value: number }) => string) | null,
-  buildOuterWheres: (collector: ParamCollector) => string[],
-  sortFields: Array<{ field: string; dir: "asc" | "desc" }>,
-  limitPlusOne: number | null,
   collector: ParamCollector,
-): { sql: string; protectedFields: string[] } {
+): { cteSql: string; outerCols: string[]; protectedFields: string[] } {
   const fieldPolicies = entity.visibility.fields ?? {};
   const protectedFields: string[] = [];
   const cteCols: string[] = [];
@@ -162,7 +160,36 @@ function compileGuardedSelect(
   const rowScopeSql = buildRowScopeSql ? buildRowScopeSql(collector, hopCounter) : null;
 
   const innerWhere = rowScopeSql ? `(${rowPolicySql} AND ${rowScopeSql})` : rowPolicySql;
-  const cte = `WITH "_guarded" AS (\n  SELECT\n    ${cteCols.join(",\n    ")}\n  FROM ${quoteIdent(entity.table)} "_t"\n  WHERE ${innerWhere}\n)`;
+  const cteSql = `WITH "_guarded" AS (\n  SELECT\n    ${cteCols.join(",\n    ")}\n  FROM ${quoteIdent(entity.table)} "_t"\n  WHERE ${innerWhere}\n)`;
+  void entityName;
+  return { cteSql, outerCols, protectedFields };
+}
+
+function compileGuardedSelect(
+  spec: SrvSpec,
+  entityName: string,
+  entity: EntityDef,
+  actor: RuntimeActor,
+  params: Record<string, unknown>,
+  requestedFields: string[],
+  neededColumns: Set<string>,
+  buildRowScopeSql: ((collector: ParamCollector, hopCounter: { value: number }) => string) | null,
+  buildOuterWheres: (collector: ParamCollector) => string[],
+  sortFields: Array<{ field: string; dir: "asc" | "desc" }>,
+  limitPlusOne: number | null,
+  collector: ParamCollector,
+): { sql: string; protectedFields: string[] } {
+  const { cteSql, outerCols, protectedFields } = compileGuardedCteParts(
+    spec,
+    entityName,
+    entity,
+    actor,
+    params,
+    requestedFields,
+    neededColumns,
+    buildRowScopeSql,
+    collector,
+  );
 
   // 3. Outer WHERE params (collected third — strictly after CTE params!)
   const outerWheres = buildOuterWheres(collector);
@@ -177,8 +204,7 @@ function compileGuardedSelect(
   // 4. LIMIT param (collected last)
   const limitSql = limitPlusOne !== null ? `\nLIMIT ${collector.add(limitPlusOne)}` : "";
 
-  const sql = `${cte}\nSELECT ${outerCols.join(", ")}\nFROM "_guarded"${outerWhereSql}${orderSql}${limitSql}`;
-  void entityName;
+  const sql = `${cteSql}\nSELECT ${outerCols.join(", ")}\nFROM "_guarded"${outerWhereSql}${orderSql}${limitSql}`;
   return { sql, protectedFields };
 }
 
@@ -448,8 +474,9 @@ async function resolveIncludes(
         }
       }
 
+      const perParentLimit = incDef.limit ?? 50;
       const collector = new ParamCollector(db.dialect);
-      const { sql, protectedFields } = compileGuardedSelect(
+      const { cteSql, outerCols, protectedFields } = compileGuardedCteParts(
         spec,
         rel.target,
         targetEntity,
@@ -458,13 +485,19 @@ async function resolveIncludes(
         incDef.fields,
         needed,
         null,
-        (c) => [
-          `${quoteIdent(rel.foreign_key)} IN (${parentIds.map((id) => c.add(id)).join(", ")})`,
-        ],
-        sortFields,
-        null,
         collector,
       );
+      const fkCol = quoteIdent(rel.foreign_key);
+      const fkPhs = parentIds.map((id) => collector.add(id)).join(", ");
+      const orderParts = sortFields.map(
+        (s) => `${quoteIdent(s.field)} ${s.dir.toUpperCase()} NULLS LAST`,
+      );
+      if (!sortFields.some((s) => s.field === "id")) {
+        orderParts.push(`"id" ASC`);
+      }
+      const orderExpr = orderParts.join(", ");
+      const limitPh = collector.add(perParentLimit);
+      const sql = `${cteSql}\nSELECT ${outerCols.join(", ")}\nFROM (\n  SELECT ${outerCols.join(", ")}, ROW_NUMBER() OVER (PARTITION BY ${fkCol} ORDER BY ${orderExpr}) AS "__srv_rn"\n  FROM "_guarded"\n  WHERE ${fkCol} IN (${fkPhs})\n) "_ranked"\nWHERE "_ranked"."__srv_rn" <= ${limitPh}\nORDER BY ${orderExpr}`;
       const targetRawRows = await db.query<Record<string, unknown>>(sql, collector.values);
       const protSet = new Set(protectedFields);
       const targetMatRows = targetRawRows.map((tr) =>
@@ -485,7 +518,6 @@ async function resolveIncludes(
         );
       }
 
-      const perParentLimit = incDef.limit ?? 50;
       const grouped = new Map<string, Record<string, unknown>[]>();
       for (let j = 0; j < targetRawRows.length; j++) {
         const tr = targetRawRows[j]!;
@@ -500,9 +532,7 @@ async function resolveIncludes(
           bucket = [];
           grouped.set(pid, bucket);
         }
-        if (bucket.length < perParentLimit) {
-          bucket.push(targetMatRows[j]!);
-        }
+        bucket.push(targetMatRows[j]!);
       }
 
       for (let i = 0; i < rawRows.length; i++) {

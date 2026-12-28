@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS "user" (
   "version" INTEGER NOT NULL DEFAULT 1,
   "email" TEXT NOT NULL UNIQUE,
   "name" TEXT NOT NULL,
-  "role" TEXT NOT NULL DEFAULT 'member'
+  "role" TEXT NOT NULL DEFAULT 'member',
+  CHECK ("role" IN ('viewer', 'member', 'admin'))
 );
 
 CREATE TABLE IF NOT EXISTS "project" (

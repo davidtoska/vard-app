@@ -106,6 +106,25 @@ function isEntityInput(def: ServiceDefinition | SrvSpec): def is ServiceDefiniti
   return !("format" in def && def.format === "srv/1");
 }
 
+function assertUniqueNames(
+  items: ReadonlyArray<{ name: string }> | undefined,
+  kind: string,
+  section: string,
+): void {
+  if (!items) return;
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.name)) {
+      throw new Error(`Duplicate ${kind} name "${item.name}" in defineService().${section}.`);
+    }
+    seen.add(item.name);
+  }
+}
+
+function uniqueSorted(values: string[]): string[] {
+  return [...new Set(values)].sort();
+}
+
 /**
  * Desugars an authoring ServiceDefinition into a canonical, code-free srv/1 SrvSpec.
  * Applies all 8 golden conventions deterministically.
@@ -115,6 +134,13 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     return def;
   }
 
+  assertUniqueNames(def.types, "enum type", "types");
+  assertUniqueNames(def.entities, "entity", "entities");
+  assertUniqueNames(def.views, "view", "views");
+  assertUniqueNames(def.commands, "command", "commands");
+  assertUniqueNames(def.events, "event", "events");
+  assertUniqueNames(def.ports, "port", "ports");
+
   const enumNames = new Set((def.types ?? []).map((t) => t.name));
   const choiceSets: Record<string, ChoiceSetDef> = {};
 
@@ -123,11 +149,10 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     if (!existing) {
       choiceSets[key] = {
         key,
-        managed_by_roles: managedByRoles ? [...managedByRoles] : ["admin"],
+        managed_by_roles: uniqueSorted(managedByRoles ? [...managedByRoles] : ["admin"]),
       };
     } else if (managedByRoles && managedByRoles.length > 0) {
-      const merged = new Set([...existing.managed_by_roles, ...managedByRoles]);
-      existing.managed_by_roles = [...merged].sort();
+      existing.managed_by_roles = uniqueSorted([...existing.managed_by_roles, ...managedByRoles]);
     }
   };
 
@@ -138,7 +163,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     .sort();
 
   const resolveClients = (explicit?: string[]): string[] =>
-    explicit ? [...explicit] : [...defaultClients];
+    explicit ? uniqueSorted(explicit) : [...defaultClients];
 
   // Collect enum types
   const types: Record<string, { kind: "enum"; values: string[] }> = {};
@@ -236,11 +261,19 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     const relations: Record<string, RelationDef> = {};
     const indexes: IndexDef[] = [];
 
+    const explicitSingleColIndexes = new Set<string>();
+    if (ent.indexes) {
+      for (const idx of ent.indexes) {
+        if (idx.fields.length === 1 && idx.fields[0]) {
+          explicitSingleColIndexes.add(idx.fields[0]);
+        }
+      }
+    }
+
     const trackCreator = ent.track_creator !== false && ent.name !== "User";
     if (trackCreator) {
       fields.created_by_id = {
         type: "uuid",
-        nullable: false,
         system: true,
         references: { entity: "User", field: "id" },
       };
@@ -249,7 +282,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
         target: "User",
         foreign_key: "created_by_id",
       };
-      indexes.push({ fields: ["created_by_id"] });
+      if (!explicitSingleColIndexes.has("created_by_id")) {
+        indexes.push({ fields: ["created_by_id"] });
+      }
     }
 
     for (const [fname, fb] of Object.entries(ent.fields)) {
@@ -268,7 +303,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
             ...(fb._data.onDelete ? { on_delete: fb._data.onDelete } : {}),
           };
         }
-        indexes.push({ fields: [fname] });
+        if (!explicitSingleColIndexes.has(fname)) {
+          indexes.push({ fields: [fname] });
+        }
       } else if (
         fb._data.isRef &&
         fb._data.refTargetName &&
@@ -285,7 +322,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
             ...(fb._data.onDelete ? { on_delete: fb._data.onDelete } : {}),
           };
         }
-        indexes.push({ fields: [fname] });
+        if (!explicitSingleColIndexes.has(fname)) {
+          indexes.push({ fields: [fname] });
+        }
       }
 
       fields[fname] = fdef;
@@ -428,9 +467,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
       input,
       output,
       errors: c.errors ? { ...c.errors } : {},
-      reads: (c.reads ?? []).map(entityName),
-      writes: (c.writes ?? []).map(entityName),
-      emits: (c.emits ?? []).map((ev) => (typeof ev === "string" ? ev : ev.name)),
+      reads: uniqueSorted((c.reads ?? []).map(entityName)),
+      writes: uniqueSorted((c.writes ?? []).map(entityName)),
+      emits: uniqueSorted((c.emits ?? []).map((ev) => (typeof ev === "string" ? ev : ev.name))),
     };
 
     if (c.target) {
@@ -450,7 +489,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     }
 
     if (c.uses_ports && c.uses_ports.length > 0) {
-      cmdDef.uses_ports = c.uses_ports.map((p) => (typeof p === "string" ? p : p.name));
+      cmdDef.uses_ports = uniqueSorted(
+        c.uses_ports.map((p) => (typeof p === "string" ? p : p.name)),
+      );
     }
 
     commands[c.name] = cmdDef;

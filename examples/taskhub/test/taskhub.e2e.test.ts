@@ -461,4 +461,41 @@ describe("TaskHub AI-Native Guardrails: gen/testing.ts & srv test-auth", () => {
     expect(report?.snapshotStatus).toBe("matched");
     expect(report?.invariants.every((i) => i.ok)).toBe(true);
   });
+
+  it("ignores untrusted extra_where from HTTP view requests and rejects invalid sort_by or cursor with 422", async () => {
+    const { db, server } = await createTaskHubApp({ seed: true });
+    const postView = (body: unknown) =>
+      server.fetch(
+        new Request("http://taskhub.test/v1/views/projectTasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-session-token": "sess-member-web" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    // Injecting extra_where over HTTP must be ignored (all 4 rows returned instead of filtered)
+    const injected = await postView({
+      params: { project_id: "p-1" },
+      extra_where: [{ field: "title", op: "eq", value: "nonexistent-title" }],
+    });
+    expect(injected.status).toBe(200);
+    const injBody = (await injected.json()) as { items: unknown[] };
+    expect(injBody.items).toHaveLength(4);
+
+    // Invalid sort_by returns 422 ValidationError
+    const badSort = await postView({
+      params: { project_id: "p-1" },
+      sort_by: [{ field: "internal_cost_cents", dir: "desc" }],
+    });
+    expect(badSort.status).toBe(422);
+
+    // Malformed cursor returns 422 ValidationError
+    const badCursor = await postView({
+      params: { project_id: "p-1" },
+      cursor: "!!!not-base64-json!!!",
+    });
+    expect(badCursor.status).toBe(422);
+
+    await db.close();
+  });
 });

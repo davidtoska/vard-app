@@ -86,7 +86,6 @@
         },
         "created_by_id": {
           "type": "uuid",
-          "nullable": false,
           "system": true,
           "references": {
             "entity": "User",
@@ -193,7 +192,6 @@
         },
         "created_by_id": {
           "type": "uuid",
-          "nullable": false,
           "system": true,
           "references": {
             "entity": "User",
@@ -570,10 +568,10 @@
         "forbid": []
       },
       "clients": [
-        "web",
-        "mobile",
         "admin",
-        "mcp_agent"
+        "mcp_agent",
+        "mobile",
+        "web"
       ],
       "fields": [
         "id",
@@ -665,8 +663,8 @@
         "forbid": []
       },
       "clients": [
-        "web",
-        "admin"
+        "admin",
+        "web"
       ],
       "idempotency": "required",
       "input": {
@@ -731,10 +729,10 @@
         "forbid": []
       },
       "clients": [
-        "web",
-        "mobile",
         "admin",
-        "mcp_agent"
+        "mcp_agent",
+        "mobile",
+        "web"
       ],
       "idempotency": "optional",
       "input": {

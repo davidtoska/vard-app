@@ -8,8 +8,13 @@ export interface ClientConfig {
   onInvalidate?: (viewNames: string[]) => void;
 }
 
+export interface ViewCallOptions {
+  signal?: AbortSignal;
+}
+
 export interface CommandCallOptions {
   idempotencyKey?: string;
+  signal?: AbortSignal;
 }
 
 export class SrvClientError extends Error {
@@ -72,10 +77,10 @@ export function createWebClient(config: ClientConfig) {
 
   return {
     views: {
-    myAssignedTasks: (req: MyAssignedTasksRequest = {}): Promise<MyAssignedTasksResponse> =>
-      request<MyAssignedTasksResponse>("/v1/views/myAssignedTasks", { method: "POST", body: JSON.stringify(req) }),
-    projectTasks: (req: ProjectTasksRequest): Promise<ProjectTasksResponse> =>
-      request<ProjectTasksResponse>("/v1/views/projectTasks", { method: "POST", body: JSON.stringify(req) }),
+    myAssignedTasks: (req: MyAssignedTasksRequest = {}, opts?: ViewCallOptions): Promise<MyAssignedTasksResponse> =>
+      request<MyAssignedTasksResponse>("/v1/views/myAssignedTasks", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
+    projectTasks: (req: ProjectTasksRequest, opts?: ViewCallOptions): Promise<ProjectTasksResponse> =>
+      request<ProjectTasksResponse>("/v1/views/projectTasks", { method: "POST", body: JSON.stringify(req), signal: opts?.signal }),
     },
     commands: {
     archiveTask: async (input: ArchiveTaskInput, opts?: CommandCallOptions): Promise<ArchiveTaskResponse> => {
@@ -84,7 +89,7 @@ export function createWebClient(config: ClientConfig) {
       headers["Idempotency-Key"] = `"${idemKey}"`;
       return request<ArchiveTaskResponse>(
         "/v1/commands/archiveTask",
-        { method: "POST", body: JSON.stringify(input), headers },
+        { method: "POST", body: JSON.stringify(input), headers, signal: opts?.signal },
         true,
       );
     },
@@ -94,27 +99,28 @@ export function createWebClient(config: ClientConfig) {
       headers["Idempotency-Key"] = `"${idemKey}"`;
       return request<CreateTaskResponse>(
         "/v1/commands/createTask",
-        { method: "POST", body: JSON.stringify(input), headers },
+        { method: "POST", body: JSON.stringify(input), headers, signal: opts?.signal },
         true,
       );
     },
     },
     options: {
-      list: (setKey: string, includeArchived = false): Promise<{ items: SrvOptionRow[] }> =>
+      list: (setKey: string, includeArchived = false, opts?: ViewCallOptions): Promise<{ items: SrvOptionRow[] }> =>
         request<{ items: SrvOptionRow[] }>(
           `/v1/system/options/${encodeURIComponent(setKey)}${includeArchived ? "?include_archived=true" : ""}`,
-          { method: "GET" },
+          { method: "GET", signal: opts?.signal },
         ),
-      create: (input: { set_key: string; key: string; label: string; color?: string | null; sort_order?: number }): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/create", { method: "POST", body: JSON.stringify(input) }),
-      update: (input: { id: string; label?: string; color?: string | null; sort_order?: number }): Promise<SrvOptionRow> =>
-        request<SrvOptionRow>("/v1/system/options/update", { method: "POST", body: JSON.stringify(input) }),
-      reorder: (input: { set_key: string; ordered_ids: string[] }): Promise<{ ok: boolean }> =>
-        request<{ ok: boolean }>("/v1/system/options/reorder", { method: "POST", body: JSON.stringify(input) }),
-      archive: (input: { id: string }): Promise<{ id: string; set_key: string; active: boolean }> =>
+      create: (input: { set_key: string; key: string; label: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
+        request<SrvOptionRow>("/v1/system/options/create", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      update: (input: { id: string; label?: string; color?: string | null; sort_order?: number }, opts?: ViewCallOptions): Promise<SrvOptionRow> =>
+        request<SrvOptionRow>("/v1/system/options/update", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      reorder: (input: { set_key: string; ordered_ids: string[] }, opts?: ViewCallOptions): Promise<{ ok: boolean }> =>
+        request<{ ok: boolean }>("/v1/system/options/reorder", { method: "POST", body: JSON.stringify(input), signal: opts?.signal }),
+      archive: (input: { id: string }, opts?: ViewCallOptions): Promise<{ id: string; set_key: string; active: boolean }> =>
         request<{ id: string; set_key: string; active: boolean }>("/v1/system/options/archive", {
           method: "POST",
           body: JSON.stringify(input),
+          signal: opts?.signal,
         }),
     },
   };

@@ -23,7 +23,7 @@ export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
 
 export interface ArchiveTaskContext {
   actor: Actor;
-  client: "web" | "admin";
+  client: "admin" | "web";
   target: {
     task: TaskRow;
   };
@@ -42,7 +42,7 @@ export type ArchiveTaskHandler = (
 
 export interface CreateTaskContext {
   actor: Actor;
-  client: "web" | "mobile" | "admin" | "mcp_agent";
+  client: "admin" | "mcp_agent" | "mobile" | "web";
   target: {
     project: ProjectRow;
   };

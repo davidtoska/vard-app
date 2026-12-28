@@ -419,4 +419,213 @@ describe("@srv/format diffSpecs", () => {
     expect(diff.hasBreakingContractChanges).toBe(true);
     expect(diff.hasSecurityReviewChanges).toBe(true);
   });
+
+  it("catches ExprIR roles, actor kinds, enum values, type mismatches, ordering errors, alias footguns, and view.access exists", () => {
+    const spec = baseSpec();
+    spec.types = { Status: { kind: "enum", values: ["open", "closed"] } };
+    spec.entities.Item!.fields.status = { type: "Status", default: "open" };
+    spec.entities.Item!.fields.active = { type: "bool", default: true };
+    spec.entities.Item!.fields.count = { type: "int", default: 0 };
+    spec.entities.Item!.visibility.row.permit.push(
+      { op: "eq", left: { var: "actor.role" }, right: { lit: "admn" } },
+      { op: "eq", left: { var: "actor.kind" }, right: { lit: "agnt" } },
+      { op: "eq", left: { var: "row.status" }, right: { lit: "opne" } },
+      { op: "eq", left: { var: "row.active" }, right: { lit: 42 } },
+      { op: "gt", left: { var: "row.active" }, right: { lit: true } },
+      { op: "in", left: { var: "row.count" }, right: { var: "row.count" } },
+      {
+        op: "exists",
+        relation: "owner",
+        alias: "o",
+        where: {
+          op: "and",
+          args: [
+            { op: "eq", left: { var: "o.id" }, right: { lit: "o.id" } },
+            {
+              op: "exists",
+              root: "o",
+              relation: "owner",
+              alias: "o",
+              where: { lit: true },
+            },
+          ],
+        },
+      },
+    );
+    spec.views.listItems!.access.permit.push({
+      op: "exists",
+      relation: "owner",
+      alias: "u",
+      where: { op: "eq", left: { var: "u.id" }, right: { var: "actor.id" } },
+    });
+
+    const res = validateSpec(spec);
+    expect(res.valid).toBe(false);
+    const byCode = (code: string) => res.errors.find((e) => e.code === code);
+    expect(byCode("UNKNOWN_ROLE")?.message).toContain('Did you mean "admin"?');
+    expect(byCode("UNKNOWN_ACTOR_KIND")?.message).toContain('Did you mean "agent"?');
+    expect(byCode("UNKNOWN_ENUM_VALUE")?.message).toContain('Did you mean "open"?');
+    expect(byCode("TYPE_MISMATCH")).toBeDefined();
+    expect(byCode("INVALID_ORDERING_TYPE")).toBeDefined();
+    expect(byCode("INVALID_IN_RIGHT_OPERAND")).toBeDefined();
+    expect(byCode("LIKELY_UNBOUND_ALIAS_LITERAL")).toBeDefined();
+    expect(byCode("DUPLICATE_EXISTS_ALIAS")).toBeDefined();
+    expect(byCode("EXISTS_NOT_ALLOWED_IN_VIEW_ACCESS")).toBeDefined();
+  });
+
+  it("catches invalid defaults, constraint ranges, duplicates, table collisions, circular required FKs, on_delete set_null, has_many mismatch, include depth, and view/command contract errors", () => {
+    const spec = baseSpec();
+    spec.auth.roles.push("admin"); // duplicate
+    spec.types = { Mode: { kind: "enum", values: ["fast", "fast"] } };
+    spec.entities.Item!.fields.score = {
+      type: "int",
+      default: 99,
+      constraints: { min: 10, max: 5 },
+    };
+    spec.entities.Item!.fields.mode = { type: "Mode", default: "fst" };
+    spec.entities.Item!.fields.flag = { type: "bool", default: "yes" as unknown as boolean };
+    spec.entities.Item!.fields.meta = { type: "json" };
+    spec.entities.Item!.relations!.owner!.on_delete = "set_null"; // owner_id is not nullable
+    spec.entities.Item!.relations!.bad_hm = {
+      kind: "has_many",
+      target: "Item",
+      foreign_key: "owner_id", // references User, not Item
+    };
+    spec.entities.CycleA = {
+      table: "cycle_a",
+      fields: {
+        id: { type: "uuid", primary: true },
+        b_id: { type: "uuid", references: { entity: "CycleB", field: "id" } },
+      },
+      relations: { b: { kind: "belongs_to", target: "CycleB", foreign_key: "b_id" } },
+      visibility: { row: { permit: [{ lit: true }], forbid: [] } },
+    };
+    spec.entities.CycleB = {
+      table: "cycle_a", // duplicate table name!
+      fields: {
+        id: { type: "uuid", primary: true },
+        a_id: { type: "uuid", references: { entity: "CycleA", field: "id" } },
+      },
+      relations: { a: { kind: "belongs_to", target: "CycleA", foreign_key: "a_id" } },
+      visibility: { row: { permit: [{ lit: true }], forbid: [] } },
+    };
+    spec.views.listItems!.params = {
+      title_filter: { type: "int", optional: true },
+    };
+    spec.views.listItems!.where = [{ field: "title", op: "eq", param: "title_filter" }];
+    spec.views.listItems!.sort_by = ["meta"];
+    spec.views.listItems!.query_limits = { default_limit: 50, max_limit: 10, max_depth: 0 };
+    spec.commands.updateItem!.errors.BadStatus = 200;
+    spec.commands.updateItem!.input.expected_version = { type: "string" };
+    spec.commands.updateItem!.input.item_id = { type: "int" };
+    spec.commands.updateItem!.idempotency_ttl_seconds = 0;
+
+    const res = validateSpec(spec);
+    expect(res.valid).toBe(false);
+    const codes = new Set(res.errors.map((e) => e.code));
+    expect(codes.has("DUPLICATE_VALUE")).toBe(true);
+    expect(codes.has("DUPLICATE_TABLE_NAME")).toBe(true);
+    expect(codes.has("INVALID_CONSTRAINT_RANGE")).toBe(true);
+    expect(codes.has("INVALID_DEFAULT_CONSTRAINT")).toBe(true);
+    expect(codes.has("UNKNOWN_ENUM_VALUE")).toBe(true);
+    expect(codes.has("INVALID_DEFAULT_TYPE")).toBe(true);
+    expect(codes.has("INVALID_ON_DELETE_SET_NULL")).toBe(true);
+    expect(codes.has("HAS_MANY_FK_MISMATCH")).toBe(true);
+    expect(codes.has("CIRCULAR_REQUIRED_FK")).toBe(true);
+    expect(codes.has("WHERE_OPTIONAL_MISMATCH")).toBe(true);
+    expect(codes.has("WHERE_TYPE_MISMATCH")).toBe(true);
+    expect(codes.has("UNSORTABLE_FIELD_TYPE")).toBe(true);
+    expect(codes.has("INVALID_QUERY_LIMITS")).toBe(true);
+    expect(codes.has("INCLUDE_DEPTH_EXCEEDS_MAX_DEPTH")).toBe(true);
+    expect(codes.has("INVALID_ERROR_STATUS")).toBe(true);
+    expect(codes.has("TARGET_BY_TYPE_MISMATCH")).toBe(true);
+    expect(codes.has("INVALID_OPTIMISTIC_LOCK_PARAM_TYPE")).toBe(true);
+    expect(codes.has("INVALID_IDEMPOTENCY_TTL")).toBe(true);
+  });
+
+  it("emits helpful compiler warnings for empty clients, anon mismatches, missing _id suffix, and protected PK", () => {
+    const spec = baseSpec();
+    spec.clients.anon = {
+      label: "Anon",
+      auth: "none",
+      actor_kind: "anonymous",
+      default_exposed: false,
+    };
+    spec.entities.Item!.fields.creator = {
+      type: "uuid",
+      references: { entity: "User", field: "id" },
+    };
+    spec.entities.Item!.visibility.fields = {
+      id: { permit: [{ lit: true }], forbid: [] },
+    };
+    spec.views.emptyView = {
+      from: "Item",
+      access: { permit: [{ lit: true }], forbid: [] },
+      clients: [],
+      fields: ["id"],
+    };
+    spec.views.publicWithoutAnon = {
+      from: "Item",
+      access: { permit: [{ lit: true }], forbid: [] },
+      clients: ["web"],
+      fields: ["id"],
+    };
+    spec.views.anonDenied = {
+      from: "Item",
+      access: {
+        permit: [{ op: "neq", left: { var: "actor.id" }, right: { lit: null } }],
+        forbid: [],
+      },
+      clients: ["anon"],
+      fields: ["id"],
+    };
+
+    const res = validateSpec(spec);
+    expect(res.valid).toBe(true);
+    const wCodes = new Set(res.warnings.map((w) => w.code));
+    expect(wCodes.has("FK_MISSING_ID_SUFFIX")).toBe(true);
+    expect(wCodes.has("PROTECTED_PRIMARY_KEY")).toBe(true);
+    expect(wCodes.has("EMPTY_CLIENTS")).toBe(true);
+    expect(wCodes.has("PUBLIC_POLICY_WITHOUT_ANON_CLIENT")).toBe(true);
+    expect(wCodes.has("ANON_CLIENT_DENIED_BY_POLICY")).toBe(true);
+  });
+
+  it("rejects incompatible field constraints (min/max on string, min_len/pattern on int, negative min_len)", () => {
+    const spec = baseSpec();
+    spec.entities.Item!.fields.label = {
+      type: "string",
+      constraints: { min: 1, max: 50 },
+    };
+    spec.entities.Item!.fields.count = {
+      type: "int",
+      constraints: { min_len: 1, pattern: "^\\d+$" },
+    };
+    spec.entities.Item!.fields.code = {
+      type: "string",
+      constraints: { min_len: -1 },
+    };
+
+    const res = validateSpec(spec);
+    expect(res.valid).toBe(false);
+    const labelErr = res.errors.find(
+      (e) =>
+        e.path === "$.entities.Item.fields.label.constraints" &&
+        e.code === "INCOMPATIBLE_FIELD_CONSTRAINT",
+    );
+    expect(labelErr?.message).toContain(".length(min, max)");
+    expect(
+      res.errors.some(
+        (e) =>
+          e.path === "$.entities.Item.fields.count.constraints" &&
+          e.code === "INCOMPATIBLE_FIELD_CONSTRAINT",
+      ),
+    ).toBe(true);
+    expect(
+      res.errors.some(
+        (e) =>
+          e.path === "$.entities.Item.fields.code.constraints" &&
+          e.code === "INVALID_CONSTRAINT_RANGE",
+      ),
+    ).toBe(true);
+  });
 });

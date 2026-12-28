@@ -147,7 +147,8 @@ export class SrvDomainError extends Error {
     for (const [pname, pdef] of Object.entries(vdef.params ?? {})) {
       const ts = fieldToTsType(pdef, spec);
       const isOpt = pdef.optional === true || pdef.nullable === true || pdef.default !== undefined;
-      paramLines.push(`  ${pname}${isOpt ? "?" : ""}: ${isOpt ? `${ts} | null` : ts};`);
+      const valType = pdef.nullable === true ? `${ts} | null` : ts;
+      paramLines.push(`  ${pname}${isOpt ? "?" : ""}: ${valType};`);
     }
     paramLines.push("}\n");
     out.push(paramLines.join("\n"));
@@ -204,7 +205,8 @@ export class SrvDomainError extends Error {
     for (const [k, fdef] of Object.entries(cdef.input)) {
       const ts = fieldToTsType(fdef, spec);
       const isOpt = fdef.optional === true || fdef.nullable === true || fdef.default !== undefined;
-      inLines.push(`  ${k}${isOpt ? "?" : ""}: ${isOpt ? `${ts} | null` : ts};`);
+      const valType = fdef.nullable === true ? `${ts} | null` : ts;
+      inLines.push(`  ${k}${isOpt ? "?" : ""}: ${valType};`);
     }
     inLines.push("}\n");
     out.push(inLines.join("\n"));

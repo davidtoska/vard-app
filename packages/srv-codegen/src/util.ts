@@ -90,6 +90,9 @@ export function fieldToJsonSchema(field: FieldDef, spec: SrvSpec): Record<string
     if (typeof itemSchema.type === "string") {
       itemSchema.type = [itemSchema.type, "null"];
     }
+    if (Array.isArray(itemSchema.enum) && !itemSchema.enum.includes(null)) {
+      itemSchema.enum = [...itemSchema.enum, null];
+    }
   }
   return itemSchema;
 }

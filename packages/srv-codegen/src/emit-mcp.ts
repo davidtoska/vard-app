@@ -31,6 +31,17 @@ export function emitMcpManifest(spec: SrvSpec): string {
             properties: paramProps,
             ...(required.length > 0 ? { required } : {}),
           },
+          sort_by: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                field: { type: "string", enum: vdef.sort_by ?? ["id"] },
+                dir: { type: "string", enum: ["asc", "desc"] },
+              },
+              required: ["field", "dir"],
+            },
+          },
           limit: {
             type: "integer",
             minimum: 1,

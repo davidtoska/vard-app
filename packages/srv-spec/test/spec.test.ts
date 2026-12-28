@@ -4,6 +4,7 @@ import {
   allow,
   command,
   defineService,
+  desugarPolicy,
   desugarService,
   e,
   entity,
@@ -345,5 +346,57 @@ describe("@srv/spec desugarService", () => {
       left: { var: "row.title" },
       right: { lit: "bar" },
     });
+  });
+
+  it("rejects duplicate declarations and canonicalizes sorted arrays without redundant nullable:false", () => {
+    const A = entity("Dup", {
+      fields: { x: f.string() },
+      visibility: { row: allow.authenticated() },
+    });
+    const B = entity("Dup", {
+      fields: { y: f.string() },
+      visibility: { row: allow.authenticated() },
+    });
+    expect(() =>
+      desugarService(
+        defineService({
+          service: { id: "acme.dup", name: "Dup", version: "1.0.0" },
+          clients: {
+            web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+          },
+          auth: { roles: ["member", "admin"], default_role: "member" },
+          entities: [A, B],
+          views: [],
+          commands: [],
+        }),
+      ),
+    ).toThrow(/Duplicate entity name "Dup"/);
+
+    const spec = desugarService(buildTaskHubDef());
+    expect(spec.entities.Task!.fields.created_by_id!.nullable).toBeUndefined();
+    expect(spec.views.projectTasks!.clients).toEqual(["admin", "mcp_agent", "mobile", "web"]);
+    expect(spec.commands.createTask!.reads).toEqual(["Project", "User"]);
+  });
+
+  it("rejects forbid.* nested inside allow.all(), allow.any(), or permit while keeping forbid.all() valid", () => {
+    expect(() =>
+      desugarPolicy(allow.all(allow.role("admin"), forbid.role("auditor") as never), "command"),
+    ).toThrow(/forbid\.\* rule/);
+    expect(() =>
+      desugarPolicy(allow.any(allow.role("admin"), forbid.owner() as never), "command"),
+    ).toThrow(/forbid\.\* rule/);
+    expect(() => desugarPolicy({ permit: forbid.role("auditor") as never }, "command")).toThrow(
+      /forbid\.\* rule/,
+    );
+
+    const validForbidAll = desugarPolicy(
+      {
+        permit: allow.authenticated(),
+        forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archived"))),
+      },
+      "entity",
+    );
+    expect(validForbidAll.permit).toHaveLength(1);
+    expect(validForbidAll.forbid).toHaveLength(1);
   });
 });

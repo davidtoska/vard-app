@@ -186,10 +186,15 @@ function topoSortEntities(spec: SrvSpec): string[] {
     visiting.add(name);
     const ent = spec.entities[name];
     if (ent) {
-      for (const f of Object.values(ent.fields)) {
-        const ref = f.references?.entity;
-        if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && ref in spec.entities) {
-          visit(ref);
+      const fields = Object.values(ent.fields);
+      // Visit non-nullable FKs first, then nullable FKs
+      for (const nullablePass of [false, true]) {
+        for (const f of fields) {
+          if (Boolean(f.nullable) !== nullablePass) continue;
+          const ref = f.references?.entity;
+          if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && ref in spec.entities) {
+            visit(ref);
+          }
         }
       }
     }
@@ -344,6 +349,9 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
             ? `  CHECK (${quoteIdent(fname)} IS NULL OR ${exprSql})`
             : `  CHECK (${exprSql})`,
         );
+      } else if (entityName === "User" && fname === "role" && spec.auth.roles.length > 0) {
+        const vals = spec.auth.roles.map((r) => sqlLiteral(r, dialect)).join(", ");
+        checkLines.push(`  CHECK (${quoteIdent(fname)} IN (${vals}))`);
       }
 
       colLines.push(`  ${parts.join(" ")}`);
@@ -370,7 +378,8 @@ export function generateDDL(spec: SrvSpec, dialect: SqlDialect): string {
 
     if (ent.indexes) {
       for (const idx of ent.indexes) {
-        const idxName = `idx_${ent.table}_${idx.fields.join("_")}`;
+        const prefix = idx.unique ? "uidx" : "idx";
+        const idxName = `${prefix}_${ent.table}_${idx.fields.join("_")}`;
         const uniq = idx.unique ? "UNIQUE " : "";
         const cols = idx.fields.map(quoteIdent).join(", ");
         indexStmts.push(

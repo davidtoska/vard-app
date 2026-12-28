@@ -11,13 +11,18 @@ import {
 } from "./types.js";
 
 const PASCAL_CASE = /^[A-Z][a-zA-Z0-9]*$/;
-const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
+const CAMEL_CASE = /^[a-z][a-z0-9A-Z]*$/;
 const SNAKE_CASE = /^[a-z][a-z0-9_]*$/;
 const AUTH_METHODS = new Set(["session", "bearer", "api_key", "none"]);
 const ACTOR_KINDS = new Set(["user", "service", "agent", "anonymous"]);
 const IDEMPOTENCY_MODES = new Set(["none", "optional", "required"]);
+const TARGET_LOCKS = new Set(["none", "for_update"]);
+const ON_NOT_FOUND_MODES = new Set(["not_found", "forbid"]);
 const CMP_OPS = new Set(["eq", "neq", "lt", "lte", "gt", "gte", "in", "contains", "starts_with"]);
 const ACTOR_FIELDS = new Set(["id", "role", "kind"]);
+const TEXT_TYPES = new Set(["uuid", "string", "email", "timestamp"]);
+const NUMERIC_TYPES = new Set(["int", "float"]);
+const ORDERABLE_TYPES = new Set(["int", "float", "timestamp", "string", "email", "uuid"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,15 +73,22 @@ function didYouMean(input: string, candidates: Iterable<string>): string {
   return "";
 }
 
+interface InferredType {
+  type: string;
+  array?: boolean;
+}
+
 interface ExprScope {
   baseEntity?: EntityDef;
   allowRow?: boolean;
   allowActor?: boolean;
+  allowExists?: boolean;
   params?: Record<string, FieldDef>;
   input?: Record<string, FieldDef>;
   target?: { name: string; entity: EntityDef };
   aliases: Map<string, Record<string, FieldDef>>;
   aliasEntities: Map<string, EntityDef>;
+  contextLabel?: string;
 }
 
 function exprContainsExists(expr: unknown): boolean {
@@ -94,6 +106,45 @@ function exprContainsExists(expr: unknown): boolean {
   return false;
 }
 
+function policyContainsPublicLiteral(policy: unknown): boolean {
+  if (!isRecord(policy) || !Array.isArray(policy.permit)) return false;
+  return policy.permit.some((ex) => isRecord(ex) && "lit" in ex && ex.lit === true);
+}
+
+function getIncludeDepth(includes: Record<string, ViewIncludeDef> | undefined): number {
+  if (!includes) return 0;
+  let max = 0;
+  for (const inc of Object.values(includes)) {
+    if (isRecord(inc)) {
+      max = Math.max(max, 1 + getIncludeDepth(inc.include));
+    }
+  }
+  return max;
+}
+
+function typeFamily(t: string, enumNames: Set<string>): string {
+  if (t === "bool") return "bool";
+  if (NUMERIC_TYPES.has(t)) return "number";
+  if (TEXT_TYPES.has(t)) return "text";
+  if (t === "json") return "json";
+  if (t === "__actor_role__" || t === "__actor_kind__") return "text";
+  if (enumNames.has(t)) return `enum:${t}`;
+  return "unknown";
+}
+
+function typesCompatible(a: string, b: string, enumNames: Set<string>): boolean {
+  if (a === "unknown" || b === "unknown" || a === "null" || b === "null") return true;
+  const fa = typeFamily(a, enumNames);
+  const fb = typeFamily(b, enumNames);
+  if (fa === "unknown" || fb === "unknown") return true;
+  if (fa === fb) return true;
+  // Comparing an enum field against a plain string literal is valid (enum value is checked separately).
+  if ((fa.startsWith("enum:") && fb === "text") || (fb.startsWith("enum:") && fa === "text")) {
+    return true;
+  }
+  return false;
+}
+
 export function validateSpec(doc: unknown): ValidationResult {
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -103,6 +154,18 @@ export function validateSpec(doc: unknown): ValidationResult {
   };
   const warn = (code: string, path: string, message: string) => {
     warnings.push({ severity: "warning", code, path, message });
+  };
+
+  const checkDuplicates = (arr: unknown[], path: string, label: string) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < arr.length; i++) {
+      const val = arr[i];
+      if (typeof val !== "string") continue;
+      if (seen.has(val)) {
+        err("DUPLICATE_VALUE", `${path}[${i}]`, `Duplicate ${label} "${val}".`);
+      }
+      seen.add(val);
+    }
   };
 
   if (!isRecord(doc)) {
@@ -128,7 +191,11 @@ export function validateSpec(doc: unknown): ValidationResult {
   ]);
   for (const key of Object.keys(doc)) {
     if (!allowedTop.has(key)) {
-      err("UNKNOWN_TOP_LEVEL_KEY", `$.${key}`, `Unknown top-level key "${key}" in srv/1.`);
+      err(
+        "UNKNOWN_TOP_LEVEL_KEY",
+        `$.${key}`,
+        `Unknown top-level key "${key}" in srv/1.${didYouMean(key, allowedTop)}`,
+      );
     }
   }
 
@@ -159,6 +226,7 @@ export function validateSpec(doc: unknown): ValidationResult {
 
   // Validate clients
   const clientIds = new Set<string>();
+  const anonClients = new Set<string>();
   if (!isRecord(spec.clients) || Object.keys(spec.clients).length === 0) {
     err("INVALID_CLIENTS", "$.clients", "clients must be a non-empty object.");
   } else {
@@ -176,13 +244,26 @@ export function validateSpec(doc: unknown): ValidationResult {
         err("INVALID_CLIENT_FIELD", `${p}.label`, "label must be a non-empty string.");
       }
       if (!AUTH_METHODS.has(cdef.auth)) {
-        err("INVALID_AUTH_METHOD", `${p}.auth`, `Invalid auth method "${String(cdef.auth)}".`);
+        err(
+          "INVALID_AUTH_METHOD",
+          `${p}.auth`,
+          `Invalid auth method "${String(cdef.auth)}".${didYouMean(String(cdef.auth), AUTH_METHODS)}`,
+        );
       }
       if (!ACTOR_KINDS.has(cdef.actor_kind)) {
         err(
           "INVALID_ACTOR_KIND",
           `${p}.actor_kind`,
-          `Invalid actor_kind "${String(cdef.actor_kind)}".`,
+          `Invalid actor_kind "${String(cdef.actor_kind)}".${didYouMean(String(cdef.actor_kind), ACTOR_KINDS)}`,
+        );
+      }
+      if (cdef.auth === "none" && cdef.actor_kind === "anonymous") {
+        anonClients.add(cid);
+      } else if (cdef.auth === "none" && cdef.actor_kind !== "anonymous") {
+        warn(
+          "UNAUTHENTICATED_NON_ANON_CLIENT",
+          p,
+          `Client "${cid}" has auth: "none" with actor_kind: "${String(cdef.actor_kind)}". Use actor_kind: "anonymous" for unauthenticated clients.`,
         );
       }
       if (typeof cdef.default_exposed !== "boolean") {
@@ -205,6 +286,7 @@ export function validateSpec(doc: unknown): ValidationResult {
     if (!Array.isArray(spec.auth.roles) || spec.auth.roles.length === 0) {
       err("INVALID_AUTH_ROLES", "$.auth.roles", "auth.roles must be a non-empty array.");
     } else {
+      checkDuplicates(spec.auth.roles, "$.auth.roles", "role");
       for (const r of spec.auth.roles) {
         if (typeof r !== "string" || r.length === 0) {
           err("INVALID_AUTH_ROLE", "$.auth.roles", "Each role must be a non-empty string.");
@@ -217,10 +299,12 @@ export function validateSpec(doc: unknown): ValidationResult {
       err(
         "INVALID_DEFAULT_ROLE",
         "$.auth.default_role",
-        `default_role "${String(spec.auth.default_role)}" is not listed in auth.roles.`,
+        `default_role "${String(spec.auth.default_role)}" is not listed in auth.roles.${didYouMean(String(spec.auth.default_role), roles)}`,
       );
     }
   }
+  const validExprRoles = new Set<string>([...roles]);
+  if (anonClients.size > 0) validExprRoles.add("anonymous");
 
   // Validate enum types
   const enumNames = new Set<string>();
@@ -241,6 +325,8 @@ export function validateSpec(doc: unknown): ValidationResult {
           tdef.values.length === 0
         ) {
           err("INVALID_ENUM_DEF", p, `Enum "${tname}" must have kind "enum" and non-empty values.`);
+        } else {
+          checkDuplicates(tdef.values, `${p}.values`, `enum value in "${tname}"`);
         }
       }
     }
@@ -262,12 +348,13 @@ export function validateSpec(doc: unknown): ValidationResult {
           err("INVALID_CHOICE_SET", p, `Choice set "${ckey}" must have matching key field.`);
         }
         if (isRecord(cdef) && Array.isArray(cdef.managed_by_roles)) {
+          checkDuplicates(cdef.managed_by_roles, `${p}.managed_by_roles`, "role");
           for (const r of cdef.managed_by_roles) {
             if (!roles.has(r)) {
               err(
                 "UNKNOWN_ROLE",
                 `${p}.managed_by_roles`,
-                `Role "${String(r)}" is not defined in auth.roles.`,
+                `Role "${String(r)}" is not defined in auth.roles.${didYouMean(String(r), roles)}`,
               );
             }
           }
@@ -284,6 +371,177 @@ export function validateSpec(doc: unknown): ValidationResult {
   const getEntityFields = (entityName: string): Record<string, FieldDef> | undefined => {
     if (entityName === SRV_OPTION_ENTITY) return SRV_OPTION_FIELDS;
     return entities[entityName]?.fields;
+  };
+
+  const validateQueryLimits = (limits: unknown, path: string) => {
+    if (limits === undefined) return;
+    if (!isRecord(limits)) {
+      err("INVALID_QUERY_LIMITS", path, "query_limits must be an object.");
+      return;
+    }
+    if (limits.max_limit !== undefined) {
+      if (!Number.isInteger(limits.max_limit) || (limits.max_limit as number) < 1) {
+        err(
+          "INVALID_QUERY_LIMITS",
+          `${path}.max_limit`,
+          "query_limits.max_limit must be an integer >= 1.",
+        );
+      }
+    }
+    if (limits.default_limit !== undefined) {
+      if (!Number.isInteger(limits.default_limit) || (limits.default_limit as number) < 1) {
+        err(
+          "INVALID_QUERY_LIMITS",
+          `${path}.default_limit`,
+          "query_limits.default_limit must be an integer >= 1.",
+        );
+      }
+    }
+    if (
+      typeof limits.default_limit === "number" &&
+      typeof limits.max_limit === "number" &&
+      limits.default_limit > limits.max_limit
+    ) {
+      err(
+        "INVALID_QUERY_LIMITS",
+        `${path}.default_limit`,
+        `query_limits.default_limit (${limits.default_limit}) cannot exceed max_limit (${limits.max_limit}).`,
+      );
+    }
+    if (limits.max_depth !== undefined) {
+      if (!Number.isInteger(limits.max_depth) || (limits.max_depth as number) < 0) {
+        err(
+          "INVALID_QUERY_LIMITS",
+          `${path}.max_depth`,
+          "query_limits.max_depth must be an integer >= 0.",
+        );
+      }
+    }
+  };
+
+  const validateFieldDefault = (fdef: FieldDef, path: string, compiledRegex?: RegExp) => {
+    if (fdef.default === undefined) return;
+    if (fdef.default === null) {
+      if (!fdef.nullable) {
+        err(
+          "INVALID_DEFAULT_TYPE",
+          `${path}.default`,
+          `Default value is null, but field is not nullable.`,
+        );
+      }
+      return;
+    }
+    const v = fdef.default;
+    const enumDef = spec.types?.[fdef.type];
+    if (enumDef) {
+      if (typeof v !== "string") {
+        err(
+          "INVALID_DEFAULT_TYPE",
+          `${path}.default`,
+          `Default value for enum "${fdef.type}" must be a string, got ${typeof v}.`,
+        );
+      } else if (!enumDef.values.includes(v)) {
+        err(
+          "UNKNOWN_ENUM_VALUE",
+          `${path}.default`,
+          `Default value "${v}" is not a member of enum "${fdef.type}" (${enumDef.values.join(", ")}).${didYouMean(v, enumDef.values)}`,
+        );
+      }
+      return;
+    }
+    switch (fdef.type) {
+      case "bool":
+        if (typeof v !== "boolean") {
+          err(
+            "INVALID_DEFAULT_TYPE",
+            `${path}.default`,
+            `Default value for "bool" must be a boolean, got ${typeof v}.`,
+          );
+        }
+        break;
+      case "int":
+        if (typeof v !== "number" || !Number.isInteger(v)) {
+          err(
+            "INVALID_DEFAULT_TYPE",
+            `${path}.default`,
+            `Default value for "int" must be an integer, got ${JSON.stringify(v)}.`,
+          );
+        } else {
+          if (fdef.constraints?.min !== undefined && v < fdef.constraints.min) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value ${v} is less than constraints.min (${fdef.constraints.min}).`,
+            );
+          }
+          if (fdef.constraints?.max !== undefined && v > fdef.constraints.max) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value ${v} exceeds constraints.max (${fdef.constraints.max}).`,
+            );
+          }
+        }
+        break;
+      case "float":
+        if (typeof v !== "number" || !Number.isFinite(v)) {
+          err(
+            "INVALID_DEFAULT_TYPE",
+            `${path}.default`,
+            `Default value for "float" must be a finite number, got ${JSON.stringify(v)}.`,
+          );
+        } else {
+          if (fdef.constraints?.min !== undefined && v < fdef.constraints.min) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value ${v} is less than constraints.min (${fdef.constraints.min}).`,
+            );
+          }
+          if (fdef.constraints?.max !== undefined && v > fdef.constraints.max) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value ${v} exceeds constraints.max (${fdef.constraints.max}).`,
+            );
+          }
+        }
+        break;
+      case "string":
+      case "email":
+      case "timestamp":
+      case "uuid":
+        if (typeof v !== "string") {
+          err(
+            "INVALID_DEFAULT_TYPE",
+            `${path}.default`,
+            `Default value for "${fdef.type}" must be a string, got ${typeof v}.`,
+          );
+        } else {
+          if (fdef.constraints?.min_len !== undefined && v.length < fdef.constraints.min_len) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value length (${v.length}) is less than constraints.min_len (${fdef.constraints.min_len}).`,
+            );
+          }
+          if (fdef.constraints?.max_len !== undefined && v.length > fdef.constraints.max_len) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value length (${v.length}) exceeds constraints.max_len (${fdef.constraints.max_len}).`,
+            );
+          }
+          if (compiledRegex && !compiledRegex.test(v)) {
+            err(
+              "INVALID_DEFAULT_CONSTRAINT",
+              `${path}.default`,
+              `Default value "${v}" does not match constraints.pattern (${fdef.constraints?.pattern}).`,
+            );
+          }
+        }
+        break;
+    }
   };
 
   const validateFieldMap = (
@@ -324,7 +582,7 @@ export function validateSpec(doc: unknown): ValidationResult {
             err(
               "UNKNOWN_REF_ENTITY",
               `${p}.references.entity`,
-              `Referenced entity "${String(refTarget)}" does not exist.`,
+              `Referenced entity "${String(refTarget)}" does not exist.${didYouMean(String(refTarget), entityNames)}`,
             );
           } else if (opts.requireEntityRefs !== false) {
             const targetFields = getEntityFields(refTarget);
@@ -332,29 +590,96 @@ export function validateSpec(doc: unknown): ValidationResult {
               err(
                 "UNKNOWN_REF_FIELD",
                 `${p}.references.field`,
-                `Referenced field "${fdef.references.field}" does not exist on "${refTarget}".`,
+                `Referenced field "${fdef.references.field}" does not exist on "${refTarget}".${didYouMean(fdef.references.field, Object.keys(targetFields))}`,
               );
             }
           }
         }
       }
-      if (fdef.choice_set !== undefined && !choiceSetKeys.has(fdef.choice_set)) {
-        err(
-          "UNKNOWN_CHOICE_SET",
-          `${p}.choice_set`,
-          `Choice set "${fdef.choice_set}" is not declared in choice_sets.`,
-        );
-      }
-      if (fdef.constraints?.pattern !== undefined) {
-        try {
-          new RegExp(fdef.constraints.pattern);
-        } catch {
+      if (fdef.choice_set !== undefined) {
+        if (!choiceSetKeys.has(fdef.choice_set)) {
           err(
-            "INVALID_REGEX",
-            `${p}.constraints.pattern`,
-            `Invalid regex pattern "${fdef.constraints.pattern}".`,
+            "UNKNOWN_CHOICE_SET",
+            `${p}.choice_set`,
+            `Choice set "${fdef.choice_set}" is not declared in choice_sets.${didYouMean(fdef.choice_set, choiceSetKeys)}`,
           );
         }
+        if (fdef.type !== "uuid") {
+          err(
+            "INVALID_CHOICE_SET_FIELD_TYPE",
+            `${p}.type`,
+            `Field "${fname}" uses choice_set "${fdef.choice_set}" and must have type "uuid" (got "${fdef.type}").`,
+          );
+        }
+      }
+      let compiledRegex: RegExp | undefined;
+      if (fdef.constraints !== undefined) {
+        const hasNumericConstraint =
+          fdef.constraints.min !== undefined || fdef.constraints.max !== undefined;
+        const hasStringConstraint =
+          fdef.constraints.min_len !== undefined ||
+          fdef.constraints.max_len !== undefined ||
+          fdef.constraints.pattern !== undefined;
+        if (hasNumericConstraint && fdef.type !== "int" && fdef.type !== "float") {
+          err(
+            "INCOMPATIBLE_FIELD_CONSTRAINT",
+            `${p}.constraints`,
+            `Numeric constraints (min/max) are only valid on "int" or "float" fields, got "${fdef.type}".${fdef.type === "string" || fdef.type === "email" ? " Use .length(min, max) (min_len/max_len) for string lengths." : ""}`,
+          );
+        }
+        if (hasStringConstraint && fdef.type !== "string" && fdef.type !== "email") {
+          err(
+            "INCOMPATIBLE_FIELD_CONSTRAINT",
+            `${p}.constraints`,
+            `String constraints (min_len/max_len/pattern) are only valid on "string" or "email" fields, got "${fdef.type}".`,
+          );
+        }
+        if (
+          (fdef.constraints.min_len !== undefined && fdef.constraints.min_len < 0) ||
+          (fdef.constraints.max_len !== undefined && fdef.constraints.max_len < 0)
+        ) {
+          err(
+            "INVALID_CONSTRAINT_RANGE",
+            `${p}.constraints`,
+            "constraints.min_len and constraints.max_len must be >= 0.",
+          );
+        }
+        if (
+          fdef.constraints.min !== undefined &&
+          fdef.constraints.max !== undefined &&
+          fdef.constraints.min > fdef.constraints.max
+        ) {
+          err(
+            "INVALID_CONSTRAINT_RANGE",
+            `${p}.constraints`,
+            `constraints.min (${fdef.constraints.min}) cannot exceed constraints.max (${fdef.constraints.max}).`,
+          );
+        }
+        if (
+          fdef.constraints.min_len !== undefined &&
+          fdef.constraints.max_len !== undefined &&
+          fdef.constraints.min_len > fdef.constraints.max_len
+        ) {
+          err(
+            "INVALID_CONSTRAINT_RANGE",
+            `${p}.constraints`,
+            `constraints.min_len (${fdef.constraints.min_len}) cannot exceed constraints.max_len (${fdef.constraints.max_len}).`,
+          );
+        }
+        if (fdef.constraints.pattern !== undefined) {
+          try {
+            compiledRegex = new RegExp(fdef.constraints.pattern);
+          } catch {
+            err(
+              "INVALID_REGEX",
+              `${p}.constraints.pattern`,
+              `Invalid regex pattern "${fdef.constraints.pattern}".`,
+            );
+          }
+        }
+      }
+      if (isValidFieldType(fdef.type)) {
+        validateFieldDefault(fdef, p, compiledRegex);
       }
     }
   };
@@ -399,7 +724,11 @@ export function validateSpec(doc: unknown): ValidationResult {
       }
       curEntity = entities[rel.target];
       if (!curEntity) {
-        err("UNKNOWN_RELATION_TARGET", path, `Relation target "${rel.target}" does not exist.`);
+        err(
+          "UNKNOWN_RELATION_TARGET",
+          path,
+          `Relation target "${rel.target}" does not exist.${didYouMean(rel.target, entityNames)}`,
+        );
         return undefined;
       }
     }
@@ -419,7 +748,11 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (!scope.allowActor) {
         err("VAR_OUT_OF_SCOPE", path, `"actor.*" is not allowed in this expression scope.`);
       } else if (!ACTOR_FIELDS.has(rest)) {
-        err("UNKNOWN_ACTOR_FIELD", path, `Unknown actor field "${rest}". Allowed: id, role, kind.`);
+        err(
+          "UNKNOWN_ACTOR_FIELD",
+          path,
+          `Unknown actor field "${rest}". Allowed: id, role, kind.${didYouMean(rest, ACTOR_FIELDS)}`,
+        );
       }
       return;
     }
@@ -427,10 +760,14 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (!scope.allowRow || !scope.baseEntity) {
         err("VAR_OUT_OF_SCOPE", path, `"row.*" is not allowed in this expression scope.`);
       } else if (!(rest in scope.baseEntity.fields)) {
+        const extraHint =
+          rest === "created_by_id"
+            ? ' (Entity has no "created_by_id" — did you set track_creator: false? Pass an explicit field to allow.owner("...").)'
+            : "";
         err(
           "UNKNOWN_FIELD",
           path,
-          `Field "${rest}" does not exist on entity.${didYouMean(rest, Object.keys(scope.baseEntity.fields))}`,
+          `Field "${rest}" does not exist on entity.${didYouMean(rest, Object.keys(scope.baseEntity.fields))}${extraHint}`,
         );
       }
       return;
@@ -439,7 +776,11 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (!scope.params) {
         err("VAR_OUT_OF_SCOPE", path, `"param.*" is not allowed in this expression scope.`);
       } else if (!(rest in scope.params)) {
-        err("UNKNOWN_PARAM", path, `Parameter "${rest}" is not declared on view.`);
+        err(
+          "UNKNOWN_PARAM",
+          path,
+          `Parameter "${rest}" is not declared on view.${didYouMean(rest, Object.keys(scope.params))}`,
+        );
       }
       return;
     }
@@ -457,12 +798,20 @@ export function validateSpec(doc: unknown): ValidationResult {
     }
     if (root === "target") {
       if (!scope.target) {
-        err("VAR_OUT_OF_SCOPE", path, `"target.*" is not allowed in this expression scope.`);
+        const hint =
+          scope.contextLabel === "command.access"
+            ? " (Declare command.target to use target.*, allow.owner(), or allow.self() in command.access.)"
+            : "";
+        err("VAR_OUT_OF_SCOPE", path, `"target.*" is not allowed in this expression scope.${hint}`);
       } else if (!(rest in scope.target.entity.fields)) {
+        const extraHint =
+          rest === "created_by_id"
+            ? ' (Target entity has no "created_by_id" — did you set track_creator: false? Pass an explicit field to allow.owner("...").)'
+            : "";
         err(
           "UNKNOWN_TARGET_FIELD",
           path,
-          `Field "${rest}" does not exist on target entity "${scope.target.entity.table}".${didYouMean(rest, Object.keys(scope.target.entity.fields))}`,
+          `Field "${rest}" does not exist on target entity "${scope.target.entity.table}".${didYouMean(rest, Object.keys(scope.target.entity.fields))}${extraHint}`,
         );
       }
       return;
@@ -489,11 +838,124 @@ export function validateSpec(doc: unknown): ValidationResult {
     const aliasFields = scope.aliases.get(root);
     if (aliasFields) {
       if (!(rest in aliasFields)) {
-        err("UNKNOWN_ALIAS_FIELD", path, `Field "${rest}" does not exist on alias "${root}".`);
+        err(
+          "UNKNOWN_ALIAS_FIELD",
+          path,
+          `Field "${rest}" does not exist on alias "${root}".${didYouMean(rest, Object.keys(aliasFields))}`,
+        );
       }
       return;
     }
-    err("UNKNOWN_VAR_ROOT", path, `Unknown variable root "${root}" in "${varPath}".`);
+    const availableRoots = [
+      ...(scope.allowActor ? ["actor"] : []),
+      ...(scope.allowRow ? ["row"] : []),
+      ...(scope.params ? ["param"] : []),
+      ...(scope.input ? ["input"] : []),
+      ...(scope.target ? ["target", "loaded"] : []),
+      ...scope.aliases.keys(),
+    ];
+    err(
+      "UNKNOWN_VAR_ROOT",
+      path,
+      `Unknown variable root "${root}" in "${varPath}".${didYouMean(root, availableRoots)}`,
+    );
+  };
+
+  const inferExprType = (expr: unknown, scope: ExprScope): InferredType => {
+    if (!isRecord(expr)) return { type: "unknown" };
+    if ("lit" in expr) {
+      const v = expr.lit;
+      if (v === null) return { type: "null" };
+      if (typeof v === "boolean") return { type: "bool" };
+      if (typeof v === "number") return { type: Number.isInteger(v) ? "int" : "float" };
+      if (typeof v === "string") return { type: "string" };
+      if (Array.isArray(v)) return { type: "array", array: true };
+      return { type: "unknown" };
+    }
+    if ("var" in expr && typeof expr.var === "string") {
+      const dot = expr.var.indexOf(".");
+      if (dot === -1) return { type: "unknown" };
+      const root = expr.var.slice(0, dot);
+      const rest = expr.var.slice(dot + 1);
+      if (root === "actor") {
+        if (rest === "id") return { type: "uuid" };
+        if (rest === "role") return { type: "__actor_role__" };
+        if (rest === "kind") return { type: "__actor_kind__" };
+        return { type: "unknown" };
+      }
+      if (root === "row" && scope.baseEntity) {
+        const f = scope.baseEntity.fields[rest];
+        return f ? { type: f.type, array: f.array } : { type: "unknown" };
+      }
+      if (root === "param" && scope.params) {
+        const f = scope.params[rest];
+        return f ? { type: f.type, array: f.array } : { type: "unknown" };
+      }
+      if (root === "input" && scope.input) {
+        const f = scope.input[rest];
+        return f ? { type: f.type, array: f.array } : { type: "unknown" };
+      }
+      if (root === "target" && scope.target) {
+        const f = scope.target.entity.fields[rest];
+        return f ? { type: f.type, array: f.array } : { type: "unknown" };
+      }
+      if (root === "loaded" && scope.target) {
+        const subDot = rest.indexOf(".");
+        const field = subDot === -1 ? "" : rest.slice(subDot + 1);
+        const f = scope.target.entity.fields[field];
+        return f ? { type: f.type, array: f.array } : { type: "unknown" };
+      }
+      const af = scope.aliases.get(root);
+      if (af && rest in af) {
+        return { type: af[rest]!.type, array: af[rest]!.array };
+      }
+    }
+    return { type: "unknown" };
+  };
+
+  const checkLiteralDomainForVar = (
+    varType: InferredType,
+    litValue: unknown,
+    path: string,
+    isInOp: boolean,
+  ) => {
+    const vals = isInOp && Array.isArray(litValue) ? litValue : [litValue];
+    if (varType.type === "__actor_role__") {
+      for (const v of vals) {
+        if (typeof v === "string" && !validExprRoles.has(v)) {
+          err(
+            "UNKNOWN_ROLE",
+            path,
+            `Role "${v}" is not declared in auth.roles (${[...roles].join(", ")}).${didYouMean(v, validExprRoles)}`,
+          );
+        }
+      }
+      return;
+    }
+    if (varType.type === "__actor_kind__") {
+      for (const v of vals) {
+        if (typeof v === "string" && !ACTOR_KINDS.has(v)) {
+          err(
+            "UNKNOWN_ACTOR_KIND",
+            path,
+            `Actor kind "${v}" is invalid. Allowed: ${[...ACTOR_KINDS].join(", ")}.${didYouMean(v, ACTOR_KINDS)}`,
+          );
+        }
+      }
+      return;
+    }
+    const enumDef = spec.types?.[varType.type];
+    if (enumDef) {
+      for (const v of vals) {
+        if (typeof v === "string" && !enumDef.values.includes(v)) {
+          err(
+            "UNKNOWN_ENUM_VALUE",
+            path,
+            `Value "${v}" is not a member of enum "${varType.type}" (${enumDef.values.join(", ")}).${didYouMean(v, enumDef.values)}`,
+          );
+        }
+      }
+    }
   };
 
   const validateExpr = (expr: unknown, scope: ExprScope, path: string) => {
@@ -514,6 +976,20 @@ export function validateSpec(doc: unknown): ValidationResult {
         !Array.isArray(v)
       ) {
         err("INVALID_LITERAL_VALUE", path, "Literal value must be a scalar or array of scalars.");
+      } else if (typeof v === "string" && scope.aliases.size > 0) {
+        const dot = v.indexOf(".");
+        if (dot > 0) {
+          const maybeAlias = v.slice(0, dot);
+          const maybeField = v.slice(dot + 1);
+          const af = scope.aliases.get(maybeAlias);
+          if (af && maybeField in af) {
+            err(
+              "LIKELY_UNBOUND_ALIAS_LITERAL",
+              path,
+              `String literal "${v}" matches active exists alias "${maybeAlias}.${maybeField}". Use the callback form e.exists(rel, "${maybeAlias}", (${maybeAlias}) => ...) or e.col("${maybeAlias}", "${maybeField}").`,
+            );
+          }
+        }
       }
       return;
     }
@@ -551,15 +1027,102 @@ export function validateSpec(doc: unknown): ValidationResult {
       }
       validateExpr(expr.left, scope, `${path}.left`);
       validateExpr(expr.right, scope, `${path}.right`);
+
+      const lt = inferExprType(expr.left, scope);
+      const rt = inferExprType(expr.right, scope);
+
+      if (op === "in") {
+        const rightIsArray =
+          (isRecord(expr.right) && "lit" in expr.right && Array.isArray(expr.right.lit)) ||
+          rt.array === true;
+        if (!rightIsArray && rt.type !== "unknown") {
+          err(
+            "INVALID_IN_RIGHT_OPERAND",
+            `${path}.right`,
+            `"in" right operand must be an array literal or an array: true variable.`,
+          );
+        }
+        if (isRecord(expr.right) && "lit" in expr.right && Array.isArray(expr.right.lit)) {
+          checkLiteralDomainForVar(lt, expr.right.lit, `${path}.right`, true);
+        }
+      } else if (op === "contains" || op === "starts_with") {
+        if (lt.type !== "unknown" && lt.type !== "string" && lt.type !== "email") {
+          err(
+            "INVALID_STRING_OP",
+            `${path}.left`,
+            `"${op}" requires a string or email left operand (got "${lt.type}").`,
+          );
+        }
+        if (rt.type !== "unknown" && rt.type !== "string" && rt.type !== "email") {
+          err(
+            "INVALID_STRING_OP",
+            `${path}.right`,
+            `"${op}" requires a string right operand (got "${rt.type}").`,
+          );
+        }
+      } else if (op === "lt" || op === "lte" || op === "gt" || op === "gte") {
+        if (lt.type !== "unknown" && lt.type !== "null" && !ORDERABLE_TYPES.has(lt.type)) {
+          err(
+            "INVALID_ORDERING_TYPE",
+            `${path}.left`,
+            `Operator "${op}" cannot be used on type "${lt.type}".`,
+          );
+        }
+        if (rt.type !== "unknown" && rt.type !== "null" && !ORDERABLE_TYPES.has(rt.type)) {
+          err(
+            "INVALID_ORDERING_TYPE",
+            `${path}.right`,
+            `Operator "${op}" cannot be used on type "${rt.type}".`,
+          );
+        }
+        if (!typesCompatible(lt.type, rt.type, enumNames)) {
+          err(
+            "TYPE_MISMATCH",
+            path,
+            `Cannot compare "${lt.type}" with "${rt.type}" using "${op}".`,
+          );
+        }
+      } else {
+        // eq / neq
+        if (!typesCompatible(lt.type, rt.type, enumNames)) {
+          err(
+            "TYPE_MISMATCH",
+            path,
+            `Cannot compare "${lt.type}" with "${rt.type}" using "${op}".`,
+          );
+        }
+        if (isRecord(expr.right) && "lit" in expr.right) {
+          checkLiteralDomainForVar(lt, expr.right.lit, `${path}.right`, false);
+        }
+        if (isRecord(expr.left) && "lit" in expr.left) {
+          checkLiteralDomainForVar(rt, expr.left.lit, `${path}.left`, false);
+        }
+      }
       return;
     }
     if (op === "exists") {
+      if (scope.allowExists === false) {
+        err(
+          "EXISTS_NOT_ALLOWED_IN_VIEW_ACCESS",
+          path,
+          `"exists" is not allowed in view.access. Move row-level relation checks to view.row_scope or entity.visibility.row.`,
+        );
+        return;
+      }
       if (
         typeof expr.relation !== "string" ||
         typeof expr.alias !== "string" ||
         !("where" in expr)
       ) {
         err("INVALID_EXPR_EXISTS", path, `"exists" requires relation, alias, and where.`);
+        return;
+      }
+      if (scope.aliases.has(expr.alias)) {
+        err(
+          "DUPLICATE_EXISTS_ALIAS",
+          `${path}.alias`,
+          `Alias "${expr.alias}" is already in scope. Choose a unique alias name for nested exists.`,
+        );
         return;
       }
       let startEntity: EntityDef | undefined;
@@ -632,6 +1195,7 @@ export function validateSpec(doc: unknown): ValidationResult {
   };
 
   // Validate entities
+  const tableToEntity = new Map<string, string>();
   if (!isRecord(spec.entities) || Object.keys(spec.entities).length === 0) {
     err("INVALID_ENTITIES", "$.entities", "entities must be a non-empty object.");
   } else {
@@ -650,9 +1214,18 @@ export function validateSpec(doc: unknown): ValidationResult {
           `${p}.table`,
           `Table name "${String(edef.table)}" must be snake_case.`,
         );
+      } else if (tableToEntity.has(edef.table)) {
+        err(
+          "DUPLICATE_TABLE_NAME",
+          `${p}.table`,
+          `Table name "${edef.table}" is already used by entity "${tableToEntity.get(edef.table)}".`,
+        );
+      } else {
+        tableToEntity.set(edef.table, ename);
       }
 
       validateFieldMap(edef.fields, `${p}.fields`, { isEntity: true });
+      validateQueryLimits(edef.query_limits, `${p}.query_limits`);
 
       // Exactly one primary key
       const pkFields = Object.entries(edef.fields).filter(([, f]) => f.primary === true);
@@ -663,8 +1236,10 @@ export function validateSpec(doc: unknown): ValidationResult {
           `Entity "${ename}" must have exactly 1 primary key field (found ${pkFields.length}).`,
         );
       }
+      const pkName = pkFields[0]?.[0];
 
       // Relations
+      const belongsToFks = new Set<string>();
       if (edef.relations !== undefined) {
         for (const [rname, rdef] of Object.entries(edef.relations)) {
           const rp = `${p}.relations.${rname}`;
@@ -675,15 +1250,25 @@ export function validateSpec(doc: unknown): ValidationResult {
             err(
               "UNKNOWN_RELATION_TARGET",
               `${rp}.target`,
-              `Relation "${rname}" targets unknown entity "${rdef.target}".`,
+              `Relation "${rname}" targets unknown entity "${rdef.target}".${didYouMean(rdef.target, entityNames)}`,
             );
           }
-          if (rdef.kind === "belongs_to" && !(rdef.foreign_key in edef.fields)) {
-            err(
-              "UNKNOWN_FOREIGN_KEY",
-              `${rp}.foreign_key`,
-              `belongs_to relation "${rname}" references missing foreign_key "${rdef.foreign_key}" on "${ename}".`,
-            );
+          if (rdef.kind === "belongs_to") {
+            belongsToFks.add(rdef.foreign_key);
+            const fkField = edef.fields[rdef.foreign_key];
+            if (!fkField) {
+              err(
+                "UNKNOWN_FOREIGN_KEY",
+                `${rp}.foreign_key`,
+                `belongs_to relation "${rname}" references missing foreign_key "${rdef.foreign_key}" on "${ename}".${didYouMean(rdef.foreign_key, Object.keys(edef.fields))}`,
+              );
+            } else if (rdef.on_delete === "set_null" && fkField.nullable !== true) {
+              err(
+                "INVALID_ON_DELETE_SET_NULL",
+                `${rp}.on_delete`,
+                `Relation "${rname}" uses on_delete: "set_null", but foreign key "${rdef.foreign_key}" is not nullable. Add .optional()/.nullable() or use "cascade"/"restrict".`,
+              );
+            }
           }
           if (rdef.kind === "has_many") {
             const targetFields = getEntityFields(rdef.target);
@@ -691,17 +1276,37 @@ export function validateSpec(doc: unknown): ValidationResult {
               err(
                 "UNKNOWN_FOREIGN_KEY",
                 `${rp}.foreign_key`,
-                `has_many relation "${rname}" references missing foreign_key "${rdef.foreign_key}" on "${rdef.target}".`,
+                `has_many relation "${rname}" references missing foreign_key "${rdef.foreign_key}" on "${rdef.target}".${didYouMean(rdef.foreign_key, Object.keys(targetFields))}`,
               );
+            } else if (targetFields) {
+              const targetFk = targetFields[rdef.foreign_key];
+              if (targetFk?.references && targetFk.references.entity !== ename) {
+                err(
+                  "HAS_MANY_FK_MISMATCH",
+                  `${rp}.foreign_key`,
+                  `has_many relation "${rname}" targets "${rdef.target}.${rdef.foreign_key}", which references "${targetFk.references.entity}" instead of "${ename}".`,
+                );
+              }
             }
           }
           if (rdef.choice_set !== undefined && !choiceSetKeys.has(rdef.choice_set)) {
             err(
               "UNKNOWN_CHOICE_SET",
               `${rp}.choice_set`,
-              `Relation "${rname}" references unknown choice_set "${rdef.choice_set}".`,
+              `Relation "${rname}" references unknown choice_set "${rdef.choice_set}".${didYouMean(rdef.choice_set, choiceSetKeys)}`,
             );
           }
+        }
+      }
+
+      // Warn on FK fields missing an automatic belongs_to relation (typically missing _id suffix)
+      for (const [fname, fdef] of Object.entries(edef.fields)) {
+        if (isRecord(fdef) && fdef.references && !belongsToFks.has(fname)) {
+          warn(
+            "FK_MISSING_ID_SUFFIX",
+            `${p}.fields.${fname}`,
+            `Foreign key field "${fname}" has no matching belongs_to relation. Name foreign keys "<name>_id" to synthesize relation "<name>".`,
+          );
         }
       }
 
@@ -713,7 +1318,7 @@ export function validateSpec(doc: unknown): ValidationResult {
               err(
                 "UNKNOWN_INDEX_FIELD",
                 `${p}.indexes[${i}].fields`,
-                `Index field "${fname}" does not exist on entity "${ename}".`,
+                `Index field "${fname}" does not exist on entity "${ename}".${didYouMean(fname, Object.keys(edef.fields))}`,
               );
             }
           }
@@ -762,12 +1367,62 @@ export function validateSpec(doc: unknown): ValidationResult {
               err(
                 "UNKNOWN_VISIBILITY_FIELD",
                 `${p}.visibility.fields.${fname}`,
-                `Field policy targets unknown field "${fname}" on "${ename}".`,
+                `Field policy targets unknown field "${fname}" on "${ename}".${didYouMean(fname, Object.keys(edef.fields))}`,
+              );
+            } else if (fname === pkName) {
+              warn(
+                "PROTECTED_PRIMARY_KEY",
+                `${p}.visibility.fields.${fname}`,
+                `Field policy hides primary key "${fname}" on "${ename}". Primary keys should normally remain visible for row identity and includes.`,
               );
             }
             validatePolicy(fpol, visScope, `${p}.visibility.fields.${fname}`);
           }
         }
+      }
+    }
+
+    // Circular non-nullable FK cycle detection (3-color O(V+E) DFS)
+    const reportedCycles = new Set<string>();
+    const color = new Map<string, 0 | 1 | 2>();
+    const stack: string[] = [];
+    const edgeLabels: string[] = [];
+    const dfs = (current: string) => {
+      color.set(current, 1);
+      stack.push(current);
+      const ent = entities[current];
+      if (isRecord(ent) && isRecord(ent.fields)) {
+        for (const [fname, fdef] of Object.entries(ent.fields)) {
+          if (!isRecord(fdef) || !fdef.references || fdef.nullable === true) continue;
+          const target = fdef.references.entity;
+          if (target === SRV_OPTION_ENTITY || !(target in entities)) continue;
+          const edge = `${current}.${fname}`;
+          const targetColor = color.get(target) ?? 0;
+          if (targetColor === 1) {
+            const idx = stack.indexOf(target);
+            const cycle = `${[...edgeLabels.slice(idx), edge].join(" -> ")} -> ${target}`;
+            const key = [...edgeLabels.slice(idx), edge].sort().join("|");
+            if (!reportedCycles.has(key)) {
+              reportedCycles.add(key);
+              err(
+                "CIRCULAR_REQUIRED_FK",
+                `$.entities.${current}.fields.${fname}`,
+                `Circular non-nullable foreign key cycle detected: ${cycle}. Make at least one FK .optional()/.nullable().`,
+              );
+            }
+          } else if (targetColor === 0) {
+            edgeLabels.push(edge);
+            dfs(target);
+            edgeLabels.pop();
+          }
+        }
+      }
+      stack.pop();
+      color.set(current, 2);
+    };
+    for (const ename of Object.keys(entities).sort()) {
+      if ((color.get(ename) ?? 0) === 0) {
+        dfs(ename);
       }
     }
   }
@@ -783,12 +1438,20 @@ export function validateSpec(doc: unknown): ValidationResult {
       const ip = `${basePath}.${relName}`;
       const rel = sourceEntity.relations?.[relName];
       if (!rel) {
-        err("UNKNOWN_INCLUDE_RELATION", ip, `Include relation "${relName}" does not exist.`);
+        err(
+          "UNKNOWN_INCLUDE_RELATION",
+          ip,
+          `Include relation "${relName}" does not exist.${didYouMean(relName, Object.keys(sourceEntity.relations ?? {}))}`,
+        );
         continue;
       }
       const targetFields = getEntityFields(rel.target);
       if (!targetFields) {
-        err("UNKNOWN_RELATION_TARGET", ip, `Include target "${rel.target}" does not exist.`);
+        err(
+          "UNKNOWN_RELATION_TARGET",
+          ip,
+          `Include target "${rel.target}" does not exist.${didYouMean(rel.target, entityNames)}`,
+        );
         continue;
       }
       if (!Array.isArray(incDef.fields) || incDef.fields.length === 0) {
@@ -798,12 +1461,13 @@ export function validateSpec(doc: unknown): ValidationResult {
           `Include "${relName}" must list at least one field.`,
         );
       } else {
+        checkDuplicates(incDef.fields, `${ip}.fields`, "include field");
         for (const f of incDef.fields) {
           if (!(f in targetFields)) {
             err(
               "UNKNOWN_INCLUDE_FIELD",
               `${ip}.fields`,
-              `Include field "${f}" does not exist on "${rel.target}".`,
+              `Include field "${f}" does not exist on "${rel.target}".${didYouMean(f, Object.keys(targetFields))}`,
             );
           }
         }
@@ -836,7 +1500,13 @@ export function validateSpec(doc: unknown): ValidationResult {
               err(
                 "UNKNOWN_INCLUDE_SORT_FIELD",
                 `${ip}.sort_by`,
-                `Include "${relName}" sort_by field "${String(s?.field)}" does not exist on "${rel.target}".`,
+                `Include "${relName}" sort_by field "${String(s?.field)}" does not exist on "${rel.target}".${didYouMean(String(s?.field ?? ""), Object.keys(targetFields))}`,
+              );
+            } else if (targetFields[s.field]?.type === "json") {
+              err(
+                "UNSORTABLE_FIELD_TYPE",
+                `${ip}.sort_by`,
+                `Cannot sort include "${relName}" by json field "${s.field}".`,
               );
             } else if (s.dir !== "asc" && s.dir !== "desc") {
               err(
@@ -877,13 +1547,22 @@ export function validateSpec(doc: unknown): ValidationResult {
         err(
           "UNKNOWN_VIEW_ENTITY",
           `${p}.from`,
-          `View "${vname}" references unknown entity "${vdef.from}".`,
+          `View "${vname}" references unknown entity "${vdef.from}".${didYouMean(vdef.from, entityNames)}`,
         );
         continue;
       }
+      let hasAnonClient = false;
       if (!Array.isArray(vdef.clients)) {
         err("INVALID_VIEW_CLIENTS", `${p}.clients`, "view.clients must be an array.");
       } else {
+        checkDuplicates(vdef.clients, `${p}.clients`, "client");
+        if (vdef.clients.length === 0) {
+          warn(
+            "EMPTY_CLIENTS",
+            `${p}.clients`,
+            `View "${vname}" exposes no clients and can never be called.`,
+          );
+        }
         for (const cid of vdef.clients) {
           if (!clientIds.has(cid)) {
             err(
@@ -891,21 +1570,52 @@ export function validateSpec(doc: unknown): ValidationResult {
               `${p}.clients`,
               `Unknown client "${cid}" in view "${vname}".${didYouMean(cid, clientIds)}`,
             );
+          } else if (anonClients.has(cid)) {
+            hasAnonClient = true;
           }
         }
       }
+      validateQueryLimits(vdef.query_limits, `${p}.query_limits`);
+      const maxDepth = vdef.query_limits?.max_depth ?? fromEntity.query_limits?.max_depth ?? 2;
+      const actualDepth = getIncludeDepth(vdef.include);
+      if (actualDepth > maxDepth) {
+        err(
+          "INCLUDE_DEPTH_EXCEEDS_MAX_DEPTH",
+          `${p}.include`,
+          `View "${vname}" include depth (${actualDepth}) exceeds max_depth (${maxDepth}). Raise query_limits.max_depth to at least ${actualDepth}.`,
+        );
+      }
+
       validateFieldMap(vdef.params, `${p}.params`);
       validatePolicy(
         vdef.access,
         {
           allowActor: true,
           allowRow: false,
+          allowExists: false,
           params: vdef.params ?? {},
           aliases: new Map(),
           aliasEntities: new Map(),
+          contextLabel: "view.access",
         },
         `${p}.access`,
       );
+      const viewPermitsPublic = policyContainsPublicLiteral(vdef.access);
+      if (viewPermitsPublic && anonClients.size > 0 && !hasAnonClient) {
+        warn(
+          "PUBLIC_POLICY_WITHOUT_ANON_CLIENT",
+          `${p}.clients`,
+          `View "${vname}" permits allow.public(), but none of its clients use auth: "none".`,
+        );
+      }
+      if (hasAnonClient && !viewPermitsPublic) {
+        warn(
+          "ANON_CLIENT_DENIED_BY_POLICY",
+          `${p}.access`,
+          `View "${vname}" includes an anonymous client, but access does not contain allow.public().`,
+        );
+      }
+
       if (vdef.row_scope !== undefined) {
         validatePolicy(
           vdef.row_scope,
@@ -927,6 +1637,7 @@ export function validateSpec(doc: unknown): ValidationResult {
           `View "${vname}" must declare at least one field.`,
         );
       } else {
+        checkDuplicates(vdef.fields, `${p}.fields`, "view field");
         for (const f of vdef.fields) {
           if (!(f in fromEntity.fields)) {
             err(
@@ -939,25 +1650,32 @@ export function validateSpec(doc: unknown): ValidationResult {
       }
       if (vdef.where !== undefined) {
         vdef.where.forEach((w, i) => {
-          if (!(w.field in fromEntity.fields)) {
+          const wField = fromEntity.fields[w.field];
+          const wParam = vdef.params?.[w.param];
+          if (!wField) {
             err(
               "UNKNOWN_WHERE_FIELD",
               `${p}.where[${i}].field`,
               `Where field "${w.field}" does not exist on "${vdef.from}".${didYouMean(w.field, Object.keys(fromEntity.fields))}`,
             );
           }
-          if (!vdef.params || !(w.param in vdef.params)) {
+          if (!wParam) {
             err(
               "UNKNOWN_WHERE_PARAM",
               `${p}.where[${i}].param`,
-              `Where param "${w.param}" is not declared in view.params.`,
+              `Where param "${w.param}" is not declared in view.params.${didYouMean(w.param, Object.keys(vdef.params ?? {}))}`,
             );
           }
           if (!CMP_OPS.has(w.op)) {
             err("INVALID_WHERE_OP", `${p}.where[${i}].op`, `Invalid where op "${w.op}".`);
           }
-          const wField = fromEntity.fields[w.field];
-          const wParam = vdef.params?.[w.param];
+          if (wParam && !w.optional && wParam.optional === true) {
+            err(
+              "WHERE_OPTIONAL_MISMATCH",
+              `${p}.where[${i}].optional`,
+              `Where clause for param "${w.param}" is required, but param "${w.param}" is optional. Set optional: true on the where clause.`,
+            );
+          }
           if (w.op === "in" && wParam && wParam.array !== true) {
             err(
               "INVALID_IN_PARAM",
@@ -981,15 +1699,45 @@ export function validateSpec(doc: unknown): ValidationResult {
               );
             }
           }
+          if (wField && (w.op === "lt" || w.op === "lte" || w.op === "gt" || w.op === "gte")) {
+            if (!ORDERABLE_TYPES.has(wField.type)) {
+              err(
+                "INVALID_WHERE_OP_FOR_TYPE",
+                `${p}.where[${i}].op`,
+                `Where op "${w.op}" cannot be used on field "${w.field}" of type "${wField.type}".`,
+              );
+            }
+          }
+          if (
+            wField &&
+            wParam &&
+            w.op !== "contains" &&
+            w.op !== "starts_with" &&
+            !typesCompatible(wField.type, wParam.type, enumNames)
+          ) {
+            err(
+              "WHERE_TYPE_MISMATCH",
+              `${p}.where[${i}]`,
+              `Where field "${w.field}" (${wField.type}) is incompatible with param "${w.param}" (${wParam.type}).`,
+            );
+          }
         });
       }
       if (vdef.sort_by !== undefined) {
+        checkDuplicates(vdef.sort_by, `${p}.sort_by`, "sort_by field");
         for (const sf of vdef.sort_by) {
-          if (!(sf in fromEntity.fields)) {
+          const sField = fromEntity.fields[sf];
+          if (!sField) {
             err(
               "UNKNOWN_SORT_FIELD",
               `${p}.sort_by`,
               `sort_by field "${sf}" does not exist on "${vdef.from}".${didYouMean(sf, Object.keys(fromEntity.fields))}`,
+            );
+          } else if (sField.type === "json") {
+            err(
+              "UNSORTABLE_FIELD_TYPE",
+              `${p}.sort_by`,
+              `Cannot sort view "${vname}" by json field "${sf}".`,
             );
           }
         }
@@ -1034,9 +1782,18 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (!CAMEL_CASE.test(cname)) {
         err("INVALID_COMMAND_NAME", p, `Command name "${cname}" must be camelCase.`);
       }
+      let hasAnonClient = false;
       if (!Array.isArray(cdef.clients)) {
         err("INVALID_COMMAND_CLIENTS", `${p}.clients`, "command.clients must be an array.");
       } else {
+        checkDuplicates(cdef.clients, `${p}.clients`, "client");
+        if (cdef.clients.length === 0) {
+          warn(
+            "EMPTY_CLIENTS",
+            `${p}.clients`,
+            `Command "${cname}" exposes no clients and can never be called.`,
+          );
+        }
         for (const cid of cdef.clients) {
           if (!clientIds.has(cid)) {
             err(
@@ -1044,6 +1801,8 @@ export function validateSpec(doc: unknown): ValidationResult {
               `${p}.clients`,
               `Unknown client "${cid}" in command "${cname}".${didYouMean(cid, clientIds)}`,
             );
+          } else if (anonClients.has(cid)) {
+            hasAnonClient = true;
           }
         }
       }
@@ -1054,6 +1813,37 @@ export function validateSpec(doc: unknown): ValidationResult {
           `Invalid idempotency mode "${String(cdef.idempotency)}".`,
         );
       }
+      if (cdef.idempotency_ttl_seconds !== undefined) {
+        if (!Number.isInteger(cdef.idempotency_ttl_seconds) || cdef.idempotency_ttl_seconds < 1) {
+          err(
+            "INVALID_IDEMPOTENCY_TTL",
+            `${p}.idempotency_ttl_seconds`,
+            `idempotency_ttl_seconds must be an integer >= 1.`,
+          );
+        }
+      }
+      if (
+        cdef.idempotency === "none" &&
+        (cdef.idempotency_ttl_seconds !== undefined || cdef.cache_domain_errors === true)
+      ) {
+        warn(
+          "IDEMPOTENCY_OPTION_IGNORED",
+          p,
+          `Command "${cname}" sets idempotency_ttl_seconds or cache_domain_errors, which are ignored when idempotency is "none".`,
+        );
+      }
+
+      if (isRecord(cdef.errors)) {
+        for (const [errCode, status] of Object.entries(cdef.errors)) {
+          if (!Number.isInteger(status) || status < 400 || status > 599) {
+            err(
+              "INVALID_ERROR_STATUS",
+              `${p}.errors.${errCode}`,
+              `Error "${errCode}" HTTP status must be an integer between 400 and 599 (got ${String(status)}).`,
+            );
+          }
+        }
+      }
 
       validateFieldMap(cdef.input, `${p}.input`);
       validateFieldMap(cdef.output, `${p}.output`);
@@ -1062,34 +1852,62 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (cdef.target !== undefined) {
         const tp = `${p}.target`;
         const targetEntity = entities[cdef.target.entity];
+        if (cdef.target.lock !== undefined && !TARGET_LOCKS.has(cdef.target.lock)) {
+          err(
+            "INVALID_TARGET_LOCK",
+            `${tp}.lock`,
+            `Invalid target.lock "${String(cdef.target.lock)}". Expected "none" or "for_update".`,
+          );
+        }
+        if (
+          cdef.target.on_not_found !== undefined &&
+          !ON_NOT_FOUND_MODES.has(cdef.target.on_not_found)
+        ) {
+          err(
+            "INVALID_ON_NOT_FOUND",
+            `${tp}.on_not_found`,
+            `Invalid target.on_not_found "${String(cdef.target.on_not_found)}". Expected "not_found" or "forbid".`,
+          );
+        }
         if (!targetEntity) {
           err(
             "UNKNOWN_TARGET_ENTITY",
             `${tp}.entity`,
-            `Command target entity "${cdef.target.entity}" does not exist.`,
+            `Command target entity "${cdef.target.entity}" does not exist.${didYouMean(cdef.target.entity, entityNames)}`,
           );
         } else {
           targetScope = { name: cdef.target.name, entity: targetEntity };
-          if (!(cdef.target.by in cdef.input)) {
+          const byParam = cdef.input?.[cdef.target.by];
+          if (!byParam) {
             err(
               "MISSING_TARGET_BY_PARAM",
               `${tp}.by`,
-              `target.by "${cdef.target.by}" is not declared in command.input.`,
+              `target.by "${cdef.target.by}" is not declared in command.input.${didYouMean(cdef.target.by, Object.keys(cdef.input ?? {}))}`,
             );
           }
+          const lookupFieldName = cdef.target.field ?? "id";
+          const tf = targetEntity.fields[lookupFieldName];
           if (cdef.target.field !== undefined) {
-            const tf = targetEntity.fields[cdef.target.field];
             if (!tf) {
               err(
                 "INVALID_TARGET_FIELD",
                 `${tp}.field`,
-                `target.field "${cdef.target.field}" does not exist on entity "${cdef.target.entity}".`,
+                `target.field "${cdef.target.field}" does not exist on entity "${cdef.target.entity}".${didYouMean(cdef.target.field, Object.keys(targetEntity.fields))}`,
               );
             } else if (!tf.primary && !tf.unique) {
               err(
                 "INVALID_TARGET_FIELD",
                 `${tp}.field`,
                 `target.field "${cdef.target.field}" on "${cdef.target.entity}" must be primary or unique.`,
+              );
+            }
+          }
+          if (byParam && tf) {
+            if (byParam.array === true || !typesCompatible(byParam.type, tf.type, enumNames)) {
+              err(
+                "TARGET_BY_TYPE_MISMATCH",
+                `${tp}.by`,
+                `target.by "${cdef.target.by}" (${byParam.array ? "array" : byParam.type}) does not match target field "${cdef.target.entity}.${lookupFieldName}" (${tf.type}).`,
               );
             }
           }
@@ -1101,11 +1919,18 @@ export function validateSpec(doc: unknown): ValidationResult {
             );
           }
           if (cdef.target.optimistic_lock_param !== undefined) {
-            if (!(cdef.target.optimistic_lock_param in cdef.input)) {
+            const lockParam = cdef.input?.[cdef.target.optimistic_lock_param];
+            if (!lockParam) {
               err(
                 "MISSING_OPTIMISTIC_LOCK_PARAM",
                 `${tp}.optimistic_lock_param`,
-                `optimistic_lock_param "${cdef.target.optimistic_lock_param}" is not declared in command.input.`,
+                `optimistic_lock_param "${cdef.target.optimistic_lock_param}" is not declared in command.input.${didYouMean(cdef.target.optimistic_lock_param, Object.keys(cdef.input ?? {}))}`,
+              );
+            } else if (lockParam.type !== "int" || lockParam.array === true) {
+              err(
+                "INVALID_OPTIMISTIC_LOCK_PARAM_TYPE",
+                `${tp}.optimistic_lock_param`,
+                `optimistic_lock_param "${cdef.target.optimistic_lock_param}" must have type "int" (got "${lockParam.type}").`,
               );
             }
             const hasOptLock = Object.values(targetEntity.fields).some(
@@ -1125,6 +1950,13 @@ export function validateSpec(doc: unknown): ValidationResult {
                 `optimistic_lock requires conflict_error to be declared in command.errors.`,
               );
             }
+            if (!(cdef.writes ?? []).includes(cdef.target.entity)) {
+              warn(
+                "OPTIMISTIC_LOCK_WITHOUT_WRITE",
+                `${tp}.optimistic_lock_param`,
+                `Command "${cname}" checks optimistic lock on "${cdef.target.entity}", but "${cdef.target.entity}" is not listed in command.writes.`,
+              );
+            }
           }
         }
       }
@@ -1138,14 +1970,20 @@ export function validateSpec(doc: unknown): ValidationResult {
           target: targetScope,
           aliases: new Map(),
           aliasEntities: new Map(),
+          contextLabel: "command.access",
         },
         `${p}.access`,
       );
 
-      const permitsPublic =
-        Array.isArray(cdef.access?.permit) &&
-        cdef.access.permit.some((ex) => isRecord(ex) && "lit" in ex && ex.lit === true);
+      const permitsPublic = policyContainsPublicLiteral(cdef.access);
       if (permitsPublic) {
+        if (anonClients.size > 0 && !hasAnonClient) {
+          warn(
+            "PUBLIC_POLICY_WITHOUT_ANON_CLIENT",
+            `${p}.clients`,
+            `Command "${cname}" permits allow.public(), but none of its clients use auth: "none".`,
+          );
+        }
         for (const w of cdef.writes ?? []) {
           const wEnt = entities[w];
           const creator = wEnt?.fields.created_by_id;
@@ -1158,25 +1996,53 @@ export function validateSpec(doc: unknown): ValidationResult {
           }
         }
       }
+      if (hasAnonClient && !permitsPublic) {
+        warn(
+          "ANON_CLIENT_DENIED_BY_POLICY",
+          `${p}.access`,
+          `Command "${cname}" includes an anonymous client, but access does not contain allow.public().`,
+        );
+      }
+
+      checkDuplicates(cdef.reads ?? [], `${p}.reads`, "read entity");
+      checkDuplicates(cdef.writes ?? [], `${p}.writes`, "write entity");
+      checkDuplicates(cdef.emits ?? [], `${p}.emits`, "emitted event");
+      checkDuplicates(cdef.uses_ports ?? [], `${p}.uses_ports`, "port");
 
       for (const r of cdef.reads ?? []) {
         if (!entityNames.has(r)) {
-          err("UNKNOWN_READ_ENTITY", `${p}.reads`, `Command reads unknown entity "${r}".`);
+          err(
+            "UNKNOWN_READ_ENTITY",
+            `${p}.reads`,
+            `Command reads unknown entity "${r}".${didYouMean(r, entityNames)}`,
+          );
         }
       }
       for (const w of cdef.writes ?? []) {
         if (!entityNames.has(w)) {
-          err("UNKNOWN_WRITE_ENTITY", `${p}.writes`, `Command writes unknown entity "${w}".`);
+          err(
+            "UNKNOWN_WRITE_ENTITY",
+            `${p}.writes`,
+            `Command writes unknown entity "${w}".${didYouMean(w, entityNames)}`,
+          );
         }
       }
       for (const ev of cdef.emits ?? []) {
         if (!eventNames.has(ev)) {
-          err("UNKNOWN_EMIT_EVENT", `${p}.emits`, `Command emits unknown event "${ev}".`);
+          err(
+            "UNKNOWN_EMIT_EVENT",
+            `${p}.emits`,
+            `Command emits unknown event "${ev}".${didYouMean(ev, eventNames)}`,
+          );
         }
       }
       for (const port of cdef.uses_ports ?? []) {
         if (!portNames.has(port)) {
-          err("UNKNOWN_PORT", `${p}.uses_ports`, `Command uses unknown port "${port}".`);
+          err(
+            "UNKNOWN_PORT",
+            `${p}.uses_ports`,
+            `Command uses unknown port "${port}".${didYouMean(port, portNames)}`,
+          );
         }
       }
     }

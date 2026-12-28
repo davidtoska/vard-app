@@ -30,8 +30,11 @@ export interface FieldBuilderData {
   deprecated: boolean;
 }
 
-export class FieldBuilder {
+export type FieldKind = "string" | "number" | "ref" | "other";
+
+export class FieldBuilder<TKind extends FieldKind = FieldKind> {
   public readonly __kind = "field" as const;
+  public readonly __fieldKind?: TKind;
   public readonly _data: FieldBuilderData;
 
   constructor(data: Partial<FieldBuilderData> & { type: string }) {
@@ -56,65 +59,68 @@ export class FieldBuilder {
     };
   }
 
-  private clone(patch: Partial<FieldBuilderData>): FieldBuilder {
-    return new FieldBuilder({
+  private clone(patch: Partial<FieldBuilderData>): FieldBuilder<TKind> {
+    return new FieldBuilder<TKind>({
       ...this._data,
       ...patch,
       constraints: { ...this._data.constraints, ...(patch.constraints ?? {}) },
     });
   }
 
-  optional(): FieldBuilder {
+  optional(): FieldBuilder<TKind> {
     return this.clone({ optional: true, nullable: true });
   }
 
-  nullable(): FieldBuilder {
+  nullable(): FieldBuilder<TKind> {
     return this.clone({ nullable: true });
   }
 
-  unique(): FieldBuilder {
+  unique(): FieldBuilder<TKind> {
     return this.clone({ unique: true });
   }
 
-  default(value: ScalarValue): FieldBuilder {
+  default(value: ScalarValue): FieldBuilder<TKind> {
     return this.clone({ hasDefault: true, defaultValue: value });
   }
 
-  length(min: number, max?: number): FieldBuilder {
+  length(this: FieldBuilder<"string">, min: number, max?: number): FieldBuilder<"string"> {
     const constraints: FieldConstraints = { ...this._data.constraints, min_len: min };
     if (max !== undefined) constraints.max_len = max;
     return this.clone({ constraints });
   }
 
-  min(value: number): FieldBuilder {
+  min(this: FieldBuilder<"number">, value: number): FieldBuilder<"number"> {
     return this.clone({ constraints: { ...this._data.constraints, min: value } });
   }
 
-  max(value: number): FieldBuilder {
+  max(this: FieldBuilder<"number">, value: number): FieldBuilder<"number"> {
     return this.clone({ constraints: { ...this._data.constraints, max: value } });
   }
 
-  pattern(regex: string): FieldBuilder {
+  pattern(this: FieldBuilder<"string">, regex: string): FieldBuilder<"string"> {
     return this.clone({ constraints: { ...this._data.constraints, pattern: regex } });
   }
 
-  renamedFrom(oldName: string): FieldBuilder {
+  renamedFrom(oldName: string): FieldBuilder<TKind> {
     return this.clone({ renamedFrom: oldName });
   }
 
-  deprecated(): FieldBuilder {
+  deprecated(): FieldBuilder<TKind> {
     return this.clone({ deprecated: true });
   }
 
-  optimisticLock(): FieldBuilder {
+  optimisticLock(): FieldBuilder<TKind> {
     return this.clone({ optimisticLock: true });
   }
 
-  onDelete(action: "cascade" | "restrict" | "set_null"): FieldBuilder {
+  onDelete(
+    this: FieldBuilder<"ref">,
+    action: "cascade" | "restrict" | "set_null",
+  ): FieldBuilder<"ref"> {
     return this.clone({ onDelete: action });
   }
 
-  array(): FieldBuilder {
+  array(): FieldBuilder<TKind> {
     return this.clone({ array: true });
   }
 }
@@ -124,17 +130,17 @@ export interface ChoiceOptions {
 }
 
 export const f = {
-  uuid: () => new FieldBuilder({ type: "uuid" }),
-  string: () => new FieldBuilder({ type: "string" }),
-  int: () => new FieldBuilder({ type: "int" }),
-  float: () => new FieldBuilder({ type: "float" }),
-  bool: () => new FieldBuilder({ type: "bool" }),
-  timestamp: () => new FieldBuilder({ type: "timestamp" }),
-  email: () => new FieldBuilder({ type: "email" }),
-  json: () => new FieldBuilder({ type: "json" }),
-  ref: (target: string | NamedEntityRef | NamedEnumRef): FieldBuilder => {
+  uuid: (): FieldBuilder<"other"> => new FieldBuilder<"other">({ type: "uuid" }),
+  string: (): FieldBuilder<"string"> => new FieldBuilder<"string">({ type: "string" }),
+  int: (): FieldBuilder<"number"> => new FieldBuilder<"number">({ type: "int" }),
+  float: (): FieldBuilder<"number"> => new FieldBuilder<"number">({ type: "float" }),
+  bool: (): FieldBuilder<"other"> => new FieldBuilder<"other">({ type: "bool" }),
+  timestamp: (): FieldBuilder<"other"> => new FieldBuilder<"other">({ type: "timestamp" }),
+  email: (): FieldBuilder<"string"> => new FieldBuilder<"string">({ type: "email" }),
+  json: (): FieldBuilder<"other"> => new FieldBuilder<"other">({ type: "json" }),
+  ref: (target: string | NamedEntityRef | NamedEnumRef): FieldBuilder<"ref"> => {
     if (typeof target === "string") {
-      return new FieldBuilder({
+      return new FieldBuilder<"ref">({
         type: target,
         isRef: true,
         refTargetName: target,
@@ -142,25 +148,25 @@ export const f = {
       });
     }
     if (target.__kind === "enum") {
-      return new FieldBuilder({
+      return new FieldBuilder<"ref">({
         type: target.name,
         isRef: true,
         refTargetName: target.name,
         refTargetKind: "enum",
       });
     }
-    return new FieldBuilder({
+    return new FieldBuilder<"ref">({
       type: "uuid",
       isRef: true,
       refTargetName: target.name,
       refTargetKind: "entity",
     });
   },
-  choice: (setKey: string, opts?: ChoiceOptions): FieldBuilder =>
-    new FieldBuilder({
+  choice: (setKey: string, opts?: ChoiceOptions): FieldBuilder<"ref"> =>
+    new FieldBuilder<"ref">({
       type: "uuid",
       choiceSetKey: setKey,
       choiceManagedByRoles: opts?.managed_by_roles,
     }),
-  array: (item: FieldBuilder): FieldBuilder => item.array(),
+  array: <K extends FieldKind>(item: FieldBuilder<K>): FieldBuilder<K> => item.array(),
 };

@@ -166,15 +166,27 @@ export async function runBuild(
     };
   }
 
-  const spec = desugarService(mod.default);
-  const validation = validateSpec(spec);
-  if (!validation.valid) {
-    const lines = validation.errors.map((e) => `  ERROR ${e.path} [${e.code}]: ${e.message}`);
+  let spec: SrvSpec;
+  try {
+    spec = desugarService(mod.default);
+  } catch (err) {
     return {
       result: {
         ok: false,
         exitCode: 1,
-        message: `Validation failed with ${validation.errors.length} error(s):\n${lines.join("\n")}`,
+        message: `Build failed: ${err instanceof Error ? err.message : String(err)}`,
+      },
+    };
+  }
+  const validation = validateSpec(spec);
+  if (!validation.valid) {
+    const warnLines = validation.warnings.map((w) => `  WARN  ${w.path} [${w.code}]: ${w.message}`);
+    const errLines = validation.errors.map((e) => `  ERROR ${e.path} [${e.code}]: ${e.message}`);
+    return {
+      result: {
+        ok: false,
+        exitCode: 1,
+        message: `Validation failed with ${validation.errors.length} error(s):\n${[...warnLines, ...errLines].join("\n")}`,
       },
     };
   }
@@ -183,10 +195,16 @@ export async function runBuild(
   mkdirSync(dirname(absOut), { recursive: true });
   writeFileSync(absOut, `${JSON.stringify(spec, null, 2)}\n`, "utf8");
 
+  const warnLines = validation.warnings.map((w) => `  WARN  ${w.path} [${w.code}]: ${w.message}`);
   const warnNote =
     validation.warnings.length > 0 ? ` (${validation.warnings.length} warning(s))` : "";
+  const msg = `Built ${absOut}${warnNote}`;
   return {
-    result: { ok: true, exitCode: 0, message: `Built ${absOut}${warnNote}` },
+    result: {
+      ok: true,
+      exitCode: 0,
+      message: warnLines.length > 0 ? `${msg}\n${warnLines.join("\n")}` : msg,
+    },
     spec,
   };
 }

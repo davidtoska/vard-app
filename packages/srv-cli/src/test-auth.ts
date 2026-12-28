@@ -98,10 +98,15 @@ function topoSortEntities(spec: SrvSpec): string[] {
     visiting.add(name);
     const ent = spec.entities[name];
     if (ent) {
-      for (const f of Object.values(ent.fields)) {
-        const ref = f.references?.entity;
-        if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && ref in spec.entities) {
-          visit(ref);
+      const fields = Object.values(ent.fields);
+      // Visit non-nullable FKs first, then nullable FKs
+      for (const nullablePass of [false, true]) {
+        for (const f of fields) {
+          if (Boolean(f.nullable) !== nullablePass) continue;
+          const ref = f.references?.entity;
+          if (ref && ref !== SRV_OPTION_ENTITY && ref !== name && ref in spec.entities) {
+            visit(ref);
+          }
         }
       }
     }
@@ -262,13 +267,37 @@ function synthFieldValue(
     case "int": {
       const minVal = fdef.constraints?.min ?? 0;
       const maxVal = fdef.constraints?.max ?? Number.MAX_SAFE_INTEGER;
-      const raw = opts.mode === "secret" ? SECRET_INT : NORMAL_INT;
+      const isHigh = /(max_|total_|gross_|subtotal_|on_hand|capacity|limit)/i.test(fname);
+      const isLow = /(min_|discount_|net_|reserved_|tax_)/i.test(fname);
+      const raw = isHigh
+        ? opts.mode === "secret"
+          ? SECRET_INT
+          : 100000
+        : isLow
+          ? opts.mode === "secret"
+            ? 20000
+            : 10000
+          : opts.mode === "secret"
+            ? SECRET_INT
+            : NORMAL_INT;
       return Math.min(Math.max(raw, minVal), maxVal);
     }
     case "float": {
       const minVal = fdef.constraints?.min ?? 0;
       const maxVal = fdef.constraints?.max ?? Number.MAX_SAFE_INTEGER;
-      const raw = opts.mode === "secret" ? SECRET_FLOAT : NORMAL_FLOAT;
+      const isHigh = /(max_|total_|gross_|subtotal_|on_hand|capacity|limit)/i.test(fname);
+      const isLow = /(min_|discount_|net_|reserved_|tax_)/i.test(fname);
+      const raw = isHigh
+        ? opts.mode === "secret"
+          ? SECRET_FLOAT
+          : 1000.5
+        : isLow
+          ? opts.mode === "secret"
+            ? 20.5
+            : 10.5
+          : opts.mode === "secret"
+            ? SECRET_FLOAT
+            : NORMAL_FLOAT;
       return Math.min(Math.max(raw, minVal), maxVal);
     }
     case "bool":

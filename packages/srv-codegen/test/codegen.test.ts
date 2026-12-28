@@ -66,8 +66,11 @@ function taskHubSpec() {
           from: Task,
           access: allow.authenticated(),
           clients: ["web", "mobile", "admin", "mcp_agent"],
-          params: { project_id: f.uuid() },
-          where: [{ field: "project_id", op: "eq", param: "project_id" }],
+          params: { project_id: f.uuid(), status: f.ref(TaskStatus).optional() },
+          where: [
+            { field: "project_id", op: "eq", param: "project_id" },
+            { field: "status", op: "eq", param: "status", optional: true },
+          ],
           fields: ["id", "title", "status", "internal_cost_cents"],
           include: { assignee: { fields: ["id", "name", "email"] } },
         }),
@@ -257,10 +260,12 @@ describe("@srv/codegen", () => {
     const typesTs = files.get("types.ts")!;
     expect(typesTs).toContain('export type ActorRole = Role | "anonymous";');
     expect(typesTs).toContain("children: Array<{");
-    expect(typesTs).toContain("enabled?: boolean | null;");
+    expect(typesTs).toContain("enabled?: boolean;");
 
     const handlersTs = files.get("handlers.ts")!;
     expect(handlersTs).toContain("Kind");
+    expect(handlersTs).toContain("export interface CheckPort {");
+    expect(handlersTs).not.toContain("CheckPortPort");
     expect(handlersTs).toContain("count(where?: Partial<Row>): Promise<number>;");
     expect(handlersTs).toContain("exists(where: Partial<Row>): Promise<boolean>;");
 
@@ -281,5 +286,37 @@ describe("@srv/codegen", () => {
         .required;
     expect(cmdReq).toEqual(["parent_id", "expected_version"]);
     expect(cmdReq).not.toContain("enabled");
+
+    // Hardened OpenAPI: securitySchemes, ProblemDetails, full view 200 schema, no extra_where forwarding
+    expect(openapi.components.securitySchemes.sessionAuth).toBeDefined();
+    expect(openapi.components.schemas.ProblemDetails).toBeDefined();
+    const view200 =
+      openapi.paths["/v1/views/parents"].post.responses["200"].content["application/json"].schema;
+    expect(view200.required).toEqual(["items", "page_info"]);
+    expect(view200.properties.items.items.properties.children.type).toBe("array");
+    expect(openapi.paths["/v1/system/options/{set_key}"]).toBeUndefined(); // no choice_sets
+
+    // Client SDK omits options when no choice_sets exist & supports AbortSignal
+    const webSdk = files.get("clients/web.ts")!;
+    expect(webSdk).not.toContain("options:");
+    expect(webSdk).toContain("signal?: AbortSignal");
+
+    // Router strips extra_where from HTTP view body, maps UNIQUE->409, and hides 500 details
+    expect(routerTs).not.toContain("executeView(db, viewName, body");
+    expect(routerTs).toContain("UniqueConflict");
+    expect(routerTs).toContain("An unexpected internal error occurred.");
+
+    // MCP view tool includes sort_by & TaskHub OpenAPI includes /v1/system/options/* + nullable enum
+    const taskHubFiles = generateAll(taskHubSpec(), { dialect: "sqlite" });
+    const thOpenApi = JSON.parse(taskHubFiles.get("contracts/openapi.json")!);
+    expect(thOpenApi.paths["/v1/system/options/{set_key}"]).toBeDefined();
+    expect(
+      thOpenApi.paths["/v1/views/projectTasks"].post.requestBody.content["application/json"].schema
+        .properties.params.properties.status.enum,
+    ).toContain(null);
+    expect(thOpenApi.paths["/v1/views/projectTasks"].post.requestBody.required).toBe(true);
+    const thMcp = JSON.parse(taskHubFiles.get("contracts/mcp.json")!);
+    const projTool = thMcp.tools.find((t: { name: string }) => t.name === "projectTasks");
+    expect(projTool.inputSchema.properties.sort_by).toBeDefined();
   });
 });
