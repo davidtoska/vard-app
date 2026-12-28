@@ -1,0 +1,3520 @@
+{
+  "format": "srv/1-auth-matrix",
+  "service": "nexus.erp",
+  "matrix": {
+    "copilot_agent:employee": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:ClientNotAllowed",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:Forbidden",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "erp_web:employee": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "asset_tag",
+            "assigned_employee_id",
+            "department_id",
+            "id",
+            "name",
+            "purchase_value_cents"
+          ],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "customer_id",
+            "due_at",
+            "id",
+            "invoice_number",
+            "is_paid",
+            "total_cents"
+          ],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "credit_limit_cents", "id", "is_active", "name", "version"],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "discount_cents",
+            "expires_at",
+            "id",
+            "quote_number",
+            "status",
+            "subtotal_cents"
+          ],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "job_grade_id", "title"],
+          "omitted_fields": ["max_salary_cents", "min_salary_cents"]
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "base_salary_cents",
+            "department_id",
+            "employee_code",
+            "id",
+            "position_id",
+            "status",
+            "tax_id_last4",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "approved_by_id",
+            "employee_id",
+            "id",
+            "status",
+            "title",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "company_name",
+            "contact_email",
+            "estimated_value_cents",
+            "id",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "end_at",
+            "id",
+            "reason",
+            "start_at",
+            "status",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "country_code",
+            "id",
+            "is_active",
+            "name",
+            "plan_tier",
+            "slug",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "department_id",
+            "estimated_cents",
+            "id",
+            "requester_id",
+            "status",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": ["unit_cost_cents"]
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "id", "is_active", "name"],
+          "omitted_fields": ["budget_cents"]
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "approved_by_id",
+            "id",
+            "po_number",
+            "status",
+            "total_cents",
+            "vendor_id",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "amount_cents",
+            "customer_id",
+            "id",
+            "probability_pct",
+            "stage",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "id",
+            "movement_type",
+            "product_id",
+            "quantity",
+            "reference_code",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["assignee_id", "id", "status", "subject", "ticket_number", "version"],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "code",
+            "id",
+            "name",
+            "parent_department_id",
+            "subsidiary_id",
+            "tenant_id"
+          ],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "contact_email", "id", "is_active", "name"],
+          "omitted_fields": ["bank_iban"]
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["city", "code", "id", "name", "region_id"],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:Forbidden",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:Forbidden",
+        "approvePurchaseOrder": "DENIED:Forbidden",
+        "confirmSalesOrder": "DENIED:Forbidden",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:Forbidden",
+        "createProduct": "DENIED:Forbidden",
+        "createPurchaseOrder": "DENIED:Forbidden",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:Forbidden",
+        "hireEmployee": "DENIED:Forbidden",
+        "issueCustomerInvoice": "DENIED:Forbidden",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:Forbidden",
+        "runPayroll": "DENIED:Forbidden",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "erp_web:finance_controller": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "omitted_fields": []
+        },
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "omitted_fields": []
+        },
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:Forbidden",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:Forbidden",
+        "approvePurchaseOrder": "ALLOWED:any_target",
+        "confirmSalesOrder": "DENIED:Forbidden",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "DENIED:Forbidden",
+        "createProduct": "DENIED:Forbidden",
+        "createPurchaseOrder": "ALLOWED",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:Forbidden",
+        "hireEmployee": "DENIED:Forbidden",
+        "issueCustomerInvoice": "ALLOWED",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "ALLOWED",
+        "recordPayment": "ALLOWED:any_target",
+        "resolveSupportTicket": "ALLOWED:any_target",
+        "runPayroll": "ALLOWED",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "erp_web:hr_manager": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:Forbidden",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "ALLOWED:any_target",
+        "approvePurchaseOrder": "DENIED:Forbidden",
+        "confirmSalesOrder": "DENIED:Forbidden",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:Forbidden",
+        "createProduct": "DENIED:Forbidden",
+        "createPurchaseOrder": "DENIED:Forbidden",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:Forbidden",
+        "hireEmployee": "ALLOWED",
+        "issueCustomerInvoice": "DENIED:Forbidden",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "ALLOWED:any_target",
+        "runPayroll": "ALLOWED",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "erp_web:sales_rep": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:Forbidden",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:Forbidden",
+        "approvePurchaseOrder": "DENIED:Forbidden",
+        "confirmSalesOrder": "ALLOWED:any_target",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "DENIED:Forbidden",
+        "createProduct": "DENIED:Forbidden",
+        "createPurchaseOrder": "DENIED:Forbidden",
+        "createSalesOrder": "ALLOWED",
+        "createTenant": "DENIED:Forbidden",
+        "hireEmployee": "DENIED:Forbidden",
+        "issueCustomerInvoice": "ALLOWED",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "ALLOWED:any_target",
+        "runPayroll": "DENIED:Forbidden",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "erp_web:sys_admin": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "asset_tag",
+            "assigned_employee_id",
+            "department_id",
+            "id",
+            "name",
+            "purchase_value_cents"
+          ],
+          "omitted_fields": []
+        },
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "customer_id",
+            "due_at",
+            "id",
+            "invoice_number",
+            "is_paid",
+            "total_cents"
+          ],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "credit_limit_cents", "id", "is_active", "name", "version"],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "discount_cents",
+            "expires_at",
+            "id",
+            "quote_number",
+            "status",
+            "subtotal_cents"
+          ],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "job_grade_id", "max_salary_cents", "min_salary_cents", "title"],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "base_salary_cents",
+            "department_id",
+            "employee_code",
+            "id",
+            "position_id",
+            "status",
+            "tax_id_last4",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "approved_by_id",
+            "employee_id",
+            "id",
+            "status",
+            "title",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "journalEntries": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "omitted_fields": []
+        },
+        "leadBoard": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "company_name",
+            "contact_email",
+            "estimated_value_cents",
+            "id",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "end_at",
+            "id",
+            "reason",
+            "start_at",
+            "status",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "country_code",
+            "id",
+            "is_active",
+            "name",
+            "plan_tier",
+            "slug",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "department_id",
+            "estimated_cents",
+            "id",
+            "requester_id",
+            "status",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "is_active",
+            "name",
+            "sku",
+            "unit_cost_cents",
+            "unit_price_cents"
+          ],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["budget_cents", "code", "id", "is_active", "name"],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "approved_by_id",
+            "id",
+            "po_number",
+            "status",
+            "total_cents",
+            "vendor_id",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "amount_cents",
+            "customer_id",
+            "id",
+            "probability_pct",
+            "stage",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "id",
+            "movement_type",
+            "product_id",
+            "quantity",
+            "reference_code",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["assignee_id", "id", "status", "subject", "ticket_number", "version"],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "code",
+            "id",
+            "name",
+            "parent_department_id",
+            "subsidiary_id",
+            "tenant_id"
+          ],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "omitted_fields": []
+        },
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bank_iban", "code", "contact_email", "id", "is_active", "name"],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["city", "code", "id", "name", "region_id"],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "ALLOWED:any_target",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "ALLOWED:any_target",
+        "approvePurchaseOrder": "ALLOWED:any_target",
+        "confirmSalesOrder": "ALLOWED:any_target",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "ALLOWED:any_target",
+        "createProduct": "ALLOWED",
+        "createPurchaseOrder": "ALLOWED",
+        "createSalesOrder": "ALLOWED",
+        "createTenant": "ALLOWED",
+        "hireEmployee": "ALLOWED",
+        "issueCustomerInvoice": "ALLOWED",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "ALLOWED",
+        "recordPayment": "ALLOWED:any_target",
+        "resolveSupportTicket": "ALLOWED:any_target",
+        "runPayroll": "ALLOWED",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "erp_web:warehouse_ops": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:Forbidden",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "DENIED:Forbidden",
+        "approvePurchaseOrder": "DENIED:Forbidden",
+        "confirmSalesOrder": "ALLOWED:any_target",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:Forbidden",
+        "createProduct": "ALLOWED",
+        "createPurchaseOrder": "ALLOWED",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:Forbidden",
+        "hireEmployee": "DENIED:Forbidden",
+        "issueCustomerInvoice": "DENIED:Forbidden",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "ALLOWED:any_target",
+        "runPayroll": "DENIED:Forbidden",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:employee": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "asset_tag",
+            "assigned_employee_id",
+            "department_id",
+            "id",
+            "name",
+            "purchase_value_cents"
+          ],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "customer_id",
+            "due_at",
+            "id",
+            "invoice_number",
+            "is_paid",
+            "total_cents"
+          ],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "credit_limit_cents", "id", "is_active", "name", "version"],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "discount_cents",
+            "expires_at",
+            "id",
+            "quote_number",
+            "status",
+            "subtotal_cents"
+          ],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "job_grade_id", "title"],
+          "omitted_fields": ["max_salary_cents", "min_salary_cents"]
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "base_salary_cents",
+            "department_id",
+            "employee_code",
+            "id",
+            "position_id",
+            "status",
+            "tax_id_last4",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "approved_by_id",
+            "employee_id",
+            "id",
+            "status",
+            "title",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "company_name",
+            "contact_email",
+            "estimated_value_cents",
+            "id",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "end_at",
+            "id",
+            "reason",
+            "start_at",
+            "status",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": [
+            "country_code",
+            "id",
+            "is_active",
+            "name",
+            "plan_tier",
+            "slug",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "department_id",
+            "estimated_cents",
+            "id",
+            "requester_id",
+            "status",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": ["unit_cost_cents"]
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "id", "is_active", "name"],
+          "omitted_fields": ["budget_cents"]
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 2,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "approved_by_id",
+            "id",
+            "po_number",
+            "status",
+            "total_cents",
+            "vendor_id",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "amount_cents",
+            "customer_id",
+            "id",
+            "probability_pct",
+            "stage",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "id",
+            "movement_type",
+            "product_id",
+            "quantity",
+            "reference_code",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["assignee_id", "id", "status", "subject", "ticket_number", "version"],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "code",
+            "id",
+            "name",
+            "parent_department_id",
+            "subsidiary_id",
+            "tenant_id"
+          ],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "contact_email", "id", "is_active", "name"],
+          "omitted_fields": ["bank_iban"]
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["city", "code", "id", "name", "region_id"],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:finance_controller": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "omitted_fields": []
+        },
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "omitted_fields": []
+        },
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:hr_manager": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:sales_rep": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "ALLOWED",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:sys_admin": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "asset_tag",
+            "assigned_employee_id",
+            "department_id",
+            "id",
+            "name",
+            "purchase_value_cents"
+          ],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["control_code", "framework_id", "id", "is_passing", "title"],
+          "omitted_fields": []
+        },
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "customer_id",
+            "due_at",
+            "id",
+            "invoice_number",
+            "is_paid",
+            "total_cents"
+          ],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["code", "credit_limit_cents", "id", "is_active", "name", "version"],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "discount_cents",
+            "expires_at",
+            "id",
+            "quote_number",
+            "status",
+            "subtotal_cents"
+          ],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "job_grade_id", "max_salary_cents", "min_salary_cents", "title"],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "base_salary_cents",
+            "department_id",
+            "employee_code",
+            "id",
+            "position_id",
+            "status",
+            "tax_id_last4",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "approved_by_id",
+            "employee_id",
+            "id",
+            "status",
+            "title",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "journalEntries": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["description", "entry_number", "id", "posted_at", "status", "version"],
+          "omitted_fields": []
+        },
+        "leadBoard": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "company_name",
+            "contact_email",
+            "estimated_value_cents",
+            "id",
+            "status"
+          ],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "end_at",
+            "id",
+            "reason",
+            "start_at",
+            "status",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "employee_id",
+            "gross_cents",
+            "id",
+            "net_cents",
+            "payroll_run_id",
+            "tax_cents"
+          ],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "country_code",
+            "id",
+            "is_active",
+            "name",
+            "plan_tier",
+            "slug",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "department_id",
+            "estimated_cents",
+            "id",
+            "requester_id",
+            "status",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "payrollRuns": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "period_code",
+            "status",
+            "total_gross_cents",
+            "total_net_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "is_active",
+            "name",
+            "sku",
+            "unit_cost_cents",
+            "unit_price_cents"
+          ],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["budget_cents", "code", "id", "is_active", "name"],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "approved_by_id",
+            "id",
+            "po_number",
+            "status",
+            "total_cents",
+            "vendor_id",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "amount_cents",
+            "customer_id",
+            "id",
+            "probability_pct",
+            "stage",
+            "title"
+          ],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "created_at",
+            "id",
+            "movement_type",
+            "product_id",
+            "quantity",
+            "reference_code",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["assignee_id", "id", "status", "subject", "ticket_number", "version"],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "code",
+            "id",
+            "name",
+            "parent_department_id",
+            "subsidiary_id",
+            "tenant_id"
+          ],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bill_number", "due_at", "id", "status", "total_cents", "vendor_id"],
+          "omitted_fields": []
+        },
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["bank_iban", "code", "contact_email", "id", "is_active", "name"],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["city", "code", "id", "name", "region_id"],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "ALLOWED",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "ALLOWED",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "field_mobile:warehouse_ops": {
+      "views": {
+        "assetRegister": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": "DENIED:Forbidden",
+        "customerInvoices": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerList": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "customerQuotes": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "departmentPositions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "employeeDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "expenseReports": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "journalEntries": "DENIED:Forbidden",
+        "leadBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myLeaveRequests": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myPayslips": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "myTenants": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "openRequisitions": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "payrollRuns": "DENIED:Forbidden",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "supportTickets": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantDepartments": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "tenantOrgTree": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "vendorBills": "DENIED:Forbidden",
+        "vendorDirectory": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "warehouseOverview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        }
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:Forbidden",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:Forbidden",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "ALLOWED",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "ALLOWED",
+        "submitLeaveRequest": "ALLOWED"
+      }
+    },
+    "integration_worker:employee": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": ["id", "is_active", "name", "sku", "unit_price_cents"],
+          "omitted_fields": ["unit_cost_cents"]
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "integration_worker:finance_controller": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "ALLOWED",
+        "recordPayment": "ALLOWED:any_target",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "integration_worker:hr_manager": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "integration_worker:sales_rep": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:Forbidden",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "integration_worker:sys_admin": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": {
+          "allowed": true,
+          "rows": 3,
+          "visible_fields": [
+            "action",
+            "actor_user_id",
+            "created_at",
+            "id",
+            "resource_id",
+            "resource_type"
+          ],
+          "omitted_fields": []
+        },
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "is_active",
+            "name",
+            "sku",
+            "unit_cost_cents",
+            "unit_price_cents"
+          ],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "currency_code",
+            "customer_id",
+            "id",
+            "order_number",
+            "status",
+            "total_cents",
+            "version"
+          ],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 1,
+          "visible_fields": [
+            "id",
+            "on_hand_qty",
+            "product_id",
+            "reserved_qty",
+            "version",
+            "warehouse_id"
+          ],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "ALLOWED",
+        "recordPayment": "ALLOWED:any_target",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "integration_worker:warehouse_ops": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": "DENIED:Forbidden",
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": "DENIED:ClientNotAllowed",
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "ALLOWED",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "DENIED:Forbidden",
+        "recordPayment": "DENIED:Forbidden",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    },
+    "partner_portal:anonymous": {
+      "views": {
+        "assetRegister": "DENIED:ClientNotAllowed",
+        "auditLogs": "DENIED:ClientNotAllowed",
+        "complianceOverview": "DENIED:ClientNotAllowed",
+        "customerInvoices": "DENIED:ClientNotAllowed",
+        "customerList": "DENIED:ClientNotAllowed",
+        "customerQuotes": "DENIED:ClientNotAllowed",
+        "departmentPositions": "DENIED:ClientNotAllowed",
+        "employeeDirectory": "DENIED:ClientNotAllowed",
+        "expenseReports": "DENIED:ClientNotAllowed",
+        "journalEntries": "DENIED:ClientNotAllowed",
+        "leadBoard": "DENIED:ClientNotAllowed",
+        "myLeaveRequests": "DENIED:ClientNotAllowed",
+        "myPayslips": "DENIED:ClientNotAllowed",
+        "myTenants": "DENIED:ClientNotAllowed",
+        "openRequisitions": "DENIED:ClientNotAllowed",
+        "payrollRuns": "DENIED:ClientNotAllowed",
+        "productCatalog": "DENIED:ClientNotAllowed",
+        "projectBoard": "DENIED:ClientNotAllowed",
+        "publicCatalogPreview": {
+          "allowed": true,
+          "rows": 0,
+          "visible_fields": [],
+          "omitted_fields": []
+        },
+        "purchaseOrders": "DENIED:ClientNotAllowed",
+        "salesOrders": "DENIED:ClientNotAllowed",
+        "salesPipeline": "DENIED:ClientNotAllowed",
+        "stockLevels": "DENIED:ClientNotAllowed",
+        "stockMovements": "DENIED:ClientNotAllowed",
+        "supportTickets": "DENIED:ClientNotAllowed",
+        "tenantDepartments": "DENIED:ClientNotAllowed",
+        "tenantOrgTree": "DENIED:ClientNotAllowed",
+        "vendorBills": "DENIED:ClientNotAllowed",
+        "vendorDirectory": "DENIED:ClientNotAllowed",
+        "warehouseOverview": "DENIED:ClientNotAllowed"
+      },
+      "commands": {
+        "addTenantMember": "DENIED:ClientNotAllowed",
+        "adjustInventory": "DENIED:ClientNotAllowed",
+        "approveLeaveRequest": "DENIED:ClientNotAllowed",
+        "approvePurchaseOrder": "DENIED:ClientNotAllowed",
+        "confirmSalesOrder": "DENIED:ClientNotAllowed",
+        "createCustomer": "DENIED:ClientNotAllowed",
+        "createDepartment": "DENIED:ClientNotAllowed",
+        "createProduct": "DENIED:ClientNotAllowed",
+        "createPurchaseOrder": "DENIED:ClientNotAllowed",
+        "createSalesOrder": "DENIED:ClientNotAllowed",
+        "createTenant": "DENIED:ClientNotAllowed",
+        "hireEmployee": "DENIED:ClientNotAllowed",
+        "issueCustomerInvoice": "DENIED:ClientNotAllowed",
+        "openSupportTicket": "DENIED:ClientNotAllowed",
+        "postJournalEntry": "DENIED:ClientNotAllowed",
+        "recordPayment": "DENIED:ClientNotAllowed",
+        "resolveSupportTicket": "DENIED:ClientNotAllowed",
+        "runPayroll": "DENIED:ClientNotAllowed",
+        "submitExpenseReport": "DENIED:ClientNotAllowed",
+        "submitLeaveRequest": "DENIED:ClientNotAllowed"
+      }
+    }
+  }
+}

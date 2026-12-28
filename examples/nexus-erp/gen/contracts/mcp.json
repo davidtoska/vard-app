@@ -1,0 +1,473 @@
+{
+  "service": {
+    "id": "nexus.erp",
+    "name": "Nexus ERP",
+    "version": "1.0.0"
+  },
+  "format": "srv/1",
+  "agent_clients": [
+    "copilot_agent"
+  ],
+  "tools": [
+    {
+      "name": "customerList",
+      "kind": "view",
+      "description": "Read data view \"customerList\" from entity \"Customer\".",
+      "endpoint": "/v1/views/customerList",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "tenant_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "name",
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "employeeDirectory",
+      "kind": "view",
+      "description": "Read data view \"employeeDirectory\" from entity \"Employee\".",
+      "endpoint": "/v1/views/employeeDirectory",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "tenant_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "employee_code",
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "productCatalog",
+      "kind": "view",
+      "description": "Read data view \"productCatalog\" from entity \"Product\".",
+      "endpoint": "/v1/views/productCatalog",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "tenant_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "sku",
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "salesOrders",
+      "kind": "view",
+      "description": "Read data view \"salesOrders\" from entity \"SalesOrder\".",
+      "endpoint": "/v1/views/salesOrders",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "tenant_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "stockLevels",
+      "kind": "view",
+      "description": "Read data view \"stockLevels\" from entity \"InventoryStock\".",
+      "endpoint": "/v1/views/stockLevels",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "warehouse_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "warehouse_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "supportTickets",
+      "kind": "view",
+      "description": "Read data view \"supportTickets\" from entity \"SupportTicket\".",
+      "endpoint": "/v1/views/supportTickets",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "tenant_id"
+            ]
+          },
+          "sort_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "id"
+                  ]
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "dir"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "params"
+        ]
+      }
+    },
+    {
+      "name": "createSalesOrder",
+      "kind": "command",
+      "description": "Execute command \"createSalesOrder\".",
+      "endpoint": "/v1/commands/createSalesOrder",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "order_number": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "tenant_id",
+          "customer_id",
+          "product_id",
+          "quantity",
+          "order_number"
+        ]
+      }
+    },
+    {
+      "name": "openSupportTicket",
+      "kind": "command",
+      "description": "Execute command \"openSupportTicket\".",
+      "endpoint": "/v1/commands/openSupportTicket",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_number": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 48
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "initial_comment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "is_internal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "ticket_number",
+          "subject",
+          "initial_comment"
+        ]
+      }
+    },
+    {
+      "name": "resolveSupportTicket",
+      "kind": "command",
+      "description": "Execute command \"resolveSupportTicket\".",
+      "endpoint": "/v1/commands/resolveSupportTicket",
+      "idempotency": "optional",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "expected_version"
+        ]
+      }
+    }
+  ]
+}
