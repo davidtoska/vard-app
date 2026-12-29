@@ -363,3 +363,70 @@ describe("generated names and contracts", () => {
     expect(files.get("schema.ts")).toContain("export const SQLITE_DDL");
   });
 });
+
+describe("text in the spec", () => {
+  const spec = desugarService(
+    defineService({
+      service: { id: "acme.notes", name: "Notes", version: "1.0.0", description: "SERVICE" },
+      clients: {
+        bot: { label: "Bot", auth: "api_key", actor_kind: "agent", default_exposed: true },
+      },
+      auth: { roles: ["member", "admin"], default_role: "member" },
+      entities: [
+        entity("Note", {
+          description: "ENTITY",
+          fields: { body: f.string().describe("FIELD") },
+          visibility: { row: allow.where(e.gt("row.updated_at", e.now())) },
+        }),
+      ],
+      views: [
+        view("notes", {
+          description: "VIEW",
+          from: "Note",
+          access: allow.authenticated(),
+          fields: ["id", "body"],
+        }),
+      ],
+      commands: [
+        command("addNote", {
+          description: "COMMAND",
+          handler_notes: ["if body is empty:", "  stop */ here", "", "insert Note"],
+          access: allow.authenticated(),
+          input: { body: f.string().describe("INPUT") },
+          output: {},
+          writes: ["Note"],
+        }),
+      ],
+    }),
+  );
+  const files = generateAll(spec);
+
+  it("stores notes and request.now as written", () => {
+    expect(spec.commands.addNote!.handler_notes).toEqual([
+      "if body is empty:",
+      "  stop */ here",
+      "",
+      "insert Note",
+    ]);
+    expect(spec.entities.Note!.visibility.row.permit[0]).toEqual({
+      op: "gt",
+      left: { var: "row.updated_at" },
+      right: { var: "request.now" },
+    });
+  });
+
+  it("shows descriptions to API readers and notes only to the handler author", () => {
+    const text = (name: string) => files.get(name)!;
+    for (const word of ["VIEW", "COMMAND", "INPUT"])
+      expect(text("contracts/mcp.json")).toContain(word);
+    for (const word of ["SERVICE", "VIEW", "COMMAND", "INPUT", "FIELD"]) {
+      expect(text("contracts/openapi.json")).toContain(word);
+    }
+    expect(text("handlers.ts")).toContain(" *   stop *\\/ here\n *\n * insert Note\n */");
+    for (const [name, content] of files) {
+      if (name.startsWith("contracts/") || name.startsWith("clients/")) {
+        expect(content, name).not.toContain("insert Note");
+      }
+    }
+  });
+});

@@ -57,6 +57,13 @@ export interface CreateTaskContext {
   };
 }
 
+/**
+ * Adds a task to a project. Only the owner or an admin can add to a private project.
+ *
+ * if assignee_id is given and no such User exists: throw AssigneeNotFound
+ * insert Task with status todo
+ * emit TaskCreated
+ */
 export type CreateTaskHandler = (
   input: CreateTaskInput,
   ctx: CreateTaskContext,

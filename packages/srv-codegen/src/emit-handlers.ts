@@ -1,8 +1,15 @@
-import type { SrvSpec } from "@srv/format";
-import { fieldToTsType, GENERATED_HEADER, pascalCase } from "./util.js";
+import type { CommandDef, SrvSpec } from "@srv/format";
+import { docComment, fieldToTsType, GENERATED_HEADER, pascalCase } from "./util.js";
 
 function portInterfaceName(name: string): string {
   return name.endsWith("Port") ? name : `${name}Port`;
+}
+
+function handlerDoc(cdef: CommandDef): string {
+  const text = cdef.description?.split(/\r\n|\r|\n/) ?? [];
+  const notes = cdef.handler_notes ?? [];
+  const gap = text.length > 0 && notes.length > 0 ? [""] : [];
+  return docComment([...text, ...gap, ...notes]);
 }
 
 export function emitHandlers(spec: SrvSpec): string {
@@ -124,7 +131,7 @@ export interface ReadWriteRepo<Row> extends ReadRepo<Row> {
     lines.push("}\n");
     out.push(lines.join("\n"));
 
-    out.push(`export type ${cp}Handler = (
+    out.push(`${handlerDoc(cdef)}export type ${cp}Handler = (
   input: ${cp}Input,
   ctx: ${cp}Context,
 ) => Promise<${cp}Output>;

@@ -58,6 +58,7 @@ export interface PolicyBlock {
 }
 
 export interface ServiceInfo {
+  description?: string;
   id: string;
   name: string;
   version: string;
@@ -76,6 +77,7 @@ export interface AuthDef {
 }
 
 export interface EnumTypeDef {
+  description?: string;
   kind: "enum";
   values: string[];
 }
@@ -99,6 +101,8 @@ export interface FieldReference {
 }
 
 export interface FieldDef {
+  /** Shown to readers of the API: OpenAPI, MCP tools and other generated docs. */
+  description?: string;
   type: string;
   primary?: boolean;
   generated?: "uuidv7" | "now";
@@ -141,6 +145,7 @@ export interface EntityVisibility {
 }
 
 export interface EntityDef {
+  description?: string;
   table: string;
   fields: Record<string, FieldDef>;
   relations?: Record<string, RelationDef>;
@@ -165,6 +170,8 @@ export interface ViewIncludeDef {
 }
 
 export interface ViewDef {
+  /** Shown to readers of the API: OpenAPI, MCP tools and other generated docs. */
+  description?: string;
   from: string;
   access: PolicyBlock;
   clients: string[];
@@ -190,6 +197,10 @@ export interface CommandTargetDef {
 }
 
 export interface CommandDef {
+  /** Shown to readers of the API: OpenAPI, MCP tools and other generated docs. */
+  description?: string;
+  /** Guidance or pseudocode for whoever writes the handler, one line per item. Never executed, never shown to API clients. */
+  handler_notes?: string[];
   access: PolicyBlock;
   clients: string[];
   idempotency: IdempotencyMode;
@@ -206,15 +217,18 @@ export interface CommandDef {
 }
 
 export interface EventDef {
+  description?: string;
   payload: Record<string, FieldDef>;
 }
 
 export interface PortMethodDef {
+  description?: string;
   input: Record<string, FieldDef>;
   output: Record<string, FieldDef>;
 }
 
 export interface PortDef {
+  description?: string;
   methods: Record<string, PortMethodDef>;
 }
 

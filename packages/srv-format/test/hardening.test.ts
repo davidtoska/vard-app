@@ -307,3 +307,55 @@ describe("warnings about documents that behave differently per database", () => 
     ]);
   });
 });
+
+describe("request.now, description and handler_notes", () => {
+  const now = { var: "request.now" };
+  const after = (left: unknown) => ({ permit: [{ op: "gt", left, right: now }], forbid: [] });
+
+  it("accepts request.now in policies without warnings", () => {
+    const result = validateSpec(
+      mutate((d) => {
+        d.entities.Task.visibility.row = after({ var: "row.created_at" });
+      }),
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.map((w) => w.code)).not.toContain("MIXED_TYPE_COMPARISON");
+  });
+
+  it.each<[string, (d: any) => void]>([
+    [
+      "UNKNOWN_REQUEST_FIELD",
+      (d) => (d.entities.Task.visibility.row = after({ var: "request.ip" })),
+    ],
+    [
+      "VAR_OUT_OF_SCOPE",
+      (d) =>
+        (d.entities.Task.invariants = {
+          r: { op: "lt", left: { var: "row.created_at" }, right: now },
+        }),
+    ],
+    ["TYPE_MISMATCH", (d) => (d.entities.Task.visibility.row = after({ var: "row.version" }))],
+    ["STRUCT_WRONG_TYPE", (d) => (d.commands.createTask.handler_notes = "one string")],
+    ["STRUCT_INVALID_VALUE", (d) => (d.commands.createTask.handler_notes = ["two\nlines"])],
+    ["STRUCT_INVALID_VALUE", (d) => (d.entities.Task.description = "")],
+  ])("rejects with %s", (code, fn) => {
+    expect(validateSpec(mutate(fn)).errors.map((e) => e.code)).toContain(code);
+  });
+
+  it("lists changed text without asking for a security review", () => {
+    const from = mutate((d) => {
+      delete d.commands.createTask.handler_notes;
+    });
+    const to = mutate((d) => {
+      d.entities.Task.fields.title.description = "x";
+      d.commands.createTask.input.title.description = "x";
+      d.commands.createTask.handler_notes = ["x"];
+    });
+    const changes = diffSpecs(from, to).contractChanges;
+    expect(changes).toHaveLength(3);
+    for (const c of changes) {
+      expect(c).toMatchObject({ kind: "DETAIL_CHANGED", breaking: false });
+      expect(c.securityReviewRequired).toBeUndefined();
+    }
+  });
+});

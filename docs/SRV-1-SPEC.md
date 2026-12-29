@@ -19,7 +19,7 @@ Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, 
 | Key | Required | Description |
 |---|---|---|
 | `format` | Yes | Constant `"srv/1"`. |
-| `service` | Yes | `{ id, name, version }`. |
+| `service` | Yes | `{ id, name, version, description? }`. |
 | `clients` | Yes | Map of `snake_case` client IDs to `ClientDef`. Must be non-empty. |
 | `auth` | Yes | `{ roles: string[], default_role: string }`. `default_role` must be in `roles`. |
 | `types` | No | Map of `PascalCase` static enum definitions (`{ kind: "enum", values: string[] }`). |
@@ -30,6 +30,10 @@ Every `srv/1` document is self-contained JSON with zero embedded code, lambdas, 
 | `events` | No | Map of `PascalCase` domain events written atomically to `_srv_outbox`. |
 | `ports` | No | Map of `PascalCase` external capability interfaces injected into sandboxed handlers. |
 | `derived` | No | Computed metadata (`invalidation_map`) derived from `command.writes` ∩ every entity a view reads (`view.from`, `view.include`, and `exists` paths in the row policies involved). |
+
+### Text for readers
+- `description` (optional, non-empty string) is allowed on `service`, enum types, entities, fields, views, commands, events, ports and port methods. It has no effect on behavior. Generators may show it to API clients.
+- `handler_notes` (optional, on commands) is an array of single-line strings: guidance or pseudocode for whoever writes the handler. It is never executed, and generators must not show it to API clients.
 
 ---
 
@@ -91,7 +95,8 @@ Row-only `ExprIR` predicates compiled directly into SQL `CHECK` table constraint
 
 ### Node Kinds
 - Literal: `{ lit: scalar | scalar[] }`
-- Variable: `{ var: "root.field" }` (scoped to `actor`, `row`, `param`, `input`, `target`, `loaded.<name>`, or an active `exists` alias)
+- Variable: `{ var: "root.field" }` (scoped to `actor`, `row`, `param`, `input`, `target`, `loaded.<name>`, `request`, or an active `exists` alias)
+- Request time: `{ var: "request.now" }`, a `timestamp`. It is allowed wherever `actor` is, so not in invariants. One view request uses one value in every policy, and one command uses one value for its access decision, read after the target is loaded and locked. A result can change with time without a command, so `invalidation_map` does not cover it.
 - Logic: `{ op: "and" | "or", args }`, `{ op: "not", arg }`
 - Null check: `{ op: "is_null", arg }`
 - Comparisons (`CmpOp`): `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `starts_with`

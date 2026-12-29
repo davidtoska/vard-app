@@ -21,11 +21,19 @@ export interface ExprCompileContext {
   actor: RuntimeActor;
   params?: Record<string, unknown>;
   input?: Record<string, unknown>;
+  /** Value of request.now: UTC with milliseconds. Use one value for the whole request. */
+  now?: string;
   target?: { name: string; entity: EntityDef; row?: Record<string, unknown>; alias?: string };
   tableAliases?: Map<string, { sqlAlias: string; entityName: string }>;
   collector: ParamCollector;
   /** Counter shared across subqueries for deterministic unique hop aliases */
   hopCounter: { value: number };
+}
+
+/** A policy about time must never be decided without one: null would read as "unknown". */
+function requireNow(now: string | undefined): string {
+  if (now === undefined) throw new Error("A policy uses request.now, but no time was given.");
+  return now;
 }
 
 function getRuntimeValue(
@@ -38,6 +46,9 @@ function getRuntimeValue(
     if (field === "role") return { found: true, value: ctx.actor.role };
     if (field === "kind") return { found: true, value: ctx.actor.kind };
     return { found: true, value: null };
+  }
+  if (root === "request" && field === "now") {
+    return { found: true, value: requireNow(ctx.now) };
   }
   if (root === "param" && ctx.params) {
     return { found: true, value: ctx.params[field] ?? null };
@@ -179,7 +190,12 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
   }
   if (isRuntimeOnly(node, ctx)) {
     // Bound parameters carry no type, so PostgreSQL would compare two of them as text ('10' < '9').
-    const v = evalExpr(node, { actor: ctx.actor, param: ctx.params, input: ctx.input });
+    const v = evalExpr(node, {
+      actor: ctx.actor,
+      param: ctx.params,
+      input: ctx.input,
+      now: ctx.now,
+    });
     return v === null ? "(NULL)" : v ? "(1 = 1)" : "(1 = 0)";
   }
   switch (node.op) {
@@ -367,6 +383,8 @@ export interface InMemoryPolicyContext {
   row?: Record<string, unknown>;
   param?: Record<string, unknown>;
   input?: Record<string, unknown>;
+  /** Value of request.now: UTC with milliseconds. */
+  now?: string;
   target?: { name: string; row: Record<string, unknown> };
 }
 
@@ -380,6 +398,7 @@ function evalOperand(node: ExprIR, ctx: InMemoryPolicyContext): unknown {
       if (rest === "kind") return ctx.actor.kind;
       return null;
     }
+    if (root === "request" && rest === "now") return requireNow(ctx.now);
     if (root === "row") return ctx.row?.[rest] ?? null;
     if (root === "param") return ctx.param?.[rest] ?? null;
     if (root === "input") return ctx.input?.[rest] ?? null;

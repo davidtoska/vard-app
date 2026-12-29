@@ -21,7 +21,7 @@ export function emitMcpManifest(spec: SrvSpec): string {
     tools.push({
       name: vname,
       kind: "view",
-      description: `Read data view "${vname}" from entity "${vdef.from}".`,
+      description: vdef.description ?? `Read data view "${vname}" from entity "${vdef.from}".`,
       endpoint: `/v1/views/${vname}`,
       inputSchema: {
         type: "object",
@@ -68,7 +68,7 @@ export function emitMcpManifest(spec: SrvSpec): string {
     tools.push({
       name: cname,
       kind: "command",
-      description: `Execute command "${cname}".`,
+      description: cdef.description ?? `Execute command "${cname}".`,
       endpoint: `/v1/commands/${cname}`,
       idempotency: cdef.idempotency,
       inputSchema: {

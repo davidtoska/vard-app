@@ -37,7 +37,7 @@ export const RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
   "SrvDomainError",
   "ChoiceSetKey",
 ]);
-const VAR_ROOTS = ["row", "actor", "input", "target", "loaded", "param"];
+const VAR_ROOTS = ["row", "actor", "input", "target", "loaded", "param", "request"];
 const TEXT_TYPES = new Set(["uuid", "string", "email", "timestamp"]);
 const NUMERIC_TYPES = new Set(["int", "float"]);
 const ORDERABLE_TYPES = new Set(["int", "float", "timestamp", "string", "email", "uuid"]);
@@ -864,6 +864,15 @@ export function validateSpec(doc: unknown): ValidationResult {
       }
       return;
     }
+    if (root === "request") {
+      // Allowed wherever an actor is: an invariant holds for the row alone, whenever it is checked.
+      if (!scope.allowActor) {
+        err("VAR_OUT_OF_SCOPE", path, `"request.*" is not allowed in this expression scope.`);
+      } else if (rest !== "now") {
+        err("UNKNOWN_REQUEST_FIELD", path, `Unknown request field "${rest}". Allowed: now.`);
+      }
+      return;
+    }
     if (root === "row") {
       if (!scope.allowRow || !scope.baseEntity) {
         err("VAR_OUT_OF_SCOPE", path, `"row.*" is not allowed in this expression scope.`);
@@ -955,7 +964,7 @@ export function validateSpec(doc: unknown): ValidationResult {
       return;
     }
     const availableRoots = [
-      ...(scope.allowActor ? ["actor"] : []),
+      ...(scope.allowActor ? ["actor", "request"] : []),
       ...(scope.allowRow ? ["row"] : []),
       ...(scope.params ? ["param"] : []),
       ...(scope.input ? ["input"] : []),
@@ -991,6 +1000,7 @@ export function validateSpec(doc: unknown): ValidationResult {
         if (rest === "kind") return { type: "__actor_kind__" };
         return { type: "unknown" };
       }
+      if (root === "request") return { type: rest === "now" ? "timestamp" : "unknown" };
       if (root === "row" && scope.baseEntity) {
         const f = own(scope.baseEntity.fields, rest);
         return f ? { type: f.type, array: f.array } : { type: "unknown" };

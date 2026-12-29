@@ -30,6 +30,10 @@ const CLASSIFIED: RegExp[] = [
 /** No bearing on access, stored data or the client contract. */
 const BENIGN: RegExp[] = [/^service\./, /^clients\.[^.]+\.label$/, /^derived(\.|$)/];
 
+/** Text for readers. Matched by position, since a field may itself be called "description". */
+const TEXT =
+  /^((types|entities|views|commands|events|ports)\.[^.]+|entities\.[^.]+\.fields\.[^.]+|views\.[^.]+\.params\.[^.]+|commands\.[^.]+\.(input|output)\.[^.]+|events\.[^.]+\.payload\.[^.]+|ports\.[^.]+\.methods\.[^.]+(\.(input|output)\.[^.]+)?)\.description$|^commands\.[^.]+\.handler_notes$/;
+
 /** Worth listing, but not a security decision. The flag tells whether clients can break. */
 const DETAIL: Array<[RegExp, boolean]> = [
   [/^auth\.roles$/, false],
@@ -83,6 +87,10 @@ function changedPaths(a: unknown, b: unknown, path: string, out: string[]): stri
 export function diffResidual(oldSpec: SrvSpec, newSpec: SrvSpec, out: ContractChange[]): void {
   for (const path of changedPaths(oldSpec, newSpec, "", [])) {
     if (CLASSIFIED.some((re) => re.test(path)) || BENIGN.some((re) => re.test(path))) continue;
+    if (TEXT.test(path)) {
+      out.push({ kind: "DETAIL_CHANGED", target: path, breaking: false });
+      continue;
+    }
     const detail = DETAIL.find(([re]) => re.test(path));
     if (detail) {
       out.push({ kind: "DETAIL_CHANGED", target: path, breaking: detail[1] });

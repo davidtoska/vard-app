@@ -35,7 +35,19 @@ export function fieldToTsType(field: FieldDef, spec: SrvSpec): string {
   return field.array ? `Array<${base}>` : base;
 }
 
+/** A JSDoc block, or nothing when there is no text. */
+export function docComment(lines: string[], indent = ""): string {
+  if (lines.length === 0) return "";
+  const body = lines.map((l) => `${indent} * ${l.replaceAll("*/", "*\\/")}`.trimEnd());
+  return [`${indent}/**`, ...body, `${indent} */\n`].join("\n");
+}
+
 export function fieldToJsonSchema(field: FieldDef, spec: SrvSpec): Record<string, unknown> {
+  const schema = fieldTypeToJsonSchema(field, spec);
+  return field.description ? { ...schema, description: field.description } : schema;
+}
+
+function fieldTypeToJsonSchema(field: FieldDef, spec: SrvSpec): Record<string, unknown> {
   const itemSchema: Record<string, unknown> = {};
   const enumDef =
     spec.types && Object.hasOwn(spec.types, field.type) ? spec.types[field.type] : undefined;

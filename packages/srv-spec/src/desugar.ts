@@ -24,12 +24,13 @@ const SHAPES = {
   },
   user_entity: {
     required: [],
-    optional: ["fields", "relations", "indexes", "invariants", "visibility"],
+    optional: ["description", "fields", "relations", "indexes", "invariants", "visibility"],
   },
   entity: {
     required: ["name", "fields", "visibility"],
     optional: [
       "__kind",
+      "description",
       "table",
       "track_creator",
       "relations",
@@ -43,6 +44,7 @@ const SHAPES = {
     required: ["name", "from", "access", "fields"],
     optional: [
       "__kind",
+      "description",
       "clients",
       "params",
       "where",
@@ -57,6 +59,8 @@ const SHAPES = {
     required: ["name", "access", "input", "output"],
     optional: [
       "__kind",
+      "description",
+      "handler_notes",
       "clients",
       "idempotency",
       "idempotency_ttl_seconds",
@@ -198,7 +202,16 @@ function fieldBuilderToDef(
     def.choice_set = d.choiceSetKey;
   }
 
+  if (d.description !== undefined) {
+    def.description = d.description;
+  }
+
   return def;
+}
+
+/** Leaves the key out when there is no text. */
+function describe(item: { description?: string }): { description?: string } {
+  return item.description === undefined ? {} : { description: item.description };
 }
 
 function isEntityInput(def: ServiceDefinition | SrvSpec): def is ServiceDefinition {
@@ -292,9 +305,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     explicit ? uniqueSorted(explicit) : [...defaultClients];
 
   // Collect enum types
-  const types: Record<string, { kind: "enum"; values: string[] }> = {};
+  const types: SrvSpec["types"] & object = {};
   for (const t of def.types ?? []) {
-    types[t.name] = { kind: "enum", values: [...t.values] };
+    types[t.name] = { kind: "enum", ...describe(t), values: [...t.values] };
   }
 
   // Entities
@@ -377,6 +390,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     }
 
     const builtInUser: EntityDef = {
+      ...describe(def.user_entity ?? {}),
       table: "user",
       fields: userFields,
       visibility: {
@@ -491,6 +505,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     }
 
     const entityDef: EntityDef = {
+      ...describe(ent),
       table: ent.table ?? toSnakeCase(ent.name),
       fields,
       visibility: {
@@ -512,6 +527,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
   const views: Record<string, ViewDef> = {};
   for (const v of def.views) {
     const viewDef: ViewDef = {
+      ...describe(v),
       from: entityName(v.from),
       access: desugarPolicy(v.access, "view_access"),
       clients: resolveClients(v.clients),
@@ -554,7 +570,7 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     for (const [pname, fb] of Object.entries(ev.payload)) {
       payload[pname] = toDef(fb, "io", `Payload field "${ev.name}.${pname}"`);
     }
-    events[ev.name] = { payload };
+    events[ev.name] = { ...describe(ev), payload };
   }
 
   // Ports
@@ -567,9 +583,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
       const at = `Port field "${p.name}.${mname}`;
       for (const [k, fb] of Object.entries(mdef.input)) input[k] = toDef(fb, "io", `${at}.${k}"`);
       for (const [k, fb] of Object.entries(mdef.output)) output[k] = toDef(fb, "io", `${at}.${k}"`);
-      methods[mname] = { input, output };
+      methods[mname] = { ...describe(mdef), input, output };
     }
-    ports[p.name] = { methods };
+    ports[p.name] = { ...describe(p), methods };
   }
 
   // Commands
@@ -585,6 +601,8 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     }
 
     const cmdDef: CommandDef = {
+      ...describe(c),
+      ...(c.handler_notes !== undefined ? { handler_notes: [...c.handler_notes] } : {}),
       access: desugarPolicy(c.access, "command"),
       clients: resolveClients(c.clients),
       idempotency: c.idempotency ?? "optional",

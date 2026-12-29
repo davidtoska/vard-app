@@ -456,6 +456,32 @@ describe.each(dialects)("expression semantics on $name", ({ open }) => {
     await db.close();
   });
 
+  it("decides request.now the same way in SQL and in memory", async () => {
+    const db = await setup();
+    const now = "2026-03-01T12:00:00.000Z";
+    const times = [null, "2026-03-01T11:59:59.999Z", now, "2026-03-01T12:00:00.001Z"];
+    for (const [i, t] of times.entries()) await insert(db, { id: String(i), t });
+    const permit: ExprIR[] = [{ op: "gt", left: { var: "row.t" }, right: { var: "request.now" } }];
+    const policy = { permit, forbid: [] };
+    const actor = { id: null, role: "member", kind: "user" as const };
+    const doc = {
+      ...spec,
+      entities: { Thing: { ...thing, visibility: { row: policy } } },
+      views: { things: { from: "Thing", access: policy, clients: [], fields: ["id"] } },
+    } as SrvSpec;
+    const { items } = await executeViewQuery(db, doc, "things", { now }, actor);
+    expect(items).toEqual([{ id: "3" }]);
+    expect(times.map((t) => evaluatePolicyInMemory(policy, { actor, now, row: { t } }))).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    // Without a clock the answer is an error, never a silent "no" that a forbid would turn around.
+    expect(() => evaluatePolicyInMemory(policy, { actor, row: { t: now } })).toThrow(/no time/);
+    await db.close();
+  });
+
   it.each<[string, ExprIR, unknown, unknown]>([
     ["string order", { op: "lt", left: { var: "row.s" }, right: { lit: "a" } }, "B", "b"],
     ["contains", { op: "contains", left: { var: "row.s" }, right: { lit: "æ_" } }, "SÆ_R", "sæxr"],

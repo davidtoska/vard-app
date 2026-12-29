@@ -12,7 +12,7 @@
     {
       "name": "projectTasks",
       "kind": "view",
-      "description": "Read data view \"projectTasks\" from entity \"Task\".",
+      "description": "Tasks in one project that the caller may see, optionally with one status.",
       "endpoint": "/v1/views/projectTasks",
       "inputSchema": {
         "type": "object",
@@ -88,7 +88,7 @@
     {
       "name": "createTask",
       "kind": "command",
-      "description": "Execute command \"createTask\".",
+      "description": "Adds a task to a project. Only the owner or an admin can add to a private project.",
       "endpoint": "/v1/commands/createTask",
       "idempotency": "optional",
       "inputSchema": {

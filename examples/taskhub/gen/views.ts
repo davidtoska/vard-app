@@ -610,6 +610,7 @@ export const SRV_SPEC: SrvSpec = {
       }
     },
     "projectTasks": {
+      "description": "Tasks in one project that the caller may see, optionally with one status.",
       "from": "Task",
       "access": {
         "permit": [
@@ -769,6 +770,12 @@ export const SRV_SPEC: SrvSpec = {
       }
     },
     "createTask": {
+      "description": "Adds a task to a project. Only the owner or an admin can add to a private project.",
+      "handler_notes": [
+        "if assignee_id is given and no such User exists: throw AssigneeNotFound",
+        "insert Task with status todo",
+        "emit TaskCreated"
+      ],
       "access": {
         "permit": [
           {
@@ -928,6 +935,8 @@ export const SRV_SPEC: SrvSpec = {
 export interface ViewExecContext {
   actor: Actor;
   clientId: ClientId;
+  /** Value of request.now in policies. Defaults to the current time. */
+  now?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1127,6 +1136,7 @@ export async function executeView<T = Record<string, unknown>>(
   if (!view) {
     throw new SrvDomainError("ViewNotFound", 404, `View "${viewName}" does not exist.`);
   }
+  const now = ctx.now ?? new Date().toISOString();
   // 1. Client allowlist check
   if (!view.clients.includes(ctx.clientId)) {
     throw new SrvDomainError(
@@ -1194,6 +1204,7 @@ export async function executeView<T = Record<string, unknown>>(
   const allowed = evaluatePolicyInMemory(view.access, {
     actor: ctx.actor,
     param: params,
+    now,
   });
   if (!allowed) {
     throw new SrvDomainError("Forbidden", 403, `Actor is not allowed to access view "${viewName}".`);
@@ -1210,6 +1221,7 @@ export async function executeView<T = Record<string, unknown>>(
         cursor: req.cursor,
         limit: req.limit,
         extra_where: req.extra_where,
+        now,
       },
       ctx.actor,
     );

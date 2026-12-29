@@ -11,6 +11,7 @@ import type { PolicyInput } from "./policy.js";
 
 export interface EnumTypeInput extends NamedEnumRef {
   readonly values: string[];
+  readonly description?: string;
 }
 
 export interface HasManyRelationInput {
@@ -28,6 +29,7 @@ export const rel = {
 };
 
 export interface EntityInput extends NamedEntityRef {
+  readonly description?: string;
   readonly table?: string;
   readonly track_creator?: boolean;
   readonly fields: Record<string, FieldBuilder>;
@@ -58,6 +60,7 @@ export interface ViewIncludeInput {
 export interface ViewInput {
   readonly __kind: "view";
   readonly name: string;
+  readonly description?: string;
   readonly from: EntityInput | string;
   readonly access: PolicyInput;
   readonly clients?: string[];
@@ -85,6 +88,9 @@ export interface CommandTargetInput {
 export interface CommandInput {
   readonly __kind: "command";
   readonly name: string;
+  readonly description?: string;
+  /** Pseudocode for whoever writes the handler, one line per item. Never executed or sent to clients. */
+  readonly handler_notes?: string[];
   readonly access: PolicyInput;
   readonly clients?: string[];
   readonly idempotency?: IdempotencyMode;
@@ -103,15 +109,18 @@ export interface CommandInput {
 export interface EventInput {
   readonly __kind: "event";
   readonly name: string;
+  readonly description?: string;
   readonly payload: Record<string, FieldBuilder>;
 }
 
 export interface PortInput {
   readonly __kind: "port";
   readonly name: string;
+  readonly description?: string;
   readonly methods: Record<
     string,
     {
+      description?: string;
       input: Record<string, FieldBuilder>;
       output: Record<string, FieldBuilder>;
     }
@@ -126,6 +135,7 @@ export interface ServiceDefinition {
     default_role: string;
   };
   user_entity?: {
+    description?: string;
     fields?: Record<string, FieldBuilder>;
     relations?: Record<string, HasManyRelationInput>;
     indexes?: Array<{ fields: string[]; unique?: boolean }>;
@@ -143,8 +153,12 @@ export interface ServiceDefinition {
   ports?: PortInput[];
 }
 
-export function enumType(name: string, values: string[]): EnumTypeInput {
-  return { __kind: "enum", name, values: [...values] };
+export function enumType(
+  name: string,
+  values: string[],
+  opts: { description?: string } = {},
+): EnumTypeInput {
+  return { __kind: "enum", name, values: [...values], ...opts };
 }
 
 export function entity(name: string, def: Omit<EntityInput, "__kind" | "name">): EntityInput {

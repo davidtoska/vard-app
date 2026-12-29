@@ -33,6 +33,8 @@ export const SRV_SPEC: SrvSpec = ${JSON.stringify(spec, null, 2)};
 export interface ViewExecContext {
   actor: Actor;
   clientId: ClientId;
+  /** Value of request.now in policies. Defaults to the current time. */
+  now?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -232,6 +234,7 @@ export async function executeView<T = Record<string, unknown>>(
   if (!view) {
     throw new SrvDomainError("ViewNotFound", 404, \`View "\${viewName}" does not exist.\`);
   }
+  const now = ctx.now ?? new Date().toISOString();
   // 1. Client allowlist check
   if (!view.clients.includes(ctx.clientId)) {
     throw new SrvDomainError(
@@ -299,6 +302,7 @@ export async function executeView<T = Record<string, unknown>>(
   const allowed = evaluatePolicyInMemory(view.access, {
     actor: ctx.actor,
     param: params,
+    now,
   });
   if (!allowed) {
     throw new SrvDomainError("Forbidden", 403, \`Actor is not allowed to access view "\${viewName}".\`);
@@ -315,6 +319,7 @@ export async function executeView<T = Record<string, unknown>>(
         cursor: req.cursor,
         limit: req.limit,
         extra_where: req.extra_where,
+        now,
       },
       ctx.actor,
     );

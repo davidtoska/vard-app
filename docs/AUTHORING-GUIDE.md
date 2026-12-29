@@ -146,6 +146,7 @@ export default defineService({
 **Common modifiers:**
 - `.optional()` sets **both** `optional: true` and `nullable: true` (emits `T | null | undefined` on inputs/params).
 - `.nullable()` sets `nullable: true` (emits `T | null`).
+- `.describe(text)` adds a `description` for readers of the API (OpenAPI and MCP).
 - `.unique()`, `.default(value)`, `.renamedFrom(oldName)`, `.deprecated()`.
 - `.length()`/`.pattern()` on numeric fields or `.min()`/`.max()` on string fields fail both TypeScript (`FieldBuilder<TKind>`) and `validateSpec()` (`INCOMPATIBLE_FIELD_CONSTRAINT`).
 
@@ -190,6 +191,7 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 
 - **Strings:** a string that looks like a path (`"row.status"`, `"actor.id"`, `"target.owner_id"`) is a variable, every other string is a literal. Use `e.lit("row.status")` for literal text of that form.
 
+- **Time:** `e.now()` is the time of the request, the same value everywhere in one policy decision. Use it for access that ends: `allow.where(e.gt("row.expires_at", e.now()))`. A row without `expires_at` is then not visible. There is no date arithmetic: store the end time in a column. It is not allowed in `invariants`. In tests, set the clock with `createTestHarness({ handlers, now: () => new Date("2026-03-01T00:00:00Z") })`.
 - Variables & literals: `e.var("row.field")`, `e.col("alias", "field")`, `e.lit(val)`.
 - Logic & null checks: `e.and(...)`, `e.or(...)`, `e.not(x)`, `e.isNull(x)`.
 - Comparisons (camelCase helper for `starts_with`): `e.eq`, `e.neq`, `e.lt`, `e.lte`, `e.gt`, `e.gte`, `e.in`, `e.contains`, `e.startsWith`.
@@ -230,6 +232,20 @@ forbid: forbid.all(allow.role("viewer"), forbid.where(e.eq("row.status", "archiv
 - **Ports:** call them last, after every check and write. They are not rolled back.
 - **Port interface naming:** `@srv/codegen` appends `Port` only when the port name does **not** already end with `Port` (`Mailer` → `MailerPort`, `InsuranceVerifyPort` → `InsuranceVerifyPort`).
 - **Defaulted inputs inside handlers:** `CommandInput` marks fields with `.default(...)` as optional (`?`) because clients may omit them. Even though Step 4 runs `applyFieldDefaults` before invoking your handler, coalesce with `input.field ?? defaultVal` inside handlers under strict TypeScript.
+
+---
+
+### Descriptions and handler notes
+
+- `description` is optional on the service, entities, fields (`.describe(text)`), enum types (third argument of `enumType`), views, commands, events, ports and port methods. View, command, service and field descriptions appear in OpenAPI, and the first two plus input fields in the MCP manifest. Do not put internal details there.
+- `handler_notes: string[]` on a command is pseudocode for whoever writes the handler, one line per item. It becomes a comment above the handler type in `gen/handlers.ts`. It is never executed and never sent to clients.
+
+```ts
+handler_notes: [
+  "if assignee_id is given and no such User exists: throw AssigneeNotFound",
+  "insert Task with status todo",
+],
+```
 
 ---
 

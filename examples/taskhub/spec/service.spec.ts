@@ -67,6 +67,7 @@ const Task = entity("Task", {
 
 // 3. Data views (100% generated Guarded CTE reads — explicit actor + client policies)
 const projectTasks = view("projectTasks", {
+  description: "Tasks in one project that the caller may see, optionally with one status.",
   from: Task,
   access: allow.authenticated(),
   clients: ["web", "mobile", "admin", "mcp_agent"], // explicit opt-in for MCP agent
@@ -134,6 +135,12 @@ const TaskArchived = event("TaskArchived", {
 
 // 5. Commands (generated security/protocol pipeline, manual handler in src/handlers/)
 const createTask = command("createTask", {
+  description: "Adds a task to a project. Only the owner or an admin can add to a private project.",
+  handler_notes: [
+    "if assignee_id is given and no such User exists: throw AssigneeNotFound",
+    "insert Task with status todo",
+    "emit TaskCreated",
+  ],
   access: {
     permit: allow.role("member", "admin"),
     // Private project: only the owner or an admin may add tasks.

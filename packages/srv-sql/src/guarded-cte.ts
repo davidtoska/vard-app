@@ -25,6 +25,8 @@ export interface ViewQueryRequest {
   limit?: number;
   /** Optional extra filters executed strictly against "_guarded" CTE (never base table). */
   extra_where?: ViewExtraFilter[];
+  /** Value of request.now in policies: UTC with milliseconds. Defaults to the current time. */
+  now?: string;
 }
 
 export interface PageInfo {
@@ -116,6 +118,7 @@ function compileGuardedCteParts(
   entityName: string,
   entity: EntityDef,
   actor: RuntimeActor,
+  now: string,
   params: Record<string, unknown>,
   requestedFields: string[],
   neededColumns: Set<string>,
@@ -139,6 +142,7 @@ function compileGuardedCteParts(
         baseEntity: entity,
         baseAlias: "_t",
         actor,
+        now,
         params,
         collector,
         hopCounter,
@@ -148,6 +152,7 @@ function compileGuardedCteParts(
         baseEntity: entity,
         baseAlias: "_t",
         actor,
+        now,
         params,
         collector,
         hopCounter,
@@ -172,6 +177,7 @@ function compileGuardedCteParts(
     baseEntity: entity,
     baseAlias: "_t",
     actor,
+    now,
     params,
     collector,
     hopCounter,
@@ -189,6 +195,7 @@ function compileGuardedSelect(
   entityName: string,
   entity: EntityDef,
   actor: RuntimeActor,
+  now: string,
   params: Record<string, unknown>,
   requestedFields: string[],
   neededColumns: Set<string>,
@@ -203,6 +210,7 @@ function compileGuardedSelect(
     entityName,
     entity,
     actor,
+    now,
     params,
     requestedFields,
     neededColumns,
@@ -276,6 +284,7 @@ export function compileViewQuery(
   if (!entity) throw new Error(`Unknown entity "${view.from}" for view "${viewName}".`);
 
   const params = req.params ?? {};
+  const now = req.now ?? new Date().toISOString();
   const collector = new ParamCollector(dialect);
   const limits = view.query_limits ?? entity.query_limits ?? {};
   const defaultLimit = limits.default_limit ?? 25;
@@ -317,6 +326,7 @@ export function compileViewQuery(
           baseEntity: entity,
           baseAlias: "_t",
           actor,
+          now,
           params,
           collector: c,
           hopCounter: hc,
@@ -413,6 +423,7 @@ export function compileViewQuery(
     view.from,
     entity,
     actor,
+    now,
     params,
     view.fields,
     neededColumns,
@@ -462,6 +473,7 @@ async function resolveIncludes(
   materializedRows: Record<string, unknown>[],
   includes: Record<string, ViewIncludeDef> | undefined,
   actor: RuntimeActor,
+  now: string,
   depth: number,
   maxDepth: number,
 ): Promise<void> {
@@ -511,6 +523,7 @@ async function resolveIncludes(
         rel.target,
         targetEntity,
         actor,
+        now,
         {},
         incDef.fields,
         needed,
@@ -543,6 +556,7 @@ async function resolveIncludes(
           targetMatRows,
           incDef.include,
           actor,
+          now,
           depth + 1,
           maxDepth,
         );
@@ -630,6 +644,7 @@ async function resolveIncludes(
       rel.target,
       targetEntity,
       actor,
+      now,
       {},
       incDef.fields,
       needed,
@@ -654,6 +669,7 @@ async function resolveIncludes(
         targetMatRows,
         incDef.include,
         actor,
+        now,
         depth + 1,
         maxDepth,
       );
@@ -705,7 +721,8 @@ export async function executeViewQuery<T = Record<string, unknown>>(
     throw new Error(`View "${viewName}" include depth exceeds max_depth (${maxDepth}).`);
   }
 
-  const compiled = compileViewQuery(spec, viewName, req, actor, db.dialect);
+  const now = req.now ?? new Date().toISOString();
+  const compiled = compileViewQuery(spec, viewName, { ...req, now }, actor, db.dialect);
   const rawRows = await db.query<Record<string, unknown>>(compiled.sql, compiled.params);
 
   const hasMore = rawRows.length > compiled.limit;
@@ -716,7 +733,7 @@ export async function executeViewQuery<T = Record<string, unknown>>(
     materializeRow(raw, view.fields, entity.fields, protSet, db.dialect),
   );
 
-  await resolveIncludes(db, spec, entity, pageRaw, items, view.include, actor, 1, maxDepth);
+  await resolveIncludes(db, spec, entity, pageRaw, items, view.include, actor, now, 1, maxDepth);
 
   let nextCursor: string | null = null;
   if (hasMore && pageRaw.length > 0) {

@@ -353,6 +353,7 @@ function policyPermitsAnonymous(policy: PolicyBlock): boolean {
   return evaluatePolicyInMemory(policy, {
     actor: { id: null, role: "anonymous", kind: "anonymous" },
     param: {},
+    now: AUTH_TEST_NOW,
   });
 }
 
@@ -413,6 +414,9 @@ function policyHasBlanketRolePermit(policy: PolicyBlock, role: string): boolean 
   });
 }
 
+/** Fixed, so the matrix does not change with the calendar: seeded rows began before it and end after it. */
+const AUTH_TEST_NOW = "2026-03-01T00:00:00.000Z";
+
 async function evalCommandAccess(
   db: DbAdapter,
   spec: SrvSpec,
@@ -431,6 +435,7 @@ async function evalCommandAccess(
       baseAlias: "_tgt",
       actor,
       input: {},
+      now: AUTH_TEST_NOW,
       target: { name: cmd.target.name, entity: targetEntity, row: targetRow, alias: "_tgt" },
       collector: pCol,
       hopCounter: { value: 0 },
@@ -444,6 +449,7 @@ async function evalCommandAccess(
   return evaluatePolicyInMemory(cmd.access, {
     actor,
     input: {},
+    now: AUTH_TEST_NOW,
     target: cmd.target && targetRow ? { name: cmd.target.name, row: targetRow } : undefined,
   });
 }
@@ -732,6 +738,7 @@ export async function runTestAuth(
         const allowed = evaluatePolicyInMemory(vdef.access, {
           actor: { id: null, role: "anonymous", kind: "anonymous" },
           param: buildViewParams(vname),
+          now: AUTH_TEST_NOW,
         });
         invariants.push({
           kind: "unauthenticated-deny",
@@ -796,7 +803,7 @@ export async function runTestAuth(
           const viewParams = buildViewParams(vname);
           const accessAllowed = policyHasExists(vdef.access)
             ? true
-            : evaluatePolicyInMemory(vdef.access, { actor, param: viewParams });
+            : evaluatePolicyInMemory(vdef.access, { actor, param: viewParams, now: AUTH_TEST_NOW });
           if (!accessAllowed) {
             matrix[matrixKey]!.views[vname] = "DENIED:Forbidden";
             continue;
@@ -806,7 +813,7 @@ export async function runTestAuth(
             db,
             spec,
             vname,
-            { params: viewParams, limit: 100 },
+            { params: viewParams, limit: 100, now: AUTH_TEST_NOW },
             actor,
           );
 
@@ -853,6 +860,7 @@ export async function runTestAuth(
                     params: viewParams,
                     extra_where: [{ field: pField, op: "eq", value: probeVal }],
                     limit: 100,
+                    now: AUTH_TEST_NOW,
                   },
                   actor,
                 );

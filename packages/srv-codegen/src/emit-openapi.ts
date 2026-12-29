@@ -173,6 +173,7 @@ export function emitOpenApi(spec: SrvSpec): string {
       post: {
         operationId: `view_${vname}`,
         summary: `Query view ${vname} (from ${vdef.from})`,
+        ...(vdef.description ? { description: vdef.description } : {}),
         "x-srv-clients": vdef.clients,
         security: buildSecurity(spec, vdef.clients),
         requestBody: {
@@ -323,6 +324,7 @@ export function emitOpenApi(spec: SrvSpec): string {
       post: {
         operationId: `command_${cname}`,
         summary: `Execute command ${cname}`,
+        ...(cdef.description ? { description: cdef.description } : {}),
         "x-srv-clients": cdef.clients,
         security: buildSecurity(spec, cdef.clients),
         "x-srv-idempotency": cdef.idempotency,
@@ -612,6 +614,7 @@ export function emitOpenApi(spec: SrvSpec): string {
     info: {
       title: spec.service.name,
       version: spec.service.version,
+      ...(spec.service.description ? { description: spec.service.description } : {}),
       "x-srv-format": spec.format,
       "x-srv-service-id": spec.service.id,
     },

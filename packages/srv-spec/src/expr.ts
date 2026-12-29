@@ -2,7 +2,7 @@ import type { ExprIR, LiteralValue } from "@srv/format";
 
 export type Operand = ExprIR | LiteralValue;
 
-const VAR_PATH_RE = /^(row|actor|input|target|loaded|param)\.[a-zA-Z0-9_.]+$/;
+const VAR_PATH_RE = /^((row|actor|input|target|loaded|param)\.[a-zA-Z0-9_.]+|request\.now)$/;
 
 function isExprIR(val: unknown): val is ExprIR {
   return (
@@ -21,7 +21,7 @@ function coerceOperand(val: Operand): ExprIR {
   return { lit: val };
 }
 
-const RESERVED_ALIASES = ["row", "actor", "input", "target", "loaded", "param"];
+const RESERVED_ALIASES = ["row", "actor", "input", "target", "loaded", "param", "request"];
 
 function assertAlias(alias: string): string {
   if (!/^[a-z][a-z0-9_]*$/.test(alias) || RESERVED_ALIASES.includes(alias)) {
@@ -50,6 +50,8 @@ export const expr = {
   lit: (value: LiteralValue): ExprIR => ({ lit: value }),
   var: (path: string): ExprIR => ({ var: path }),
   col: (alias: string, field: string): ExprIR => ({ var: `${alias}.${field}` }),
+  /** The time of the request, in UTC. The same value everywhere in one request. */
+  now: (): ExprIR => ({ var: "request.now" }),
   eq: (left: Operand, right: Operand): ExprIR => ({
     op: "eq",
     left: coerceOperand(left),

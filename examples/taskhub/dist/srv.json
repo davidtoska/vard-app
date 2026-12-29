@@ -599,6 +599,7 @@
       }
     },
     "projectTasks": {
+      "description": "Tasks in one project that the caller may see, optionally with one status.",
       "from": "Task",
       "access": {
         "permit": [
@@ -758,6 +759,12 @@
       }
     },
     "createTask": {
+      "description": "Adds a task to a project. Only the owner or an admin can add to a private project.",
+      "handler_notes": [
+        "if assignee_id is given and no such User exists: throw AssigneeNotFound",
+        "insert Task with status todo",
+        "emit TaskCreated"
+      ],
       "access": {
         "permit": [
           {

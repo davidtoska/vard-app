@@ -46,6 +46,8 @@ const TEST_AUTH_HEADER = "x-srv-test-auth";
 export interface TestHarnessConfig {
   handlers: CommandHandlers;
 ${portsField}  onError?: ServerConfig["onError"];
+  /** Clock behind request.now in policies, to test rules about time. */
+  now?: ServerConfig["now"];
 }
 
 export interface TestActorSpec {
@@ -99,6 +101,7 @@ export async function createTestHarness(config: TestHarnessConfig) {
     },
     handlers: config.handlers,
     onError: config.onError,
+    now: config.now,
 ${portsArg}  });
 
   const makeHeaders = (

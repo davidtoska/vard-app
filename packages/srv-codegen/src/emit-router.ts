@@ -49,6 +49,8 @@ ${portsField}  /** Called for every unexpected error. Defaults to console.error.
   allowedOrigins?: string[];
   /** How long an unfinished command holds its Idempotency-Key. Must exceed the slowest handler. Default 60. */
   idempotencyLeaseSeconds?: number;
+  /** Clock behind request.now in policies. For tests; defaults to the system clock. */
+  now?: () => Date;
 }
 
 const SECURITY_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -651,6 +653,8 @@ async function handleSystemOptions(
 export function createServer(config: ServerConfig): { fetch(req: Request): Promise<Response> } {
   const { db, authenticate, handlers } = config;
 
+  const requestTime = (): string => (config.now?.() ?? new Date()).toISOString();
+
   const internalError = (err: unknown, info: Omit<ErrorInfo, "errorId">): Response => {
     const errorId = generateUuidV7();
     try {
@@ -736,6 +740,7 @@ export function createServer(config: ServerConfig): { fetch(req: Request): Promi
           {
             actor: auth.actor,
             clientId: auth.clientId,
+            now: requestTime(),
           },
         );
         return jsonResponse(result);
@@ -978,6 +983,7 @@ export function createServer(config: ServerConfig): { fetch(req: Request): Promi
               baseAlias: "_tgt",
               actor: auth.actor,
               input,
+              now: requestTime(),
               target: { name: cmdDef.target.name, entity: targetEntity, row: targetRow, alias: "_tgt" },
               collector: pCol,
               hopCounter: { value: 0 },
@@ -991,6 +997,7 @@ export function createServer(config: ServerConfig): { fetch(req: Request): Promi
             allowed = evaluatePolicyInMemory(cmdDef.access, {
               actor: auth.actor,
               input,
+              now: requestTime(),
               target:
                 cmdDef.target && targetRow
                   ? { name: cmdDef.target.name, row: targetRow }

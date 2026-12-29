@@ -28,6 +28,7 @@ export interface FieldBuilderData {
   optimisticLock: boolean;
   renamedFrom?: string;
   deprecated: boolean;
+  description?: string;
 }
 
 export type FieldKind = "string" | "number" | "ref" | "other";
@@ -56,6 +57,7 @@ export class FieldBuilder<TKind extends FieldKind = FieldKind> {
       optimisticLock: data.optimisticLock ?? false,
       renamedFrom: data.renamedFrom,
       deprecated: data.deprecated ?? false,
+      description: data.description,
     };
   }
 
@@ -103,6 +105,11 @@ export class FieldBuilder<TKind extends FieldKind = FieldKind> {
 
   renamedFrom(oldName: string): FieldBuilder<TKind> {
     return this.clone({ renamedFrom: oldName });
+  }
+
+  /** Text for readers of the API, such as OpenAPI and MCP clients. */
+  describe(text: string): FieldBuilder<TKind> {
+    return this.clone({ description: text });
   }
 
   deprecated(): FieldBuilder<TKind> {

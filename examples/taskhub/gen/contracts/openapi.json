@@ -569,6 +569,7 @@
       "post": {
         "operationId": "view_projectTasks",
         "summary": "Query view projectTasks (from Task)",
+        "description": "Tasks in one project that the caller may see, optionally with one status.",
         "x-srv-clients": [
           "admin",
           "mcp_agent",
@@ -1060,6 +1061,7 @@
       "post": {
         "operationId": "command_createTask",
         "summary": "Execute command createTask",
+        "description": "Adds a task to a project. Only the owner or an admin can add to a private project.",
         "x-srv-clients": [
           "admin",
           "mcp_agent",

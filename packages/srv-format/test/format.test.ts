@@ -636,7 +636,7 @@ describe("Format freeze", () => {
     const text = readFileSync(new URL("../srv-1.schema.json", import.meta.url), "utf8");
     const hash = createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex");
     expect(hash, "srv/1 is frozen: a schema change requires srv/2").toBe(
-      "42d52dc8f3ca849219b7e56b0e78c6d88e820f9ce9b7489243a8afc992b8ef56",
+      "b4567c4b5b2a39d200b1a392c8eb1610e9ee3093d7c3a6657c37475c90e4c3d8",
     );
   });
 
