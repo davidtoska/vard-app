@@ -10,6 +10,7 @@
 
 - [FORSLAG-VIEW-ENDEPUNKTER.md](FORSLAG-VIEW-ENDEPUNKTER.md) — Live-invalidering over SSE (`GET /v1/invalidations`) koblet på `derived.invalidation_map`, og batch-endepunkt (`POST /v1/views/_batch`).
 - [FORSLAG-FRONTEND-SDK.md](FORSLAG-FRONTEND-SDK.md) — Reaktive data-hooks (React + TanStack Query), `SrvProvider` med automatisk invalidering, skjemavalidering fra `command.input`, `choice_sets`-hooks og `GET /v1/me` capabilities.
+- [FORSLAG-AGGREGERINGER.md](FORSLAG-AGGREGERINGER.md) — Deklarative aggregerings-views (`group_by` + `count`/`sum`/`avg`/`min`/`max`) i Guarded CTE med vern mot feltsynlighets-sidekanaler.
 
 ---
 
