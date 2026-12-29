@@ -249,7 +249,7 @@ export async function buildApp(dbPath = ":memory:") {
     <thead><tr><th>Package</th><th>What it does</th><th>Main exports</th></tr></thead>
     <tbody>
       <tr><td><code>@srv/spec</code></td><td>The authoring DSL. Turns it into canonical JSON.</td><td><code>defineService</code>, <code>entity</code>, <code>view</code>, <code>command</code>, <code>event</code>, <code>port</code>, <code>enumType</code>, <code>f</code>, <code>e</code>, <code>allow</code>, <code>forbid</code>, <code>rel</code>, <code>desugarService</code></td></tr>
-      <tr><td><code>@srv/format</code></td><td>The frozen format: JSON Schema, types, validator and diff.</td><td><code>validateSpec</code>, <code>diffSpecs</code>, <code>SrvSpec</code></td></tr>
+      <tr><td><code>@srv/format</code></td><td>The format: JSON Schema, types, validator and diff.</td><td><code>validateSpec</code>, <code>diffSpecs</code>, <code>SrvSpec</code></td></tr>
       <tr><td><code>@srv/sql</code></td><td>Compiles policies and views to SQL. Creates tables. Database adapters.</td><td><code>createSqliteAdapter</code>, <code>createPostgresAdapter</code>, <code>serveNode</code>, <code>relayOutbox</code>, <code>purgeSystemTables</code>, <code>findSchemaDrift</code></td></tr>
       <tr><td><code>@srv/codegen</code></td><td>Writes everything in <code>gen/</code>.</td><td><code>generateAll</code>, <code>writeGeneratedFiles</code></td></tr>
       <tr><td><code>@srv/cli</code></td><td>The <code>srv</code> command, also callable from code.</td><td><code>runBuild</code>, <code>runCheck</code>, <code>runDiff</code>, <code>runGen</code>, <code>runTestAuth</code></td></tr>
@@ -598,7 +598,7 @@ Contract changes (1):
     <li>A state machine DSL. Check transitions in the handler.</li>
     <li>Automatic reverse relations. Declare them with <code>rel.hasMany</code>.</li>
   </ul>
-  <p>The format is frozen. Fixes and new database targets can still be added, but a change to its meaning or structure requires <code>srv/2</code>.</p>
+  <p>The packages are not published yet. The format can change until the first npm release.</p>
   <h3>Read more</h3>
   <ul>
     <li><a href="https://github.com/davidtoska/backend-dsl/blob/main/docs/AUTHORING-GUIDE.md">Authoring guide</a>: the DSL and runtime in detail</li>

@@ -89,7 +89,7 @@ function invalidValue(v: unknown, s: Schema): string | undefined {
   return undefined;
 }
 
-/** Checks a value against the frozen schema. Dependency-free; supports only the keywords above. */
+/** Checks a value against the schema. Dependency-free; supports only the keywords above. */
 export function checkStructure(
   v: unknown,
   s: Schema,

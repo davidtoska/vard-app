@@ -61,7 +61,7 @@ This document captures the concrete bugs caught, security invariants tightened, 
 
 ---
 
-## 2. High-Value Capabilities Added Before Freeze
+## 2. High-Value Capabilities Added Before Publication
 
 | Area | Addition | Why It Mattered |
 |---|---|---|
@@ -95,6 +95,6 @@ These ideas were intentionally **excluded** from `srv/1` to keep the format mini
 - **Arbitrary raw SQL or user lambdas inside `srv.json`** — destroys static verification, dialect portability, and injection immunity.
 - **Database array columns (`text[]`, etc.)** — breaks SQLite/Postgres parity and prevents FK/row-level visibility on elements; use child entities + `has_many` or `json`.
 - **Implicit reverse `has_many` relations** — causes name collisions when entities hold multiple FKs to the same target.
-- **Built-in aggregations / `GROUP BY` / reporting cubes** — orthogonal to OLTP views; belongs in a future `srv/2` extension or dedicated read model.
+- **Built-in aggregations / `GROUP BY` / reporting cubes** — orthogonal to OLTP views; belongs in a future extension or dedicated read model.
 - **Automatic workflow state-machine DSL** — state transitions are clearest and safest inside explicit command handlers backed by static enum checks and transactional target locking.
 - **Dynamic `view.access` `exists` joins** — view-level access gates the endpoint before querying; row-level `exists` belongs on `entity.visibility.row` or `view.row_scope`.

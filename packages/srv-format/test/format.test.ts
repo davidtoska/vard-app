@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   diffSpecs,
   SCALAR_TYPES,
-  SRV_FORMAT_FROZEN,
   SRV_FORMAT_VERSION,
   type SrvSpec,
   validateSpec,
@@ -286,9 +284,8 @@ describe("@srv/format diffSpecs", () => {
     expect(clientErr?.message).toContain('Did you mean "agent"?');
   });
 
-  it("enforces frozen srv/1 structural lock and constants", () => {
+  it("enforces srv/1 structure and constants", () => {
     expect(SRV_FORMAT_VERSION).toBe("srv/1");
-    expect(SRV_FORMAT_FROZEN).toBe(true);
     expect([...SCALAR_TYPES].sort()).toEqual([
       "bool",
       "email",
@@ -631,15 +628,7 @@ describe("@srv/format diffSpecs", () => {
   });
 });
 
-describe("Format freeze", () => {
-  it("keeps srv-1.schema.json byte for byte", () => {
-    const text = readFileSync(new URL("../srv-1.schema.json", import.meta.url), "utf8");
-    const hash = createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex");
-    expect(hash, "srv/1 is frozen: a schema change requires srv/2").toBe(
-      "b4567c4b5b2a39d200b1a392c8eb1610e9ee3093d7c3a6657c37475c90e4c3d8",
-    );
-  });
-
+describe("Example documents", () => {
   it("accepts every committed example document without warnings", () => {
     const examples = new URL("../../../examples/", import.meta.url);
     for (const name of readdirSync(examples)) {

@@ -1,6 +1,6 @@
 # `srv/1` — Backend DSL Monorepo
 
-> **Format Status:** **FROZEN (`srv/1`)** — see [`docs/SRV-1-SPEC.md`](docs/SRV-1-SPEC.md), [`docs/API-DESIGN-RATIONALE.md`](docs/API-DESIGN-RATIONALE.md), and [`docs/LESSONS-LEARNED.md`](docs/LESSONS-LEARNED.md).
+> **Format Status:** `srv/1`, not published yet. The format can change until the first npm release — see [`docs/SRV-1-SPEC.md`](docs/SRV-1-SPEC.md), [`docs/API-DESIGN-RATIONALE.md`](docs/API-DESIGN-RATIONALE.md), and [`docs/LESSONS-LEARNED.md`](docs/LESSONS-LEARNED.md).
 
 A clean, implementation-independent backend specification language (`format: "srv/1"`) implementing asymmetric CQRS:
 
@@ -20,7 +20,7 @@ spec/service.spec.ts  ──(@srv/spec)──▶  dist/srv.json  ──(@srv/cod
 | Document | Description |
 |---|---|
 | [`docs/index.html`](docs/index.html) | Landing page with an overview of the whole library. Open it in a browser. |
-| [`docs/SRV-1-SPEC.md`](docs/SRV-1-SPEC.md) | Frozen `srv/1` canonical specification, execution semantics, and freeze/versioning policy. |
+| [`docs/SRV-1-SPEC.md`](docs/SRV-1-SPEC.md) | Canonical `srv/1` specification, execution semantics, and versioning. |
 | [`docs/AUTHORING-GUIDE.md`](docs/AUTHORING-GUIDE.md) | `@srv/spec` TypeScript DSL reference, HTTP/runtime envelopes, and testing (`createTestHarness` / `runTestAuth`). |
 | [`docs/API-DESIGN-RATIONALE.md`](docs/API-DESIGN-RATIONALE.md) | Architectural rationale behind every major DSL and runtime decision. |
 | [`docs/LESSONS-LEARNED.md`](docs/LESSONS-LEARNED.md) | Concrete bugs caught, security invariants tightened, capabilities added, and deliberate non-goals. |
@@ -29,7 +29,7 @@ spec/service.spec.ts  ──(@srv/spec)──▶  dist/srv.json  ──(@srv/cod
 
 | Package | Role |
 |---|---|
-| `packages/srv-format` | Zero-dependency frozen `srv-1.schema.json` (Draft 2020-12), `SRV_FORMAT_VERSION`/`SRV_FORMAT_FROZEN`, TS types, `validateSpec()`, and two-sided `diffSpecs()`. |
+| `packages/srv-format` | Zero-dependency `srv-1.schema.json` (Draft 2020-12), `SRV_FORMAT_VERSION`, TS types, `validateSpec()`, and two-sided `diffSpecs()`. |
 | `packages/srv-spec` | Ergonomic TypeScript authoring DSL (`defineService`, `entity`, `view`, `command`, `event`, `port`, `rel.hasMany`, `f.*`, `allow.*`, `forbid.*`, `e.*` with `exists` alias proxy) and `desugarService()`. |
 | `packages/srv-sql` | Closed `ExprIR` → parameterized SQL (`?` / `$1`), Guarded CTE compiler, batched `belongs_to` & `has_many` includes, LIKE escaping, NULL-safe keyset cursor pagination, DDL generator with `CHECK` invariants & `ON DELETE` (SQLite & PostgreSQL 18), and DB adapters (`node:sqlite`, and any `pg`-compatible pool), `serveNode` (node:http), `relayOutbox`, `purgeSystemTables` and `findSchemaDrift`. |
 | `packages/srv-codegen` | Deterministic emitters for `schema.sql`, `schema.ts` (the DDL as a module), `types.ts`, `views.ts`, `handlers.ts`, `router.ts`, `testing.ts` (`createTestHarness` with `seedUser`, `seedOption`, `fetch`), `clients/*.ts`, `contracts/openapi.json`, and `contracts/mcp.json`. |

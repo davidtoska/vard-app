@@ -1,6 +1,6 @@
 # AGENTS.md — `srv/1` Backend DSL Monorepo
 
-This repository implements the **frozen** `srv/1` backend DSL (`format: "srv/1"`, `SRV_FORMAT_FROZEN = true`) with strict *Generation Gap* and AI-native deterministic verification. See `docs/SRV-1-SPEC.md`, `docs/AUTHORING-GUIDE.md`, `docs/API-DESIGN-RATIONALE.md`, and `docs/LESSONS-LEARNED.md` for canonical semantics, authoring DSL syntax, and design rationale.
+This repository implements the `srv/1` backend DSL (`format: "srv/1"`, not published yet, so the format may still change) with strict *Generation Gap* and AI-native deterministic verification. See `docs/SRV-1-SPEC.md`, `docs/AUTHORING-GUIDE.md`, `docs/API-DESIGN-RATIONALE.md`, and `docs/LESSONS-LEARNED.md` for canonical semantics, authoring DSL syntax, and design rationale.
 
 ## Required Workflow for `srv/1` Apps (e.g. `examples/taskhub`)
 1. Change data model, views, commands, or access rules ONLY in `spec/service.spec.ts`.

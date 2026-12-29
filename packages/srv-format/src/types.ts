@@ -1,5 +1,4 @@
 export const SRV_FORMAT_VERSION = "srv/1" as const;
-export const SRV_FORMAT_FROZEN = true as const;
 
 export type ScalarType =
   "uuid" | "string" | "int" | "float" | "bool" | "timestamp" | "email" | "json";

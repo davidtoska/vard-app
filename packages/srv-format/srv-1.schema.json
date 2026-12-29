@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://srv-dsl.dev/schemas/srv-1.schema.json",
   "title": "srv/1 Canonical Service Specification",
-  "description": "Frozen, code-free, framework-independent backend contract for srv/1.",
+  "description": "Code-free, framework-independent backend contract for srv/1.",
   "type": "object",
   "required": ["format", "service", "clients", "auth", "entities", "views", "commands"],
   "additionalProperties": false,

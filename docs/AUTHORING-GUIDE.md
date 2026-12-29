@@ -1,6 +1,6 @@
 # `srv/1` — Authoring Guide (`@srv/spec`, Runtime & Testing)
 
-This guide documents the **TypeScript authoring DSL** (`@srv/spec`), the **HTTP/runtime envelopes** emitted by `@srv/codegen`, and **programmatic testing** (`createTestHarness` and `runTestAuth`). For the frozen JSON IR contract (`dist/srv.json`), see [`SRV-1-SPEC.md`](SRV-1-SPEC.md).
+This guide documents the **TypeScript authoring DSL** (`@srv/spec`), the **HTTP/runtime envelopes** emitted by `@srv/codegen`, and **programmatic testing** (`createTestHarness` and `runTestAuth`). For the JSON IR contract (`dist/srv.json`), see [`SRV-1-SPEC.md`](SRV-1-SPEC.md).
 
 ---
 

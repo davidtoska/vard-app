@@ -2,7 +2,7 @@
 
 - **Dato:** 29. desember 2026
 - **Status:** Forslag (ikke implementert)
-- **Endrer det frosne `srv/1`-formatet?** Nei. All metadata som trengs finnes allerede i `dist/srv.json`, så dette kan bygges som valgfrie emittere/utvidelser i kodegenereringen.
+- **Endrer `srv/1`-formatet?** Nei. All metadata som trengs finnes allerede i `dist/srv.json`, så dette kan bygges som valgfrie emittere/utvidelser i kodegenereringen.
 
 ---
 

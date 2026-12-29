@@ -2,7 +2,7 @@
 
 - **Dato:** 29. desember 2026
 - **Status:** Forslag (ikke implementert)
-- **Endrer det frosne `srv/1`-formatet?** Nei. Alle forslagene under kan implementeres i `@srv/codegen` og `@srv/sql` uten endringer i `srv-1.schema.json` eller `dist/srv.json`.
+- **Endrer `srv/1`-formatet?** Nei. Alle forslagene under kan implementeres i `@srv/codegen` og `@srv/sql` uten endringer i `srv-1.schema.json` eller `dist/srv.json`.
 
 ---
 

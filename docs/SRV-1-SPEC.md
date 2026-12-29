@@ -1,6 +1,6 @@
-# `srv/1` — Frozen Canonical Specification
+# `srv/1` — Canonical Specification
 
-> **Status:** **FROZEN** (`SRV_FORMAT_VERSION = "srv/1"`, `SRV_FORMAT_FROZEN = true`)  
+> **Status:** not published yet (`SRV_FORMAT_VERSION = "srv/1"`)  
 > **Schema:** [`packages/srv-format/srv-1.schema.json`](../packages/srv-format/srv-1.schema.json) (JSON Schema Draft 2020-12, `additionalProperties: false`)
 
 `srv/1` is a declarative, implementation-independent backend specification language implementing **asymmetric CQRS** with a strict **Generation Gap**:
@@ -177,18 +177,6 @@ On rollback:
 
 ---
 
-## 8. Freeze & Versioning Policy
+## 8. Versioning
 
-### Frozen in `srv/1`
-- Canonical top-level keys and `additionalProperties: false` schema contract.
-- The 8 scalar types (`uuid`, `string`, `int`, `float`, `bool`, `timestamp`, `email`, `json`).
-- The 9 comparison operators (`eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `starts_with`).
-- The 4 auth methods (`session`, `bearer`, `api_key`, `none`) and 4 actor kinds (`user`, `service`, `agent`, `anonymous`).
-- The 3 idempotency modes (`none`, `optional`, `required`).
-- Cedar default-deny policy semantics, Guarded CTE key-omission semantics, and the 10-step command pipeline order (including AuthZ-before-optimistic-lock).
-
-### Evolution Rules
-- **Allowed within `srv/1`:** Bug fixes, codegen optimizations, additional CLI diagnostics, new database dialect targets, and non-breaking runtime hardening that preserve canonical schema validity and semantics.
-- **Requires `srv/2`:** Any change that alters policy evaluation semantics, removes/renames a canonical schema key, adds arbitrary code/SQL inside the spec, adds new top-level DSL primitives, or breaks existing valid `srv/1` documents. A new check that would reject a schema-valid document is added as a warning.
-
-Any change to `packages/srv-format/srv-1.schema.json` or core constants is caught by the Format Freeze Lock test, which compares the SHA-256 of the schema file, in `packages/srv-format/test/format.test.ts`.
+`srv/1` becomes version 1 when the packages are first published to npm. Until then the format may change, breaking changes included, without a new format name. A change to the format updates `packages/srv-format/srv-1.schema.json`, this document and the generated files of every example (`pnpm gen:all`).

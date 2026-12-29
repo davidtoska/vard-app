@@ -2,7 +2,7 @@
   "name": "@srv/format",
   "version": "1.0.0",
   "private": true,
-  "description": "Frozen srv/1 canonical JSON schema, TypeScript types, static validator, and two-sided diff engine (0 runtime dependencies).",
+  "description": "Canonical srv/1 JSON schema, TypeScript types, static validator, and two-sided diff engine (0 runtime dependencies).",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

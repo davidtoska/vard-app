@@ -61,7 +61,7 @@ Valgfri utvidelse senere: en lokal `srv` MCP-server som lar AI sende inn én fas
 
 ## 3. Veikart: Skille standard (`v1.0.0`) fra kodegenerering
 
-Når formatet er frosset og stabilt, gir det høyere fart å la standarden være «kjedelig og låst» mens generatorene itererer raskt separat.
+Når formatet er publisert på npm og stabilt, gir det høyere fart å la standarden være «kjedelig og låst» mens generatorene itererer raskt separat.
 
 ### Før `v1.0.0`-tag og oppsplitting
 1. **Fiks lokal Windows-test:** `symlinkSync(..., ..., "junction")` i `packages/srv-cli/test/cli.test.ts` slik at `pnpm check` er 100 % grønn på både Linux og Windows.
