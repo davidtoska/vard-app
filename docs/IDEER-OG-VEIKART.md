@@ -173,6 +173,8 @@ Kun **4 avgrensede formatutvidelser** bør vurderes før endelig `v1.0.0`-frys (
 5. **Domenet `srv-dsl.dev`:** Står i `$id` i skjemaet og i `type` i alle feilsvar. Vi fikk ikke kontakt med domenet, så eierskapet må avklares eller adressen byttes.
 
 ### Må avgjøres før formatet låses
+Hva formatet skal inneholde når det låses, står i [del 9](#9-forslag-opprydding-i-formatet-før-frysing).
+
 - **Regel for utvidelser:** Validatoren avviser i dag både ukjente felt og `format: "srv/1.1"`. Forslag: `format` står uendret gjennom hele 1.x, nye versjoner legger bare til valgfrie felt, og eldre verktøy fortsetter å avvise felt de ikke kjenner. Da kan de fire kandidatene i [del 7](#7-vurderte-formatutvidelser-før-v100-frys-og-multi-tenant--vipps) vente til 1.1, med mindre den ekte appen viser at `actor_claims` trengs før.
 - **Når låsingen skjer:** `SRV-1-SPEC.md` del 8 sier at første npm-publisering låser formatet. Endre det til `1.0.0`, ellers låser en rc det.
 - **Vern av skjemaet:** Testen som låste skjemafilen er fjernet. Den bør tilbake ved `1.0.0`.
@@ -199,3 +201,44 @@ Innlogging, migreringer, `srv studio`, React-hooks og ytelse på store tabeller 
 3. Skriv versjonsreglene og publiser `1.0.0-rc.1` under npm-taggen `next`.
 4. Bygg den ekte appen, med testdata først.
 5. Lås skjemaet og gi ut `1.0.0`.
+
+---
+
+## 9. Forslag: opprydding i formatet før frysing
+
+- **Status:** Forslag (ikke implementert). Synlighetsmodellen er besluttet, resten er ikke vedtatt.
+- **Vurdert:** 29. desember 2026, mot branchen `claude/admiring-knuth-jclu02` (`73a0492`)
+
+**Mål:** Et format som kan stå uendret lenge. Regelen er: er vi i tvil, tar vi det ut. Et valgfritt felt kan legges til senere, men ikke fjernes etter frysing. Rundt 20 av omtrent 140 felt i skjemaet kan ut, og `srv.json` blir da omtrent en femdel mindre. Tallene under er fra de sju eksemplene.
+
+### Besluttet: ny synlighetsmodell i versjon 1
+Bare `entity.visibility` bestemmer hvem som kan lese data. Views har ingen egne tilgangsregler, og felt er skjult til de åpnes. Modellen ligger i `claude/admiring-knuth-jclu02` og er ikke flettet.
+
+- **Før fletting:** Et menneske må godkjenne nye tilgangsmatriser for `campus-lms`, `marketplace-hub` og `taskhub`. 13 kommandoceller blir strengere, 15 visningsceller går fra «nektet» til tom liste, og ingen celle viser flere rader eller felt.
+- **Etter fletting:** `feat/srv-studio` må tilpasses. De to branchene bygger ikke sammen.
+
+### Ta ut
+| Hva | Hvorfor |
+|---|---|
+| **Gjentakelser:** `table`, `belongs_to`-relasjoner, indekser for fremmednøkler, `choice_sets.*.key`, `kind` på enum-typer, `references.field` og `loaded.<navn>` (samme som `target`) | Kan alltid utledes. Alle 354 `belongs_to`-relasjoner og 109 tabellnavn følger regelen. `on_delete` flyttes til feltet |
+| **Systemfelt:** `id`, `created_at`, `updated_at`, `version` og merkene `primary`, `generated`, `system` og `optimistic_lock` | Helt like på alle 109 entiteter. Standarden sier at de alltid finnes. `created_by_id` kan velges bort og trenger ett flagg på entiteten |
+| **Beregnede data:** `derived` | Verktøyene regner det ut, og da kan det ikke bli utdatert |
+| **Driftsvalg:** `idempotency_ttl_seconds` og `cache_domain_errors` | Hører hjemme i serveren. Den første er aldri brukt, den andre i 6 av 74 kommandoer |
+| **Historikk:** `renamed_from` og `deprecated` | Aldri brukt. Navnebytter hører hjemme i migreringer. `srv diff` må få en annen måte å godkjenne sletting av felt på |
+| **Varianter for kommandomål:** `lock`, `on_not_found`, `not_found_error`, `conflict_error` og `optimistic_lock_param` | Én fast oppførsel, faste feilnavn og ett valg for versjonskontroll. Alle 27 bruker allerede `expected_version` |
+| **Skrivehjelp:** `default_exposed` og `handler_notes` | Hører hjemme i `@srv/spec`. Valglister trenger da en egen klientliste. `handler_notes` er ny, så avgjør den særskilt |
+| **Ubrukt:** `query_limits` på entiteter | Aldri brukt. Views har sin egen |
+
+**Ulempe:** Den som leser `srv.json`, må kjenne standarden for å vite at for eksempel `id` og `version` finnes.
+
+### Én måte å filtrere på
+Views har i dag to måter: en kortform (`field`, `op`, `param`, `optional`) og fulle uttrykk. Forslaget er å beholde bare uttrykkene i formatet, og la kortformen leve i `@srv/spec`. Generatoren dropper et valgfritt filter når verdien mangler, slik at det ikke havner i SQL-en som «tomt eller lik verdien» og hindrer bruk av indeks. Det er en implementasjonsdetalj som ikke påvirker formatet, men indeksbruken bør kontrolleres.
+
+### Behold
+Tilgangsregler, åpne felt, klientlister, `reads` og `writes`, hendelser, porter og beskrivelser. Dette er selve kontrakten, og det et menneske faktisk ser gjennom.
+
+### Det som gjør at formatet varer
+1. **Ett felt for utvidelser:** Verktøy som `srv studio` kan legge egne data der. Innholdet kan aldri påvirke tilgang eller oppførsel.
+2. **Fast regel for 1.x:** Bare nye valgfrie felt. Ukjente felt utenfor utvidelsesfeltet avvises alltid.
+3. **Vent med resten:** `f.file`, aggregeringer, `actor_claims`, `config` på porter og en egen datotype kan komme i 1.1.
+4. **Prøv før frysing:** Bygg én ekte app på rc-en, og frys først når den er ferdig uten at formatet måtte endres.
