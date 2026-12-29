@@ -94,3 +94,37 @@ I dag fungerer `ports` godt som en typet, capability-sandboxed mock-/DI-grense (
 - **Lokal utvikling (`srv studio`):** Panel for integrasjonsnøkler (e-post, SMS, AI) som viser status (*Mangler / Klar*), har en «Test tilkobling»-knapp, og lagrer lokalt til `.env` (aldri i git eller `srv.json`).
 - **Produksjon (hodeløs `@srv/feature-integrations`):** Kryptert lagring i DB (AES-256-GCM med master-nøkkel fra `SRV_SECRETS_KEY`), *write-only* feltsynlighet verifisert av `srv test-auth` (UI ser bare `configured`, `key_hint` og `testIntegration`), koblet direkte mot `ctx.ports`.
 
+---
+
+## 5. Posisjonering og lanseringsplan (veien til adopsjon)
+
+### Posisjonering
+Ikke selg prosjektet som «enda en backend-DSL», men som **sikkerhets- og kontraktslaget for AI-bygde backends**:
+- Én liten, menneskelesbar spec som kompileres deterministisk til sikker SQL (Guarded CTE), 10-stegs kommandopipeline, klient-SDK-er og MCP.
+- Automatiske sikkerhetsnett (`test-auth` og `diff --fail-on-security-review`) som fanger AI-feil og utilsiktede tilgangsutvidelser før produksjon.
+
+### 4 konkrete steg for å få fart på adopsjonen
+1. **5-minutters aha-opplevelse via npm (`v1.0.0`):** Publiser standardpakkene slik at nye brukere kan starte en fungerende app med én `npx`-kommando og se rad-/feltsikkerhet og tilgangsmatrise live på under 2 minutter.
+2. **Én 2-minutters sikkerhetsdemo (video + interaktiv side):** Vis en AI som bygger en multi-tenant app — og hvordan `diff` og `test-auth` på 2 sekunder stopper AI-en når den forsøker å lekke et skjult felt eller åpne en kommando for en AI-agent.
+3. **Lukk de to største produksjonsspørsmålene:** Lever `@srv/feature-auth` (ferdig innlogging/sesjoner/API-nøkler) og `srv migrate gen` (SQL-migreringer utledet fra `srv diff`).
+4. **Én ekte, synlig referanseapp:** Bygg og kjør én ekte app på standarden, med åpen spec som bevis på at alt holder i praksis.
+
+---
+
+## 6. Filopplasting (`f.file(...)` og `StoragePort`)
+
+### Anbefalt mønster: `f.file(...)` etter samme modell som `f.choice(...)`
+I stedet for rå BLOB-er i databasen eller tunge multipart-streams gjennom JSON-routeren kan filopplasting støttes rent via presigned URLs og en systemtabell `_srv_files`:
+
+- **Authoring-DSL (`@srv/spec`):** `attachment_id: f.file({ accept: ["application/pdf", "image/png"], max_bytes: 10_000_000 }).optional()` (avgrenset formatutvidelse før `v1.0.0`-frys; kan alternativt lages uten formatendring som vanlig entitet + `@srv/feature-files`).
+- **Systemtabell `_srv_files`:** Lagrer metadata (`id`, `storage_key`, `filename`, `content_type`, `size_bytes`, `status: "pending" | "ready"`, `created_by_id`, `created_at`).
+- **Standard-pakke (`@srv/storage` / `StoragePort`):** Én felles standardkontrakt (`createUploadUrl`, `createDownloadUrl`, `headObject`, `deleteObject`) med ferdige, utbyttbare adaptere:
+  - **Harddisk** (`createLocalDiskStorage`) for lokal utvikling og enkel self-hosting (f.eks. sammen med SQLite).
+  - **Skytjenester:** S3-kompatibel adapter (AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces) samt adaptere for GCS / Azure Blob.
+  - **In-memory** (`createMemoryStorage`) for raske E2E-tester uten mocks i `createTestHarness`.
+  - Byttes på én linje i `src/server.ts` uten å røre spec eller handlere.
+- **Sikkerhet:** Opplasting validerer rolle/tenant, MIME-type (`accept`) og maks størrelse (`max_bytes`). Nedlasting går via rad- og feltpolicyen på entiteten som eier filen, verifisert av `srv test-auth`.
+- **Opprydding:** Forlatte `pending`-filer og slettede filer ryddes opp via `purgeSystemTables` / `_srv_outbox`.
+
+
+
