@@ -178,7 +178,7 @@ Kun **4 avgrensede formatutvidelser** bør vurderes før endelig `v1.0.0`-frys (
 ### Må avgjøres før formatet låses
 Hva formatet skal inneholde når det låses, står i [del 9](#9-forslag-opprydding-i-formatet-før-frysing).
 
-- **Regel for utvidelser:** Validatoren avviser i dag både ukjente felt og `format: "srv/1.1"`. Forslag: `format` står uendret gjennom hele 1.x, nye versjoner legger bare til valgfrie felt, og eldre verktøy fortsetter å avvise felt de ikke kjenner. Da kan de fire kandidatene i [del 7](#7-vurderte-formatutvidelser-før-v100-frys-og-multi-tenant--vipps) vente til 1.1, med mindre den ekte appen viser at `actor_claims` trengs før.
+- **Regel for utvidelser:** Validatoren avviser i dag både ukjente felt og `format: "srv/1.1"`. Forslag: `format` står uendret gjennom hele 1.x, nye versjoner legger bare til valgfrie felt, og eldre verktøy fortsetter å avvise felt de ikke kjenner. Av kandidatene i [del 7](#7-vurderte-formatutvidelser-før-v100-frys-og-multi-tenant--vipps) er filer besluttet for versjon 1 ([del 13](#13-besluttet-filer-og-flere-datatyper-i-versjon-1)). De tre andre kan vente til 1.1, med mindre den ekte appen viser at `actor_claims` trengs før.
 - **Når låsingen skjer:** `SRV-1-SPEC.md` del 8 sier at første npm-publisering låser formatet. Endre det til `1.0.0`, ellers låser en rc det.
 - **Vern av skjemaet:** Testen som låste skjemafilen er fjernet. Den bør tilbake ved `1.0.0`.
 
@@ -243,7 +243,7 @@ Tilgangsregler, åpne felt, klientlister, `reads` og `writes` (med ny form, se d
 ### Det som gjør at formatet varer
 1. **Ett felt for utvidelser:** Verktøy som `srv studio` kan legge egne data der. Innholdet kan aldri påvirke tilgang eller oppførsel.
 2. **Fast regel for 1.x:** Bare nye valgfrie felt. Ukjente felt utenfor utvidelsesfeltet avvises alltid.
-3. **Vent med resten:** `f.file`, aggregeringer, `actor_claims`, `config` på porter og en egen datotype kan komme i 1.1.
+3. **Vent med resten:** Aggregeringer, `actor_claims` og `config` på porter kan komme i 1.1. Filer og flere datatyper er med fra starten, se [del 13](#13-besluttet-filer-og-flere-datatyper-i-versjon-1).
 4. **Prøv før frysing:** Bygg én ekte app på rc-en, og frys først når den er ferdig uten at formatet måtte endres.
 
 ---
@@ -319,7 +319,7 @@ Valgfri gruppering betyr ikke at alt er lov. Mellomrom, æøå og spesialtegn i 
 
 ## 12. Besluttet: oppdeling i repoer
 
-- **Status:** Oppdelingen er besluttet. Ingen nye repoer er opprettet.
+- **Status:** Oppdelingen er besluttet, og det samme er å starte format-repoet på nytt. Repoet er ikke opprettet ennå.
 
 Formatet fryses, spec-en gjør det ikke. Derfor får de hvert sitt repo og hver sin versjon. Spec-en er sukker oppå formatet og kan få nye konvensjoner uten at formatet endres.
 
@@ -337,10 +337,48 @@ Bare det som definerer kontrakten:
 - **Spec-pakken:** Eget repo med egne versjoner. Kan komme samtidig med formatet.
 - **Generatorene, CLI-en og `srv studio`:** Egne repoer som bygger på formatet.
 
-### Forslag: start det nye repoet på nytt
-I stedet for å rydde i dagens kode kan format-repoet starte tomt og bare ta inn det som er besluttet. Dagens repo blir stående som referanse, og ingenting slettes der.
+### Det nye repoet starter på nytt
+I stedet for å rydde i dagens kode starter format-repoet tomt og tar bare inn det vi trenger. Dagens repo blir stående som referanse, og ingenting slettes der.
 
-- **Tas med fra starten:** ny synlighetsmodell, `writes` per felt, oppryddingen i del 9 og navnereglene i del 11.
+- **Tas med fra starten:** ny synlighetsmodell, `writes` per felt, filer og datatypene i del 13, oppryddingen i del 9 og navnereglene i del 11.
 - **Gjenbrukes:** validatorregler, testtilfeller og lærdommen i `LESSONS-LEARNED.md`.
 - **Tas ikke med:** forslag som kan vente til 1.1, evalueringen og generert kode.
-- **Må velges først:** navn og lisens.
+- **Navn og lisens:** Repoet heter `vard-format` og får MIT-lisens.
+- **Versjon:** Start på `0.1.0`. Alt kan endres til `1.0.0`, som er frysingen.
+
+---
+
+## 13. Besluttet: filer og flere datatyper i versjon 1
+
+- **Status:** Besluttet at filer og flere datatyper skal med i versjon 1. Utformingen under er et forslag.
+
+### Filer
+Apper trenger opplasting av bilder, PDF-er og andre filer. Et filfelt er en egen felttype, og filen følger reglene til raden og feltet den hører til. Dette erstatter den åpne vurderingen i [del 6](#6-filopplasting-ffile-og-storageport), som fortsatt beskriver lagring og adaptere.
+
+**I formatet**, fordi alle generatorer og klienter må håndheve det likt:
+- **Tillatte filtyper:** For eksempel `image/jpeg`, `image/png` og `application/pdf`. Listen må oppgis. «Alle typer» er mulig, men må skrives ut.
+- **Største størrelse:** I byte, og må oppgis.
+- **Metadata:** Filnavn, type og størrelse kan leses av den som kan lese feltet.
+
+**Utenfor formatet**, fordi det varierer mellom apper: hvor filen lagres, hvordan den lastes opp, miniatyrbilder, viruskontroll og opprydding.
+
+**Regler for tilgang:**
+1. **Lesing:** Den som ikke kan se filfeltet, kan ikke laste ned filen, heller ikke med en gammel eller gjettet adresse. Nedlastingslenker må ha kort levetid.
+2. **Skriving:** En fil kan bare knyttes til en rad gjennom en kommando som har filfeltet i `writes`.
+3. **Eierskap før tilknytning:** En opplastet fil som ikke er knyttet til noe, kan bare brukes av den som lastet den opp. Ellers kan noen knytte til seg andres fil og lese den.
+4. **Innholdet teller:** Typen kontrolleres mot innholdet, ikke mot filnavnet eller det klienten oppgir.
+5. **Flere filer på samme rad:** Modelleres som egne rader, for eksempel `CasePhoto`, slik at hver fil kan ha egne regler.
+
+### Datatyper
+I dag finnes `uuid`, `string`, `int`, `float`, `bool`, `timestamp`, `email` og `json`. Forslag til nye:
+
+- **`date`:** En dato uten klokkeslett og tidssone, som en fødselsdato eller en forfallsdato. `clinic-care` lagrer fødselsdato som tekst i dag.
+- **`decimal`:** Nøyaktige desimaltall med fast antall desimaler, sendt som tekst i JSON. For beløp, satser og timer, der `float` gir avrundingsfeil.
+
+**Beløp:** Eksemplene har 49 felt som slutter på `_cents` og lagres som heltall. Det er fortsatt trygt. En egen beløpstype foreslås ikke, siden valuta og avrunding varierer mellom apper.
+
+### Konformitetstester
+- En bruker uten tilgang til filfeltet får ikke lastet ned filen.
+- En bruker kan ikke knytte til seg en fil som noen andre har lastet opp.
+- En for stor fil, og en fil med feil innhold bak riktig filnavn, blir avvist.
+- En dato er den samme uansett hvilken tidssone serveren kjører i.
