@@ -77,3 +77,20 @@ Når formatet er publisert på npm og stabilt, gir det høyere fart å la standa
   - Gjenbrukbare feature-pakker (startende med `@srv/feature-auth`)
   - `srv studio` (lokal web-editor + interaktiv lekeplass i `docs/index.html`)
   - Eventuelle nye mål-språk (Go som mest aktuelle nr. 2 for én statisk produksjonsbinær)
+
+---
+
+## 4. Produksjonsklare `ports` og integrasjonsnøkler
+
+I dag fungerer `ports` godt som en typet, capability-sandboxed mock-/DI-grense (enkelt å bytte mellom dummy-, test- og produksjonsports på ett sted i `src/server.ts`), men trenger noen få tillegg for å bli skikkelig produksjonsklare for e-post, SMS, betaling og AI-tjenester:
+
+### Forbedringer i generatoren (uten å endre `srv/1`-formatet)
+- **Send med kall-kontekst til port-metoder:** Valgfritt andre argument `meta: { idempotencyKey?: string; signal: AbortSignal; actor: Actor; client: string }` slik at porter faktisk kan håndheve idempotens mot eksterne API-er, respektere timeouts og slå opp per-tenant konfigurasjon.
+- **Oppstarts- og kjøretidssjekker:** Valider ved `createServer(...)` at alle deklarerte porter faktisk er sendt inn, og emit `portDef.description` / `mdef.description` som JSDoc i `gen/handlers.ts`.
+- **Transaksjonsregel:** Bruk synkrone `ctx.ports` kun for raske oppslag med kort timeout (siden `ctx.ports` kjører inne i DB-transaksjonen). Asynkrone sideeffekter som e-post og SMS bør gå via `ctx.emit` → `_srv_outbox` → `relayOutbox`.
+
+### Konfigurasjon og nøkkel-grensesnitt (utvikling + produksjon)
+- **Valgfri `config`-deklarasjon på `PortDef` (før `v1.0.0`-frys):** `config?: Record<string, { secret?: boolean; required?: boolean; description?: string }>` slik at `srv studio` og oppstartsjekker automatisk vet hvilke API-nøkler appen trenger.
+- **Lokal utvikling (`srv studio`):** Panel for integrasjonsnøkler (e-post, SMS, AI) som viser status (*Mangler / Klar*), har en «Test tilkobling»-knapp, og lagrer lokalt til `.env` (aldri i git eller `srv.json`).
+- **Produksjon (hodeløs `@srv/feature-integrations`):** Kryptert lagring i DB (AES-256-GCM med master-nøkkel fra `SRV_SECRETS_KEY`), *write-only* feltsynlighet verifisert av `srv test-auth` (UI ser bare `configured`, `key_hint` og `testIntegration`), koblet direkte mot `ctx.ports`.
+
