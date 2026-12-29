@@ -1,18 +1,16 @@
 import {
   type ChoiceSetDef,
   type CommandDef,
+  deriveInvalidationMap,
   type EntityDef,
   type EventDef,
-  type ExprIR,
   type FieldDef,
   type IndexDef,
-  type PolicyBlock,
   type PortDef,
   type RelationDef,
   SRV_OPTION_ENTITY,
   type SrvSpec,
   type ViewDef,
-  type ViewIncludeDef,
 } from "@srv/format";
 import type { EntityInput, ServiceDefinition } from "./builders.js";
 import type { FieldBuilder } from "./fields.js";
@@ -201,81 +199,6 @@ function fieldBuilderToDef(
   }
 
   return def;
-}
-
-function collectIncludedEntities(
-  spec: SrvSpec,
-  entityNameVal: string,
-  includes: Record<string, ViewIncludeDef> | undefined,
-  acc: Set<string>,
-) {
-  if (!includes) return;
-  const ent = spec.entities[entityNameVal];
-  if (!ent) return;
-  for (const [relName, incDef] of Object.entries(includes)) {
-    const rel = ent.relations?.[relName];
-    if (!rel) continue;
-    acc.add(rel.target);
-    if (rel.target !== SRV_OPTION_ENTITY) {
-      collectIncludedEntities(spec, rel.target, incDef.include, acc);
-    }
-  }
-}
-
-/** Adds every entity an exists() in the expression traverses. */
-function collectExistsEntities(
-  spec: SrvSpec,
-  start: string,
-  node: ExprIR,
-  aliases: Map<string, string>,
-  acc: Set<string>,
-): void {
-  if ("lit" in node || "var" in node) return;
-  switch (node.op) {
-    case "and":
-    case "or":
-      for (const a of node.args) collectExistsEntities(spec, start, a, aliases, acc);
-      return;
-    case "not":
-    case "is_null":
-      collectExistsEntities(spec, start, node.arg, aliases, acc);
-      return;
-    case "exists": {
-      let cur = (node.root && aliases.get(node.root)) || start;
-      for (const hop of node.relation.split(".")) {
-        const relations = spec.entities[cur]?.relations;
-        const rel = relations && Object.hasOwn(relations, hop) ? relations[hop] : undefined;
-        if (!rel) return;
-        acc.add(rel.target);
-        if (rel.target === SRV_OPTION_ENTITY) return;
-        cur = rel.target;
-      }
-      collectExistsEntities(spec, start, node.where, new Map(aliases).set(node.alias, cur), acc);
-      return;
-    }
-    default:
-      collectExistsEntities(spec, start, node.left, aliases, acc);
-      collectExistsEntities(spec, start, node.right, aliases, acc);
-  }
-}
-
-/** Every entity whose rows can change what a view returns: data it reads and policies it applies. */
-function collectViewDependencies(spec: SrvSpec, viewDef: ViewDef): Set<string> {
-  const read = new Set<string>([viewDef.from]);
-  collectIncludedEntities(spec, viewDef.from, viewDef.include, read);
-  const deps = new Set(read);
-  const visit = (start: string, policy: PolicyBlock | undefined) => {
-    for (const node of [...(policy?.permit ?? []), ...(policy?.forbid ?? [])]) {
-      collectExistsEntities(spec, start, node, new Map(), deps);
-    }
-  };
-  visit(viewDef.from, viewDef.row_scope);
-  for (const name of read) {
-    const visibility = spec.entities[name]?.visibility;
-    visit(name, visibility?.row);
-    for (const policy of Object.values(visibility?.fields ?? {})) visit(name, policy);
-  }
-  return deps;
 }
 
 function isEntityInput(def: ServiceDefinition | SrvSpec): def is ServiceDefinition {
@@ -734,23 +657,9 @@ export function desugarService(def: ServiceDefinition | SrvSpec): SrvSpec {
     ...(Object.keys(ports).length > 0 ? { ports: sortKeys(ports) } : {}),
   };
 
-  // Auto-derive invalidation_map by intersecting command.writes with everything a view depends on
-  const invalidationMap: Record<string, string[]> = {};
-  for (const [cmdName, cmdDef] of Object.entries(spec.commands)) {
-    const writesSet = new Set(cmdDef.writes);
-    if (writesSet.size === 0) continue;
-    const affected: string[] = [];
-    for (const [viewName, viewDef] of Object.entries(spec.views)) {
-      if ([...collectViewDependencies(spec, viewDef)].some((name) => writesSet.has(name))) {
-        affected.push(viewName);
-      }
-    }
-    if (affected.length > 0) {
-      invalidationMap[cmdName] = affected.sort();
-    }
-  }
+  const invalidationMap = deriveInvalidationMap(spec);
   if (Object.keys(invalidationMap).length > 0) {
-    spec.derived = { invalidation_map: sortKeys(invalidationMap) };
+    spec.derived = { invalidation_map: invalidationMap };
   }
 
   return toJsonValue(spec) as SrvSpec;

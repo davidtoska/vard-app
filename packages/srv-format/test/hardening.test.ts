@@ -255,3 +255,55 @@ describe("diffSpecs coverage", () => {
     expect(between(["admin"], ["admin", "member"])).toEqual(["POLICY_WIDENED"]);
   });
 });
+
+describe("warnings about documents that behave differently per database", () => {
+  const codes = (fn: (d: any) => void) => {
+    const result = validateSpec(mutate(fn));
+    expect(result.errors).toEqual([]);
+    return result.warnings.map((w) => w.code);
+  };
+  const access = (left: unknown, right: unknown, op = "eq") => ({
+    permit: [{ op, left, right }],
+    forbid: [],
+  });
+
+  it.each<[string, (d: any) => void]>([
+    [
+      "UNPORTABLE_LITERAL",
+      (d) => (d.entities.Task.fields.due = { type: "timestamp", default: "nå" }),
+    ],
+    ["UNPORTABLE_LITERAL", (d) => (d.entities.Task.fields.ext = { type: "uuid", default: "abc" })],
+    [
+      "UNPORTABLE_LITERAL",
+      (d) =>
+        (d.entities.Task.visibility.row = access(
+          { var: "row.created_at" },
+          { lit: "2026-01-01T00:00:00Z" },
+          "gte",
+        )),
+    ],
+    [
+      "MIXED_TYPE_COMPARISON",
+      (d) => (d.entities.Task.visibility.row = access({ var: "row.title" }, { var: "actor.id" })),
+    ],
+    [
+      "IDENTIFIER_TOO_LONG",
+      (d) => (d.entities.Task.fields["a".repeat(64)] = { type: "string", nullable: true }),
+    ],
+    ["STALE_INVALIDATION_MAP", (d) => delete d.derived],
+  ])("%s", (code, fn) => {
+    expect(codes(fn)).toContain(code);
+  });
+
+  it("reports roles that lose a choice set", () => {
+    const from = mutate((d) => {
+      d.choice_sets.task_category.managed_by_roles = ["admin", "member"];
+    });
+    const to = mutate((d) => {
+      d.choice_sets.task_category.managed_by_roles = ["admin"];
+    });
+    expect(diffSpecs(from, to).contractChanges.map((c) => c.kind)).toEqual([
+      "CHOICE_SET_ROLES_NARROWED",
+    ]);
+  });
+});

@@ -96,6 +96,8 @@ Row-only `ExprIR` predicates compiled directly into SQL `CHECK` table constraint
 - Null check: `{ op: "is_null", arg }`
 - Comparisons (`CmpOp`): `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `contains`, `starts_with`
   - `contains` and `starts_with` are case-insensitive with mandatory LIKE wildcard escaping (`\`, `%`, `_`).
+  - `lt`, `lte`, `gt` and `gte` on strings use Unicode code point order on every database, whatever its collation. Sorting and `where` filters in views follow the database's own collation, so the order users see can differ between databases.
+  - Both sides must have the same type. Literals compared with a `timestamp` are UTC with milliseconds (`2026-05-01T08:00:00.000Z`) and those compared with a `uuid` are lowercase; `srv check` warns otherwise (`UNPORTABLE_LITERAL`, `MIXED_TYPE_COMPARISON`).
   - `in` in `view.where` requires a parameter with `array: true`.
   - `null` follows SQL three-valued logic in memory and in SQL: a comparison with `null` is *unknown*, `not unknown` is *unknown*, and an unknown `permit` does not permit. `eq`/`neq` against a literal `null` are null checks.
 - Existential traversal: `{ op: "exists", root?, relation, alias, where }`

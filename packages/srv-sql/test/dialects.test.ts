@@ -334,3 +334,137 @@ describe("generateDDL", () => {
     }
   });
 });
+
+const POLICY_FIELDS = {
+  s: ["", "a", "B", "Å", "æ", "a%", "\uffff", "😀"],
+  n: [0, 1, 9, 10, -1],
+  r: [0, 0.5, 1e21, -2.5],
+  b: [true, false],
+  t: ["2026-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z"],
+} as const;
+type PolicyField = keyof typeof POLICY_FIELDS;
+
+/** Deterministic pseudo-random numbers (mulberry32), so a failure can be repeated. */
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe.each(dialects)("expression semantics on $name", ({ open }) => {
+  const entity = {
+    table: "thing",
+    fields: {
+      id: { type: "string", primary: true },
+      s: { type: "string", nullable: true },
+      n: { type: "int", nullable: true },
+      r: { type: "float", nullable: true },
+      b: { type: "bool", nullable: true },
+      t: { type: "timestamp", nullable: true },
+    },
+    visibility: { row: { permit: [{ lit: true }], forbid: [] } },
+  };
+  const base = load("taskhub");
+  const spec = { ...base, choice_sets: {}, entities: { Thing: entity } } as unknown as SrvSpec;
+  const thing = spec.entities.Thing!;
+  const names = Object.keys(POLICY_FIELDS) as PolicyField[];
+  const rnd = random(20261229);
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!;
+  const values = () =>
+    Object.fromEntries(
+      names.map((k) => [k, rnd() < 0.25 ? null : pick<unknown>(POLICY_FIELDS[k])]),
+    );
+
+  const expression = (depth: number, roots: string[]): ExprIR => {
+    if (depth > 0 && rnd() < 0.5) {
+      const op = pick(["and", "or", "not"] as const);
+      if (op === "not") return { op, arg: expression(depth - 1, roots) };
+      return { op, args: [expression(depth - 1, roots), expression(depth - 1, roots)] };
+    }
+    const k = pick(names);
+    const operand = (): ExprIR =>
+      rnd() < 0.4
+        ? { lit: pick<string | number | boolean>(POLICY_FIELDS[k]) }
+        : { var: `${pick(roots)}.${k}` };
+    if (rnd() < 0.1) return { op: "is_null", arg: { var: `${pick(roots)}.${k}` } };
+    const ordering = ["lt", "lte", "gt", "gte"] as const;
+    const op = pick([
+      "eq",
+      "neq",
+      ...(k === "b" ? [] : ordering),
+      ...(k === "s" ? (["contains", "starts_with"] as const) : []),
+    ] as const);
+    return { op, left: operand(), right: operand() };
+  };
+
+  const rows = Array.from(
+    { length: 40 },
+    (_, i): Record<string, unknown> => ({
+      id: `r${String(i).padStart(2, "0")}`,
+      ...values(),
+    }),
+  );
+  const setup = async (invariants?: Record<string, ExprIR>) => {
+    const db = await open();
+    const doc = { ...spec, entities: { Thing: { ...thing, invariants } } } as SrvSpec;
+    await db.exec!(generateDDL(doc, db.dialect));
+    return db;
+  };
+  const insert = (db: DbAdapter, row: Record<string, unknown>) => {
+    const p = new ParamCollector(db.dialect);
+    const cols = Object.keys(row);
+    const sql = `INSERT INTO "thing" (${cols.map((c) => `"${c}"`).join()}) VALUES (${cols.map((c) => p.add(row[c])).join()})`;
+    return db.execute(sql, p.values);
+  };
+
+  it("gives a policy the same answer in SQL as in memory", async () => {
+    const db = await setup();
+    for (const row of rows) await insert(db, row);
+    const actor = { id: null, role: "member", kind: "user" as const };
+    for (let i = 0; i < 400; i++) {
+      const policy = {
+        permit: [expression(2, ["target", "input"])],
+        forbid: rnd() < 0.4 ? [expression(1, ["target", "input"])] : [],
+      };
+      const input = values();
+      const inMemory = rows.filter((row) =>
+        evaluatePolicyInMemory(policy, { actor, input, target: { name: "thing", row } }),
+      );
+      const collector = new ParamCollector(db.dialect);
+      const sql = compilePolicy(policy, {
+        spec,
+        actor,
+        input,
+        baseEntity: thing,
+        baseAlias: "_t",
+        target: { name: "thing", entity: thing, alias: "_t" },
+        collector,
+        hopCounter: { value: 0 },
+      });
+      const inSql = await db.query(
+        `SELECT id FROM "thing" "_t" WHERE ${sql} ORDER BY id`,
+        collector.values,
+      );
+      expect(
+        inSql.map((r) => r.id),
+        JSON.stringify({ policy, input }),
+      ).toEqual(inMemory.map((r) => r.id));
+    }
+    await db.close();
+  });
+
+  it.each<[string, ExprIR, unknown, unknown]>([
+    ["string order", { op: "lt", left: { var: "row.s" }, right: { lit: "a" } }, "B", "b"],
+    ["contains", { op: "contains", left: { var: "row.s" }, right: { lit: "æ_" } }, "SÆ_R", "sæxr"],
+    ["prefix", { op: "starts_with", left: { var: "row.s" }, right: { lit: "Å" } }, "åse", "aÅ"],
+    ["column needle", { op: "contains", left: { lit: "x%y" }, right: { var: "row.s" } }, "%Y", "_"],
+  ])("enforces the invariant: %s", async (_name, expr, good, bad) => {
+    const db = await setup({ rule: expr });
+    await insert(db, { id: "1", s: good });
+    await expect(insert(db, { id: "2", s: bad })).rejects.toThrow(/chk_thing_rule/);
+    await db.close();
+  });
+});

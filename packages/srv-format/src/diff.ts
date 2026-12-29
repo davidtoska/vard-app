@@ -127,6 +127,18 @@ export function diffSpecs(oldSpec: SrvSpec, newSpec: SrvSpec): SpecDiff {
         note: `Added role(s) [${addedRoles.join(", ")}] to choice_set "${ckey}" managed_by_roles.`,
       });
     }
+    const removedRoles = (oldCs?.managed_by_roles ?? []).filter(
+      (r) => !newCs.managed_by_roles.includes(r),
+    );
+    if (removedRoles.length > 0) {
+      contractChanges.push({
+        kind: "CHOICE_SET_ROLES_NARROWED",
+        target: `choice_set.${ckey}`,
+        field: removedRoles.join(","),
+        breaking: true,
+        note: `Role(s) [${removedRoles.join(", ")}] can no longer manage choice_set "${ckey}".`,
+      });
+    }
   }
 
   // 0.5 Enum types

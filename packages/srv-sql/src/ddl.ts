@@ -26,13 +26,54 @@ function sqlLiteral(val: unknown, dialect: SqlDialect): string {
   return `'${JSON.stringify(val).replace(/'/g, "''")}'`;
 }
 
-function escapeLike(val: string): string {
-  return val.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+interface CheckContext {
+  dialect: SqlDialect;
+  fields: Record<string, FieldDef>;
 }
 
-function compileCheckOperand(node: ExprIR, dialect: SqlDialect): string {
+/** Code point order, as in policies: PostgreSQL must not use the database's collation. */
+function compileCheckOrdering(op: string, left: ExprIR, right: ExprIR, ctx: CheckContext): string {
+  const isText = [left, right].some((n) => {
+    const type = "var" in n ? own(ctx.fields, n.var.slice(n.var.indexOf(".") + 1))?.type : "";
+    return type === "string" || type === "email";
+  });
+  const collate = isText && ctx.dialect === "postgres" ? ' COLLATE "C"' : "";
+  return `(${compileCheckOperand(left, ctx)} ${op} ${compileCheckOperand(right, ctx)}${collate})`;
+}
+
+function compileCheckMatch(
+  op: "contains" | "starts_with",
+  left: ExprIR,
+  right: ExprIR,
+  ctx: CheckContext,
+): string {
+  const pg = ctx.dialect === "postgres";
+  // LOWER() in SQLite folds ASCII only, and a CHECK cannot rely on a function the application
+  // registers. Fold the other letters by hand: only those in the needle can matter.
+  const needle = "lit" in right && typeof right.lit === "string" ? right.lit.toLowerCase() : "";
+  const extra = [...new Set(needle)].filter(
+    (c) => c > "\x7f" && [...c.toUpperCase()].length === 1 && c.toUpperCase() !== c,
+  );
+  const fold = (sql: string) =>
+    pg
+      ? `LOWER(${sql})`
+      : extra.reduce(
+          (s, c) =>
+            `REPLACE(${s}, ${sqlLiteral(c.toUpperCase(), ctx.dialect)}, ${sqlLiteral(c, ctx.dialect)})`,
+          `LOWER(${sql})`,
+        );
+  const hay = fold(compileCheckOperand(left, ctx));
+  const sub =
+    "lit" in right && typeof right.lit === "string"
+      ? sqlLiteral(needle, ctx.dialect)
+      : fold(compileCheckOperand(right, ctx));
+  const at = pg ? `STRPOS(${hay}, ${sub})` : `INSTR(${hay}, ${sub})`;
+  return op === "contains" ? `(${at} > 0)` : `(${at} = 1)`;
+}
+
+function compileCheckOperand(node: ExprIR, ctx: CheckContext): string {
   if ("lit" in node) {
-    return sqlLiteral(node.lit, dialect);
+    return sqlLiteral(node.lit, ctx.dialect);
   }
   if ("var" in node) {
     const dot = node.var.indexOf(".");
@@ -43,76 +84,61 @@ function compileCheckOperand(node: ExprIR, dialect: SqlDialect): string {
     }
     return quoteIdent(col);
   }
-  return compileInvariantCheck(node, dialect);
+  return compileInvariantCheck(node, ctx);
 }
 
-function compileInvariantCheck(node: ExprIR, dialect: SqlDialect): string {
+function compileInvariantCheck(node: ExprIR, ctx: CheckContext): string {
   if ("lit" in node) {
     if (node.lit === true) return "(1 = 1)";
     if (node.lit === false || node.lit === null) return "(1 = 0)";
-    return sqlLiteral(node.lit, dialect);
+    return sqlLiteral(node.lit, ctx.dialect);
   }
   if ("var" in node) {
-    return compileCheckOperand(node, dialect);
+    return compileCheckOperand(node, ctx);
   }
   switch (node.op) {
     case "and":
-      return `(${node.args.map((a) => compileInvariantCheck(a, dialect)).join(" AND ")})`;
+      return `(${node.args.map((a) => compileInvariantCheck(a, ctx)).join(" AND ")})`;
     case "or":
-      return `(${node.args.map((a) => compileInvariantCheck(a, dialect)).join(" OR ")})`;
+      return `(${node.args.map((a) => compileInvariantCheck(a, ctx)).join(" OR ")})`;
     case "not":
-      return `(NOT ${compileInvariantCheck(node.arg, dialect)})`;
+      return `(NOT ${compileInvariantCheck(node.arg, ctx)})`;
     case "is_null":
-      return `(${compileCheckOperand(node.arg, dialect)} IS NULL)`;
+      return `(${compileCheckOperand(node.arg, ctx)} IS NULL)`;
     case "eq":
       if ("lit" in node.right && node.right.lit === null) {
-        return `(${compileCheckOperand(node.left, dialect)} IS NULL)`;
+        return `(${compileCheckOperand(node.left, ctx)} IS NULL)`;
       }
       if ("lit" in node.left && node.left.lit === null) {
-        return `(${compileCheckOperand(node.right, dialect)} IS NULL)`;
+        return `(${compileCheckOperand(node.right, ctx)} IS NULL)`;
       }
-      return `(${compileCheckOperand(node.left, dialect)} = ${compileCheckOperand(node.right, dialect)})`;
+      return `(${compileCheckOperand(node.left, ctx)} = ${compileCheckOperand(node.right, ctx)})`;
     case "neq":
       if ("lit" in node.right && node.right.lit === null) {
-        return `(${compileCheckOperand(node.left, dialect)} IS NOT NULL)`;
+        return `(${compileCheckOperand(node.left, ctx)} IS NOT NULL)`;
       }
       if ("lit" in node.left && node.left.lit === null) {
-        return `(${compileCheckOperand(node.right, dialect)} IS NOT NULL)`;
+        return `(${compileCheckOperand(node.right, ctx)} IS NOT NULL)`;
       }
-      return `(${compileCheckOperand(node.left, dialect)} <> ${compileCheckOperand(node.right, dialect)})`;
+      return `(${compileCheckOperand(node.left, ctx)} <> ${compileCheckOperand(node.right, ctx)})`;
     case "lt":
-      return `(${compileCheckOperand(node.left, dialect)} < ${compileCheckOperand(node.right, dialect)})`;
+      return compileCheckOrdering("<", node.left, node.right, ctx);
     case "lte":
-      return `(${compileCheckOperand(node.left, dialect)} <= ${compileCheckOperand(node.right, dialect)})`;
+      return compileCheckOrdering("<=", node.left, node.right, ctx);
     case "gt":
-      return `(${compileCheckOperand(node.left, dialect)} > ${compileCheckOperand(node.right, dialect)})`;
+      return compileCheckOrdering(">", node.left, node.right, ctx);
     case "gte":
-      return `(${compileCheckOperand(node.left, dialect)} >= ${compileCheckOperand(node.right, dialect)})`;
+      return compileCheckOrdering(">=", node.left, node.right, ctx);
     case "in":
       if ("lit" in node.right && Array.isArray(node.right.lit)) {
         if (node.right.lit.length === 0) return "(1 = 0)";
-        const vals = node.right.lit.map((v) => sqlLiteral(v, dialect)).join(", ");
-        return `(${compileCheckOperand(node.left, dialect)} IN (${vals}))`;
+        const vals = node.right.lit.map((v) => sqlLiteral(v, ctx.dialect)).join(", ");
+        return `(${compileCheckOperand(node.left, ctx)} IN (${vals}))`;
       }
-      return `(${compileCheckOperand(node.left, dialect)} IN (${compileCheckOperand(node.right, dialect)}))`;
-    case "contains": {
-      if ("lit" in node.right && typeof node.right.lit === "string") {
-        const pattern = sqlLiteral(`%${escapeLike(node.right.lit)}%`, dialect);
-        return dialect === "postgres"
-          ? `(${compileCheckOperand(node.left, dialect)} ILIKE ${pattern} ESCAPE '\\')`
-          : `(LOWER(${compileCheckOperand(node.left, dialect)}) LIKE LOWER(${pattern}) ESCAPE '\\')`;
-      }
-      throw new Error("CHECK constraint 'contains' requires a string literal right operand.");
-    }
-    case "starts_with": {
-      if ("lit" in node.right && typeof node.right.lit === "string") {
-        const pattern = sqlLiteral(`${escapeLike(node.right.lit)}%`, dialect);
-        return dialect === "postgres"
-          ? `(${compileCheckOperand(node.left, dialect)} ILIKE ${pattern} ESCAPE '\\')`
-          : `(LOWER(${compileCheckOperand(node.left, dialect)}) LIKE LOWER(${pattern}) ESCAPE '\\')`;
-      }
-      throw new Error("CHECK constraint 'starts_with' requires a string literal right operand.");
-    }
+      return `(${compileCheckOperand(node.left, ctx)} IN (${compileCheckOperand(node.right, ctx)}))`;
+    case "contains":
+    case "starts_with":
+      return compileCheckMatch(node.op, node.left, node.right, ctx);
     case "exists":
       throw new Error("exists expression cannot compile to a DB CHECK constraint.");
   }
@@ -394,7 +420,7 @@ CREATE INDEX IF NOT EXISTS "idx_srv_outbox_processed_at" ON "_srv_outbox" ("proc
     }
 
     for (const [invName, invExpr] of Object.entries(ent.invariants ?? {})) {
-      const exprSql = compileInvariantCheck(invExpr, dialect);
+      const exprSql = compileInvariantCheck(invExpr, { dialect, fields: ent.fields });
       checkLines.push(
         `  CONSTRAINT ${quoteIdent(`chk_${ent.table}_${invName}`)} CHECK (${exprSql})`,
       );

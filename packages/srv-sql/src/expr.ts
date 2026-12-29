@@ -111,13 +111,6 @@ function tryFoldNullCmp(
     isNullLit(right) && isVarNode(left) ? left : isNullLit(left) && isVarNode(right) ? right : null;
   if (!varNode) return null;
 
-  const [root, rest] = splitVar(varNode.var);
-  const rt = getRuntimeValue(root, rest, ctx);
-  if (rt.found) {
-    const isNull = rt.value === null || rt.value === undefined;
-    if (op === "eq") return isNull ? "(1 = 1)" : "(1 = 0)";
-    return isNull ? "(1 = 0)" : "(1 = 1)";
-  }
   const col = compileOperand(varNode, ctx);
   return op === "eq" ? `(${col} IS NULL)` : `(${col} IS NOT NULL)`;
 }
@@ -126,46 +119,49 @@ export function escapeLikePattern(val: string): string {
   return val.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-function tryFoldRuntimeCmp(
-  op: "eq" | "neq" | "in",
+/** True when the value is known before the query runs: literals, actor, input and param only. */
+function isRuntimeOnly(node: ExprIR, ctx: ExprCompileContext): boolean {
+  if ("lit" in node) return true;
+  if ("var" in node) {
+    const [root, rest] = splitVar(node.var);
+    return getRuntimeValue(root, rest, ctx).found;
+  }
+  switch (node.op) {
+    case "exists":
+      return false;
+    case "and":
+    case "or":
+      return node.args.every((a) => isRuntimeOnly(a, ctx));
+    case "not":
+    case "is_null":
+      return isRuntimeOnly(node.arg, ctx);
+    default:
+      return isRuntimeOnly(node.left, ctx) && isRuntimeOnly(node.right, ctx);
+  }
+}
+
+/** String order is code point order everywhere, so PostgreSQL must not use the database's collation. */
+function compileOrdering(
+  op: "<" | "<=" | ">" | ">=",
   left: ExprIR,
   right: ExprIR,
   ctx: ExprCompileContext,
-): string | null {
-  // A null operand is never folded: SQL then yields "unknown", which denies in permit and forbid.
-  if (op === "eq" || op === "neq") {
-    let varNode: { var: string } | null = null;
-    let litVal: unknown;
-    if (isVarNode(left) && "lit" in right) {
-      varNode = left;
-      litVal = right.lit;
-    } else if (isVarNode(right) && "lit" in left) {
-      varNode = right;
-      litVal = left.lit;
-    }
-    if (!varNode) return null;
-    const [root, rest] = splitVar(varNode.var);
-    const rt = getRuntimeValue(root, rest, ctx);
-    if (!rt.found || rt.value === null || rt.value === undefined) return null;
-    if (op === "eq") return rt.value === litVal ? "(1 = 1)" : "(1 = 0)";
-    return rt.value !== litVal ? "(1 = 1)" : "(1 = 0)";
-  }
-  if (op === "in" && isVarNode(left)) {
-    const [root, rest] = splitVar(left.var);
-    const rt = getRuntimeValue(root, rest, ctx);
-    if (!rt.found || rt.value === null || rt.value === undefined) return null;
-    if ("lit" in right && Array.isArray(right.lit)) {
-      return right.lit.includes(rt.value as never) ? "(1 = 1)" : "(1 = 0)";
-    }
-    if (isVarNode(right)) {
-      const [rr, rrest] = splitVar(right.var);
-      const rrt = getRuntimeValue(rr, rrest, ctx);
-      if (rrt.found && Array.isArray(rrt.value)) {
-        return rrt.value.includes(rt.value) ? "(1 = 1)" : "(1 = 0)";
-      }
-    }
-  }
-  return null;
+): string {
+  const isText = [left, right].some((n) => {
+    const type = isVarNode(n) ? columnType(n.var, ctx) : undefined;
+    return type === "string" || type === "email";
+  });
+  const collate = isText && ctx.collector.dialect === "postgres" ? ' COLLATE "C"' : "";
+  return `(${compileOperand(left, ctx)} ${op} ${compileOperand(right, ctx)}${collate})`;
+}
+
+function columnType(varPath: string, ctx: ExprCompileContext): string | undefined {
+  const [root, rest] = splitVar(varPath);
+  if (root === "row") return ctx.baseEntity?.fields[rest]?.type;
+  if (root === "target") return ctx.target?.entity.fields[rest]?.type;
+  if (root === "loaded") return ctx.target?.entity.fields[rest.slice(rest.indexOf(".") + 1)]?.type;
+  const entityName = ctx.tableAliases?.get(root)?.entityName;
+  return entityName ? ctx.spec.entities[entityName]?.fields[rest]?.type : undefined;
 }
 
 export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
@@ -181,6 +177,11 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
     }
     return compileOperand(node, ctx);
   }
+  if (isRuntimeOnly(node, ctx)) {
+    // Bound parameters carry no type, so PostgreSQL would compare two of them as text ('10' < '9').
+    const v = evalExpr(node, { actor: ctx.actor, param: ctx.params, input: ctx.input });
+    return v === null ? "(NULL)" : v ? "(1 = 1)" : "(1 = 0)";
+  }
   switch (node.op) {
     case "and":
       if (node.args.length === 0) return "(1 = 1)";
@@ -191,40 +192,27 @@ export function compileExpr(node: ExprIR, ctx: ExprCompileContext): string {
     case "not":
       return `(NOT ${compileExpr(node.arg, ctx)})`;
     case "is_null": {
-      if (isVarNode(node.arg)) {
-        const [root, rest] = splitVar(node.arg.var);
-        const rt = getRuntimeValue(root, rest, ctx);
-        if (rt.found) {
-          return rt.value === null || rt.value === undefined ? "(1 = 1)" : "(1 = 0)";
-        }
-      }
       return `(${compileOperand(node.arg, ctx)} IS NULL)`;
     }
     case "eq": {
       const foldedNull = tryFoldNullCmp("eq", node.left, node.right, ctx);
       if (foldedNull) return foldedNull;
-      const foldedRt = tryFoldRuntimeCmp("eq", node.left, node.right, ctx);
-      if (foldedRt) return foldedRt;
       return `(${compileOperand(node.left, ctx)} = ${compileOperand(node.right, ctx)})`;
     }
     case "neq": {
       const foldedNull = tryFoldNullCmp("neq", node.left, node.right, ctx);
       if (foldedNull) return foldedNull;
-      const foldedRt = tryFoldRuntimeCmp("neq", node.left, node.right, ctx);
-      if (foldedRt) return foldedRt;
       return `(${compileOperand(node.left, ctx)} <> ${compileOperand(node.right, ctx)})`;
     }
     case "lt":
-      return `(${compileOperand(node.left, ctx)} < ${compileOperand(node.right, ctx)})`;
+      return compileOrdering("<", node.left, node.right, ctx);
     case "lte":
-      return `(${compileOperand(node.left, ctx)} <= ${compileOperand(node.right, ctx)})`;
+      return compileOrdering("<=", node.left, node.right, ctx);
     case "gt":
-      return `(${compileOperand(node.left, ctx)} > ${compileOperand(node.right, ctx)})`;
+      return compileOrdering(">", node.left, node.right, ctx);
     case "gte":
-      return `(${compileOperand(node.left, ctx)} >= ${compileOperand(node.right, ctx)})`;
+      return compileOrdering(">=", node.left, node.right, ctx);
     case "in": {
-      const foldedRt = tryFoldRuntimeCmp("in", node.left, node.right, ctx);
-      if (foldedRt) return foldedRt;
       if ("lit" in node.right && Array.isArray(node.right.lit)) {
         if (node.right.lit.length === 0) return "(1 = 0)";
         const leftSql = compileOperand(node.left, ctx);
@@ -406,6 +394,20 @@ function evalOperand(node: ExprIR, ctx: InMemoryPolicyContext): unknown {
   return evalExpr(node, ctx);
 }
 
+/** Code point order, as SQLite and COLLATE "C" have it; `<` on strings is UTF-16 order. */
+function compareValues(a: unknown, b: unknown): number {
+  if (typeof a !== "string" || typeof b !== "string") {
+    return (a as number) < (b as number) ? -1 : (a as number) > (b as number) ? 1 : 0;
+  }
+  const y = b[Symbol.iterator]();
+  for (const c of a) {
+    const d = y.next();
+    if (d.done) return 1;
+    if (c !== d.value) return c.codePointAt(0)! - d.value.codePointAt(0)!;
+  }
+  return y.next().done ? 0 : -1;
+}
+
 const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
 
 /**
@@ -455,13 +457,13 @@ function evalExpr(node: ExprIR, ctx: InMemoryPolicyContext): boolean | null {
     case "neq":
       return lv !== rv;
     case "lt":
-      return (lv as number | string) < (rv as number | string);
+      return compareValues(lv, rv) < 0;
     case "lte":
-      return (lv as number | string) <= (rv as number | string);
+      return compareValues(lv, rv) <= 0;
     case "gt":
-      return (lv as number | string) > (rv as number | string);
+      return compareValues(lv, rv) > 0;
     case "gte":
-      return (lv as number | string) >= (rv as number | string);
+      return compareValues(lv, rv) >= 0;
     case "contains":
       return String(lv).toLowerCase().includes(String(rv).toLowerCase());
     case "starts_with":

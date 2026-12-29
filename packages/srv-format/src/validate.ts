@@ -1,3 +1,4 @@
+import { deriveInvalidationMap } from "./derived.js";
 import { checkStructure, loadSchema, type StructIssue } from "./structure.js";
 import {
   type Diagnostic,
@@ -148,6 +149,16 @@ function getIncludeDepth(includes: Record<string, ViewIncludeDef> | undefined): 
   }
   return max;
 }
+
+const UUID_LITERAL = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function isCanonicalTimestamp(v: string): boolean {
+  const ms = Date.parse(v);
+  return !Number.isNaN(ms) && new Date(ms).toISOString() === v;
+}
+
+/** PostgreSQL cuts longer names, so two of them can become the same. */
+const MAX_IDENTIFIER_LENGTH = 63;
 
 function typeFamily(t: string, enumNames: Set<string>): string {
   if (t === "bool") return "bool";
@@ -481,6 +492,25 @@ export function validateSpec(doc: unknown): ValidationResult {
     }
   };
 
+  /** Literals SQLite and PostgreSQL would treat differently, or that PostgreSQL rejects at run time. */
+  const warnUnportableLiteral = (type: string, v: unknown, path: string) => {
+    let expected = "";
+    if (type === "uuid" && typeof v === "string" && !UUID_LITERAL.test(v)) {
+      expected = "a lowercase UUID";
+    } else if (type === "timestamp" && typeof v === "string" && !isCanonicalTimestamp(v)) {
+      expected = 'UTC with milliseconds, such as "2026-05-01T08:00:00.000Z"';
+    } else if (type === "int" && typeof v === "number" && !Number.isSafeInteger(v)) {
+      expected = "a whole number within ±(2^53 − 1)";
+    }
+    if (expected) {
+      warn(
+        "UNPORTABLE_LITERAL",
+        path,
+        `${JSON.stringify(v)} is used as "${type}", which must be ${expected}.`,
+      );
+    }
+  };
+
   const validateFieldDefault = (fdef: FieldDef, path: string, compiledRegex?: RegExp) => {
     if (fdef.default === undefined) return;
     if (fdef.default === null) {
@@ -494,6 +524,7 @@ export function validateSpec(doc: unknown): ValidationResult {
       return;
     }
     const v = fdef.default;
+    warnUnportableLiteral(fdef.type, v, `${path}.default`);
     const enumDef = own(spec.types, fdef.type);
     if (enumDef) {
       if (typeof v !== "string") {
@@ -616,6 +647,13 @@ export function validateSpec(doc: unknown): ValidationResult {
       const p = `${basePath}.${fname}`;
       if (!SNAKE_CASE.test(fname)) {
         err("INVALID_FIELD_NAME", p, `Field name "${fname}" must be snake_case.`);
+      }
+      if (opts.isEntity && fname.length > MAX_IDENTIFIER_LENGTH) {
+        warn(
+          "IDENTIFIER_TOO_LONG",
+          p,
+          `PostgreSQL cuts names after ${MAX_IDENTIFIER_LENGTH} bytes.`,
+        );
       }
       if (!isRecord(fdef) || typeof fdef.type !== "string") {
         err("INVALID_FIELD_DEF", p, `Field "${fname}" must have a string type.`);
@@ -1014,6 +1052,7 @@ export function validateSpec(doc: unknown): ValidationResult {
       }
       return;
     }
+    for (const v of vals) warnUnportableLiteral(varType.type, v, path);
     const enumDef = own(spec.types, varType.type);
     if (enumDef) {
       for (const v of vals) {
@@ -1025,6 +1064,38 @@ export function validateSpec(doc: unknown): ValidationResult {
           );
         }
       }
+    }
+  };
+
+  /** Two columns or inputs of different types compare as text in SQLite and fail in PostgreSQL. */
+  const checkComparisonPortable = (
+    expr: Record<string, unknown>,
+    lt: InferredType,
+    rt: InferredType,
+    path: string,
+  ) => {
+    const isLit = (n: unknown) => isRecord(n) && "lit" in n;
+    if (expr.op !== "eq" && expr.op !== "neq") {
+      if (isRecord(expr.right) && isLit(expr.right)) {
+        warnUnportableLiteral(lt.type, expr.right.lit, `${path}.right`);
+      }
+      if (isRecord(expr.left) && isLit(expr.left)) {
+        warnUnportableLiteral(rt.type, expr.left.lit, `${path}.left`);
+      }
+    }
+    if (isLit(expr.left) || isLit(expr.right)) return;
+    // Enums and the actor's role and kind are stored and bound as plain text.
+    const isText = (t: string) => t === "email" || t.startsWith("__actor_") || enumNames.has(t);
+    const storage = (t: string) => (isText(t) ? "string" : t);
+    const [a, b] = [storage(lt.type), storage(rt.type)];
+    const strict = (t: string) => t === "uuid" || t === "timestamp" || t === "int";
+    const known = (t: string) => TEXT_TYPES.has(t) || NUMERIC_TYPES.has(t);
+    if (a !== b && known(a) && known(b) && (strict(a) || strict(b))) {
+      warn(
+        "MIXED_TYPE_COMPARISON",
+        path,
+        `Compares "${lt.type}" with "${rt.type}". Use the same type on both sides.`,
+      );
     }
   };
 
@@ -1239,8 +1310,10 @@ export function validateSpec(doc: unknown): ValidationResult {
             `Cannot compare "${lt.type}" with "${rt.type}" using "${op}".`,
           );
         }
+        checkComparisonPortable(expr, lt, rt, path);
       } else {
         // eq / neq
+        checkComparisonPortable(expr, lt, rt, path);
         if (lt.array === true || rt.array === true) {
           warn(
             "ARRAY_OPERAND_IN_COMPARISON",
@@ -1380,6 +1453,13 @@ export function validateSpec(doc: unknown): ValidationResult {
       if (!isRecord(edef) || !isRecord(edef.fields)) {
         err("INVALID_ENTITY", p, `Entity "${ename}" must have fields object.`);
         continue;
+      }
+      if (typeof edef.table === "string" && edef.table.length > MAX_IDENTIFIER_LENGTH) {
+        warn(
+          "IDENTIFIER_TOO_LONG",
+          `${p}.table`,
+          `PostgreSQL cuts names after ${MAX_IDENTIFIER_LENGTH} bytes.`,
+        );
       }
       if (typeof edef.table !== "string" || !SNAKE_CASE.test(edef.table)) {
         err(
@@ -2368,6 +2448,23 @@ export function validateSpec(doc: unknown): ValidationResult {
             `Invalidation map references unknown view "${vname}".`,
           );
         }
+      }
+    }
+  }
+
+  // The map is computed data: a consumer that trusts a stale one keeps showing old results.
+  if (errors.length === 0) {
+    const stated = spec.derived?.invalidation_map ?? {};
+    const actual = deriveInvalidationMap(spec);
+    for (const name of new Set([...Object.keys(stated), ...Object.keys(actual)])) {
+      const want = own(actual, name) ?? [];
+      const have = own(stated, name) ?? [];
+      if (want.length !== have.length || want.some((v) => !have.includes(v))) {
+        warn(
+          "STALE_INVALIDATION_MAP",
+          `$.derived.invalidation_map.${name}`,
+          `Expected [${want.join(", ")}] from the command's writes, got [${have.join(", ")}].`,
+        );
       }
     }
   }
