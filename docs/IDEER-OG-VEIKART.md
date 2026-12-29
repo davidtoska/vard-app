@@ -206,7 +206,7 @@ Innlogging, migreringer, `srv studio`, React-hooks og ytelse på store tabeller 
 
 ## 9. Forslag: opprydding i formatet før frysing
 
-- **Status:** Forslag (ikke implementert). Synlighetsmodellen er besluttet, resten er ikke vedtatt.
+- **Status:** Forslag (ikke implementert). Synlighetsmodellen er besluttet, og det samme er [skrivevern per felt](#10-skrivevern-per-felt-og-felles-konformitetstester). Resten er ikke vedtatt.
 - **Vurdert:** 29. desember 2026, mot branchen `claude/admiring-knuth-jclu02` (`73a0492`)
 
 **Mål:** Et format som kan stå uendret lenge. Regelen er: er vi i tvil, tar vi det ut. Et valgfritt felt kan legges til senere, men ikke fjernes etter frysing. Rundt 20 av omtrent 140 felt i skjemaet kan ut, og `srv.json` blir da omtrent en femdel mindre. Tallene under er fra de sju eksemplene.
@@ -235,7 +235,7 @@ Bare `entity.visibility` bestemmer hvem som kan lese data. Views har ingen egne 
 Views har i dag to måter: en kortform (`field`, `op`, `param`, `optional`) og fulle uttrykk. Forslaget er å beholde bare uttrykkene i formatet, og la kortformen leve i `@srv/spec`. Generatoren dropper et valgfritt filter når verdien mangler, slik at det ikke havner i SQL-en som «tomt eller lik verdien» og hindrer bruk av indeks. Det er en implementasjonsdetalj som ikke påvirker formatet, men indeksbruken bør kontrolleres.
 
 ### Behold
-Tilgangsregler, åpne felt, klientlister, `reads` og `writes`, hendelser, porter og beskrivelser. Dette er selve kontrakten, og det et menneske faktisk ser gjennom.
+Tilgangsregler, åpne felt, klientlister, `reads` og `writes` (med ny form, se del 10), hendelser, porter og beskrivelser. Dette er selve kontrakten, og det et menneske faktisk ser gjennom.
 
 ### Det som gjør at formatet varer
 1. **Ett felt for utvidelser:** Verktøy som `srv studio` kan legge egne data der. Innholdet kan aldri påvirke tilgang eller oppførsel.
@@ -245,17 +245,19 @@ Tilgangsregler, åpne felt, klientlister, `reads` og `writes`, hendelser, porter
 
 ---
 
-## 10. Idé: skrivevern per felt og felles konformitetstester
+## 10. Skrivevern per felt og felles konformitetstester
 
-- **Status:** Idé (ikke vedtatt, ikke implementert)
-- **Må avgjøres før frysing:** Første del endrer formen på `writes` i formatet, og det kan ikke gjøres i 1.x.
+- **Status:** Skrivevern per felt er besluttet for versjon 1. Konformitetstestene er en idé. Ingenting er implementert.
+- **Må på plass før frysing:** Skrivevernet endrer formen på `writes` i formatet, og det kan ikke gjøres i 1.x.
 
 ### Problemet
 Å se et felt skal ikke gi lov til å endre det. En ansatt kan se sin egen lønn, men bare HR skal kunne endre den.
 
 I dag er det bare kommandoer som kan endre data, `access` bestemmer hvem som kan kjøre dem, og felt som ikke er deklarert i `input`, avvises. Men `writes` oppgir bare hvilke **entiteter** en kommando skriver til, ikke hvilke felt. En handler med `writes: [Employee]` kan derfor endre lønnen uten at det synes i spec-en, `srv diff` eller tilgangsmatrisen. Det betyr mest når en AI skriver handlerne.
 
-### Forslag: `writes` per felt
+### Besluttet: `writes` per felt
+Dette er besluttet: en kommando oppgir hvilke felt den kan endre, og alt annet avvises. Detaljene under er forslag.
+
 - **Kommandoen oppgir feltene:** For hver entitet står det om kommandoen kan opprette rader, hvilke felt den kan endre, og om den kan slette. `updateMyProfile` kan endre `phone` og `address`, mens `changeSalary` kan endre `base_salary_cents` og bare kjøres av HR.
 - **To sperrer:** Typene til handleren tillater bare de oppgitte feltene, og `ctx.tx` avviser andre felt når appen kjører. Sletting er av til den er oppgitt. Ingen av eksemplene sletter rader i dag.
 - **Synlig for den som godkjenner:** `srv diff` ber om sikkerhetsgjennomgang når en kommando får skrive et nytt felt. Tilgangsmatrisen viser per felt hvilke roller som kan endre det, og gjennom hvilken kommando.
