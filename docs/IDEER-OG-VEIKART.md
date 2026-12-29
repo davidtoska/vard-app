@@ -263,7 +263,7 @@ Dette er besluttet: en kommando oppgir hvilke felt den kan endre, og alt annet a
 - **Synlig for den som godkjenner:** `srv diff` ber om sikkerhetsgjennomgang når en kommando får skrive et nytt felt. Tilgangsmatrisen viser per felt hvilke roller som kan endre det, og gjennom hvilken kommando.
 - **Mindre å skrive:** `@srv/spec` kan foreslå feltene ut fra `input`, men `srv.json` viser alltid hele listen.
 
-**Åpent spørsmål:** Skal det i tillegg finnes en regel på selve feltet, for eksempel at bare HR kan endre lønn uansett kommando? Det er en ekstra sperre, men gir to steder å lese. Start med `writes` per felt.
+**Avgrensning i versjon 1:** Skriveretten står bare på kommandoen. En egen regel på feltet, for eksempel at bare HR kan endre lønn uansett kommando, er en ekstra sperre, men gir to steder å lese. Den kan komme i 1.1 uten å bryte formatet.
 
 ### Felles konformitetstester
 Formatet er et mellomspråk: spec-en gir alltid samme format, og ulike generatorer (TypeScript, Go, Prisma, Drizzle) lager kode fra det. Da må alle tolke det likt. Dette utdyper testpakken i [del 3](#3-veikart-skille-standard-v100-fra-kodegenerering).
@@ -273,3 +273,26 @@ Formatet er et mellomspråk: spec-en gir alltid samme format, og ulike generator
 - **Handlere:** De er skrevet for hånd og finnes ikke i formatet, så testpakken må beskrive hva kommandoene i testtilfellene skal gjøre.
 - **Fasit:** Matrisen beregnes fra formatet og godkjennes av et menneske. Deretter er det bare endringene som må ses gjennom.
 - **Første testtilfelle:** En ansatt ser sin egen lønn, prøver å endre den og blir avvist. Lønnen i databasen er uendret.
+
+---
+
+## 11. Forslag: gruppering av kommandoer og handlere
+
+- **Status:** Forslag (ikke implementert)
+- **Bør avgjøres før frysing:** Å bytte navn på kommandoer senere bryter alle klienter.
+
+I dag ligger alle kommandoer i én flat liste med verbet først, for eksempel `createCustomer`, `createDepartment` og `hireEmployee`. Alfabetisk sortering samler da alle `create…`, ikke alt som gjelder kunder. `nexus-erp` har 20 kommandoer i samme liste.
+
+### Navn med gruppen først
+Kommandoer får navn på formen `gruppe.handling`: `task.create`, `task.assign`, `employee.hire`. Da sorteres og grupperes listen av seg selv.
+
+- **Formatet er fortsatt flatt:** Navnet er bare en nøkkel med ett punktum. Det trengs ingen nestede grupper.
+- **Gruppen er som regel entiteten:** 65 av 74 kommandoer i eksemplene har allerede et entitetsnavn i navnet. Resten, som `runPayroll`, får en gruppe som passer (`payroll.run`). `srv check` krever ikke at gruppen er en entitet.
+- **Handlere følger samme inndeling:** `src/handlers/task/create.ts`, og i `createServer` grupperes de som `task: { create, assign }`.
+- **Klientene leses likt:** `client.task.create(...)` i de genererte SDK-ene.
+- **Samme regel for views:** For eksempel `task.list` og `employee.directory`, så alt om én entitet står samlet i dokumentasjon og `srv studio`.
+
+### Må avklares
+- **Navneregelen:** Validatoren krever i dag camelCase uten punktum for kommandoer og views. Forslaget er at gruppen er påkrevd, slik at det bare finnes én måte å skrive navn på.
+- **Verktøynavn for AI:** Noen AI-verktøy tillater ikke punktum i navn. MCP-manifestet kan skrive `task_create`, som er entydig fordi navnene ellers ikke har understrek.
+- **Genererte typer:** `task.create` blir `TaskCreateInput`. Validatoren må stoppe navn som gir samme type.
