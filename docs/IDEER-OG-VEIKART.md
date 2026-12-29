@@ -71,8 +71,11 @@ Se også [forslaget til publisering av versjon 1](#8-forslag-publisering-av-vers
 2. **Bygg én ekte applikasjon ende-til-ende** (med ekte frontend og autentisering) som siste realitetssjekk av spec og runtime.
 3. **Lag en liten conformance-testpakke:** Gylne `srv.json`-fixtures med forventede validerings-, diff- og kjøretidsresultater som enhver `srv/1`-generator (uavhengig av språk) kan testes mot.
 
-### Anbefalt todeling etter `v1.0.0`
-- **Standard-repo (stabilt, sjelden endret):** `docs/SRV-1-SPEC.md`, `srv-1.schema.json`, `@srv/format`, `@srv/spec` og conformance-testene — publisert og låst som `v1.0.0`.
+### Oppdeling i repoer
+Besluttet i [del 12](#12-besluttet-oppdeling-i-repoer): formatet får sitt eget repo, og spec-pakken ligger utenfor.
+
+- **Format-repo (stabilt, sjelden endret):** Spesifikasjonen, JSON-skjemaet, validatoren og conformance-testene — publisert og låst som `v1.0.0`.
+- **Spec-repo:** `@srv/spec`, med egne versjoner.
 - **Generator- og økosystem-repoer (rask iterasjon på toppen av `@srv/format@1.x`):**
   - TypeScript-referanse (`@srv/codegen`, `@srv/sql`, `@srv/cli`)
   - Frontend-generatorer (f.eks. React + TanStack Query-hooks)
@@ -185,7 +188,7 @@ Et bytte må skje før publisering. Navnet sitter også i formatet (`srv/1`), `_
 - **Ledig:** npm-pakken `vard`. npm kan avvise navn som ligner på andre, så det er ikke sikkert før vi publiserer.
 - **Opptatt:** scopet `@vard` på npm, og `vard` på PyPI.
 - **Forvekslingsfare:** `@andersmyrmel/vard` (vern mot prompt injection i LLM-apper) ligger nær vår posisjonering. `@vard-app/sdk` finnes også, og Vard er et kjent norsk verft. Sjekk varemerket først.
-- **Anbefaling hvis vi velger Vard:** Én pakke med `vard/spec`, `vard/sql` og så videre. Da trengs ikke scopet, brukerne får én avhengighet, og `npx vard init` virker. Todelingen i [del 3](#3-veikart-skille-standard-v100-fra-kodegenerering) må da vurderes på nytt.
+- **Anbefaling hvis vi velger Vard:** Én pakke med `vard/spec`, `vard/sql` og så videre. Da trengs ikke scopet, brukerne får én avhengighet, og `npx vard init` virker. Dette passer ikke med [oppdelingen i del 12](#12-besluttet-oppdeling-i-repoer), der format og spec er egne pakker. Med den trengs to navn, for eksempel `vard-format` og `vard-spec`, som begge er ledige på npm.
 
 ### Bør med i `1.0.0`, men stopper ikke en rc
 - **Kjente hull i `srv test-auth`:** Den dekker ikke felt i inkluderte relasjoner, kommandoregler som bruker `input.*`, eller den genererte routeren. Tett hullene eller skriv dem tydelig ut, siden sikkerhet er salgsargumentet.
@@ -311,3 +314,33 @@ Valgfri gruppering betyr ikke at alt er lov. Mellomrom, æøå og spesialtegn i 
 - **Feilkoder og invarianter:** Mellomrom og spesialtegn bør gi feil. Avvik i bare stor eller liten bokstav kan fortsatt være en advarsel.
 - **Bedre meldinger:** «`my name` kan ikke ha mellomrom. Mente du `myName`?»
 - **Tekst til mennesker:** Etiketter og beskrivelser kan inneholde hva som helst.
+
+---
+
+## 12. Besluttet: oppdeling i repoer
+
+- **Status:** Oppdelingen er besluttet. Ingen nye repoer er opprettet.
+
+Formatet fryses, spec-en gjør det ikke. Derfor får de hvert sitt repo og hver sin versjon. Spec-en er sukker oppå formatet og kan få nye konvensjoner uten at formatet endres.
+
+### Format-repoet
+Bare det som definerer kontrakten:
+
+1. **JSON-skjemaet**, med navnereglene.
+2. **Spesifikasjonen**, en kort tekst om hva hvert felt betyr, særlig lese- og skrivereglene.
+3. **Konformitetstestene** over HTTP, med tilgangsmatrisene som fasit.
+4. **Referansevalidatoren** i ren JavaScript uten avhengigheter. Den kjører både i nettleseren og i Node.
+5. **Noen få eksempler.**
+6. **Endringslogg, reglene for 1.x og lisens.**
+
+### Utenfor
+- **Spec-pakken:** Eget repo med egne versjoner. Kan komme samtidig med formatet.
+- **Generatorene, CLI-en og `srv studio`:** Egne repoer som bygger på formatet.
+
+### Forslag: start det nye repoet på nytt
+I stedet for å rydde i dagens kode kan format-repoet starte tomt og bare ta inn det som er besluttet. Dagens repo blir stående som referanse, og ingenting slettes der.
+
+- **Tas med fra starten:** ny synlighetsmodell, `writes` per felt, oppryddingen i del 9 og navnereglene i del 11.
+- **Gjenbrukes:** validatorregler, testtilfeller og lærdommen i `LESSONS-LEARNED.md`.
+- **Tas ikke med:** forslag som kan vente til 1.1, evalueringen og generert kode.
+- **Må velges først:** navn og lisens.
