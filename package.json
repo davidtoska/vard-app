@@ -1,26 +1,32 @@
 {
-  "name": "backend-dsl",
-  "private": true,
+  "name": "vard-spec",
+  "version": "0.1.0",
+  "description": "Write a vard/1 backend in TypeScript: the spec language and the vard command.",
+  "license": "MIT",
+  "author": "David Toska",
+  "repository": { "type": "git", "url": "git+https://github.com/davidtoska/vard-spec.git" },
   "type": "module",
   "packageManager": "pnpm@10.34.9",
-  "engines": {
-    "node": ">=22.18.0"
-  },
+  "engines": { "node": ">=22.18" },
+  "bin": { "vard": "./dist/cli.js" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
   "scripts": {
-    "build": "pnpm -r build",
-    "test": "pnpm build && vitest run",
-    "test:watch": "vitest",
-    "typecheck": "pnpm --filter \"./packages/*\" build && pnpm -r typecheck",
+    "prepare": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "check": "pnpm build && pnpm verify:gen && pnpm -r typecheck && pnpm lint && vitest run",
-    "gen:all": "pnpm --filter \"./packages/*\" build && node scripts/verify-gen.mjs --write",
-    "verify:gen": "node scripts/verify-gen.mjs"
+    "test": "node --test \"test/*.test.ts\"",
+    "example": "node dist/cli.js build examples/tasks/service.vard.ts --out examples/tasks/vard.json",
+    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm example --check"
+  },
+  "dependencies": {
+    "vard-format": "github:davidtoska/vard-format#143c84cd3301e15ca360b82b398796cc67d1641d"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.12",
-    "@types/node": "^26.6.12",
-    "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^22.18.0",
+    "typescript": "^7.1.2"
   }
 }
