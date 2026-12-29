@@ -1,0 +1,78 @@
+# Ideer og veikart rundt `srv/1`
+
+- **Dato:** 29. desember 2026
+- **Status:** Idébank og veikart (ikke implementert)
+- **Hovedinnsikt:** Selve `srv/1`-formatet (`srv-1.schema.json` / `dist/srv.json`) er stabilt og modent. Nesten all ny verdi fremover — live-invalidering, frontend-hooks, gjenbrukbare feature-pakker, visuell spec-editor og flere mål-språk — kan bygges **rundt** formatet uten å endre det.
+
+---
+
+## Relaterte forslag i `docs/`
+
+- [FORSLAG-VIEW-ENDEPUNKTER.md](FORSLAG-VIEW-ENDEPUNKTER.md) — Live-invalidering over SSE (`GET /v1/invalidations`) koblet på `derived.invalidation_map`, og batch-endepunkt (`POST /v1/views/_batch`).
+- [FORSLAG-FRONTEND-SDK.md](FORSLAG-FRONTEND-SDK.md) — Reaktive data-hooks (React + TanStack Query), `SrvProvider` med automatisk invalidering, skjemavalidering fra `command.input`, `choice_sets`-hooks og `GET /v1/me` capabilities.
+
+---
+
+## 1. Gjenbrukbare feature-pakker (`composeService` + `@srv/feature-auth`)
+
+### Idé
+Lag et enkelt mønster for å pakke sammen komplette, gjenbrukbare backend-features (datamodell + views + kommandoer + events + ferdige handlere) som kan flettes rett inn i enhver `srv/1`-app:
+
+- **Spec-siden (`spec/service.spec.ts`):** En feature er en TypeScript-funksjon som tar inn konfigurasjon (f.eks. mål-entitet, klienter, `readAccess`/`writeAccess`, valgfri `prefix`) og returnerer `{ entities, views, commands, events, choice_sets }`. En liten hjelpefunksjon (`composeService`) kan flette inn flere features rent og melde fra tidlig ved navnekollisjoner.
+- **Handler-siden (`src/server.ts`):** Featuren eksporterer ferdige handlere skrevet mot minimale, strukturelle repo-kontrakter, slik at `...feature.handlers` kan spres rett inn i `createServer({ handlers: { ... } })` — med full `tsc`-sjekk mot appens genererte `CommandHandlers`, og med mulighet til å overstyre enkelthandlere.
+
+### Første referanse-feature: `@srv/feature-auth`
+Auth er både det første som trengs før produksjon (`src/auth.ts`) og det sterkeste eksempelet på mønsteret:
+- **Entiteter:** `Session` (`user_id`, `token_hash`, `expires_at`, `revoked_at`, `client_id`), `ApiKey` (`user_id`, `key_prefix`, `key_hash`, `client_id`, `revoked_at`) og utvidelse av `User` (`password_hash` / `external_sub`, alltid skjult i feltsynlighet).
+- **Views & kommandoer:** `mySessions`, `myApiKeys`, `login` (`allow.public()`), `logout`, `revokeSession`, `createApiKey` (returnerer rå nøkkel én gang, lagrer kun hash), `revokeApiKey`.
+- **Authenticator:** Eksporterer `auth.createAuthenticator(db)` direkte til `createServer({ authenticate })`.
+- **Sikkerhetsgevinst:** `srv test-auth` verifiserer automatisk at hemmeligheter (`password_hash`, `token_hash`, `key_hash`) aldri lekkes i noe view, og `srv diff` fanger hvis sensitiv funksjonalitet eksponeres til feil klientprofil.
+
+### Designregler for feature-pakker
+1. Aldri hardkod tilgangspolicyer — la appen sende inn tenant-/tilgangsregler.
+2. Støtt `prefix` / navnerom når samme feature kan brukes på flere entiteter i samme app (f.eks. kommentarer på både `Task` og `Invoice`).
+3. Test hver feature isolert med `createTestHarness` mot en minimal referanse-spec.
+
+---
+
+## 2. `srv studio` og fase-låst AI-arbeidsflyt
+
+### Lokal HTML/TS-editor (`srv studio`)
+Siden `@srv/format` (`validateSpec` og `diffSpecs`) er avhengighetsfri TypeScript som kjører rett i nettleseren (~2 ms selv på 52 entiteter), kan `srv studio` tilby et lokalt web-UI for å designe og godkjenne spec-er:
+
+- **Design for hånd i faner:**
+  1. Klienter & roller (med tydelig varsel ved `agent` / `anonymous`).
+  2. `choice_sets` & entiteter (dropdowns for `ref` og `choice`, direkte markering av feltsynlighet).
+  3. Views (avkryssing av felter og `include`-relasjoner, sortering/filtre og tilgangsregler).
+  4. Kommandoer (`target`, `reads`/`writes`, `input`/`output`, `emits` + live visning av `invalidation_map`).
+  5. Enkel modus for 90 % av policyene + avansert uttrykksboks for komplekse `where`/`exists`/`forbid`-regler.
+- **Visuell sikkerhets-review:** Live `validateSpec()`, sikkerhetsdiff (`diffSpecs` mot `git HEAD`) og visuelt rutenett for tilgangsmatrisen (`srv test-auth`).
+- **Toveis tekstfil:** Kan importere eksisterende `dist/srv.json` og eksportere både kanonisk `dist/srv.json` og lesbar `spec/service.spec.ts`.
+
+### Fase-låst AI-arbeidsflyt (2-runders mønster)
+For AI-agenter fungerer **grovkornet fase-låsing** best (raskere enn ett felt av gangen, mye tryggere enn alt i ett jafs):
+
+1. **Runde 1 (Spec & sikkerhet):** AI leser `AGENTS.md` + `docs/AUTHORING-GUIDE.md`, skriver kun `spec/service.spec.ts`, kjører `srv build`, `srv check --json` og `srv test-auth`, og **stopper** for menneskelig godkjenning av tilgangsmatrisen (gjerne vist i `srv studio` eller som tabell).
+2. **Runde 2 (Generering, handlere & tester):** Etter godkjenning kjører AI `srv gen`, implementerer handlerne i `src/handlers/`, skriver E2E-tester med `createTestHarness` — inkludert *negative* tester for feil rolle, cross-tenant/BOLA, skjulte felter og `agent`-klient — og verifiserer med `pnpm check`.
+
+Valgfri utvidelse senere: en lokal `srv` MCP-server som lar AI sende inn én fase om gangen rett inn i `srv studio` for godkjenning før neste steg.
+
+---
+
+## 3. Veikart: Skille standard (`v1.0.0`) fra kodegenerering
+
+Når formatet er frosset og stabilt, gir det høyere fart å la standarden være «kjedelig og låst» mens generatorene itererer raskt separat.
+
+### Før `v1.0.0`-tag og oppsplitting
+1. **Fiks lokal Windows-test:** `symlinkSync(..., ..., "junction")` i `packages/srv-cli/test/cli.test.ts` slik at `pnpm check` er 100 % grønn på både Linux og Windows.
+2. **Bygg én ekte applikasjon ende-til-ende** (med ekte frontend og autentisering) som siste realitetssjekk av spec og runtime.
+3. **Lag en liten conformance-testpakke:** Gylne `srv.json`-fixtures med forventede validerings-, diff- og kjøretidsresultater som enhver `srv/1`-generator (uavhengig av språk) kan testes mot.
+
+### Anbefalt todeling etter `v1.0.0`
+- **Standard-repo (stabilt, sjelden endret):** `docs/SRV-1-SPEC.md`, `srv-1.schema.json`, `@srv/format`, `@srv/spec` og conformance-testene — publisert og låst som `v1.0.0`.
+- **Generator- og økosystem-repoer (rask iterasjon på toppen av `@srv/format@1.x`):**
+  - TypeScript-referanse (`@srv/codegen`, `@srv/sql`, `@srv/cli`)
+  - Frontend-generatorer (f.eks. React + TanStack Query-hooks)
+  - Gjenbrukbare feature-pakker (startende med `@srv/feature-auth`)
+  - `srv studio` (lokal web-editor + interaktiv lekeplass i `docs/index.html`)
+  - Eventuelle nye mål-språk (Go som mest aktuelle nr. 2 for én statisk produksjonsbinær)
