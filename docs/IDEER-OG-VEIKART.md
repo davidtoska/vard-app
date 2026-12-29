@@ -65,6 +65,8 @@ Valgfri utvidelse senere: en lokal `srv` MCP-server som lar AI sende inn én fas
 Når formatet er publisert på npm og stabilt, gir det høyere fart å la standarden være «kjedelig og låst» mens generatorene itererer raskt separat.
 
 ### Før `v1.0.0`-tag og oppsplitting
+Se også [forslaget til publisering av versjon 1](#8-forslag-publisering-av-versjon-1), som dekker navn, pakking og versjonsregler.
+
 1. **Fiks lokal Windows-test:** `symlinkSync(..., ..., "junction")` i `packages/srv-cli/test/cli.test.ts` slik at `pnpm check` er 100 % grønn på både Linux og Windows.
 2. **Bygg én ekte applikasjon ende-til-ende** (med ekte frontend og autentisering) som siste realitetssjekk av spec og runtime.
 3. **Lag en liten conformance-testpakke:** Gylne `srv.json`-fixtures med forventede validerings-, diff- og kjøretidsresultater som enhver `srv/1`-generator (uavhengig av språk) kan testes mot.
@@ -148,6 +150,52 @@ Kun **4 avgrensede formatutvidelser** bør vurderes før endelig `v1.0.0`-frys (
 - **Avdelinger i samme tenant:** Modelleres med `Department` + `DepartmentMembership` og `exists(...)`-policyer (for dype underavdelingstrær brukes closure-tabell `DepartmentAncestor` eller `path`-prefiks, uten behov for rekursiv SQL).
 - **Vipps-innlogging (`@srv/feature-auth-vipps`):** Bygges som en generell OIDC + PKCE-modul med Vipps-preset (`api.vipps.no` / `apitest.vipps.no`), koblet til stabil Vipps `sub` i `AuthIdentity` + `Session` med `HttpOnly`-cookie og lokal fake-innlogging for dev/test.
 
+---
 
+## 8. Forslag: publisering av versjon 1
 
+- **Status:** Forslag (ikke vedtatt, ikke implementert)
+- **Vurdert:** 29. desember 2026, mot commit `93540b7`
 
+**Konklusjon:** Koden er nesten klar, men pakkingen, navnet og reglene for formatet er det ikke. Forslaget er å publisere `1.0.0-rc.1` først, bygge én ekte app på den og deretter gi ut `1.0.0`.
+
+### Det som holder
+- `pnpm check` er grønn, og de 209 testene passerer på Node 22, 24 og 26 (Linux).
+- Med PostgreSQL 16 og en erstatning for `uuidv7()` passerer 238 tester. CI er satt opp med PostgreSQL 18 og er grønn på `main`.
+- En ny app installert fra pakkefilene (`pnpm pack`) lot seg bygge og kjøre, men først etter at `package.json` var rettet for hånd.
+- `openapi.json` for alle sju eksemplene er gyldig ifølge en uavhengig validator.
+
+### Må løses før første publisering
+1. **Navn:** Scopet `@srv` er opptatt på npm, uten synlige offentlige pakker. Pakkene kan ikke hete `@srv/...` med mindre vi eier det.
+2. **`srv init` fra npm:** Kommandoen skriver `link:`-stier til mapper som ikke finnes i en npm-installasjon (`@srv/srv-format`). `npm install` feiler, og med pnpm finnes ikke `srv`-kommandoen. Bruk vanlige versjonsnumre når CLI-en ikke kjører fra dette repoet.
+3. **Lisens:** Repoet er offentlig, men har ingen lisens. Uten den har andre i praksis ikke lov til å bruke koden.
+4. **Pakkemetadata:** Alle fem pakkene er `private: true` og mangler README, `license` og `repository`. Alle unntatt `@srv/format` mangler `files` og tar med testfiler.
+5. **Domenet `srv-dsl.dev`:** Står i `$id` i skjemaet og i `type` i alle feilsvar. Vi fikk ikke kontakt med domenet, så eierskapet må avklares eller adressen byttes.
+
+### Må avgjøres før formatet låses
+- **Regel for utvidelser:** Validatoren avviser i dag både ukjente felt og `format: "srv/1.1"`. Forslag: `format` står uendret gjennom hele 1.x, nye versjoner legger bare til valgfrie felt, og eldre verktøy fortsetter å avvise felt de ikke kjenner. Da kan de fire kandidatene i [del 7](#7-vurderte-formatutvidelser-før-v100-frys-og-multi-tenant--vipps) vente til 1.1, med mindre den ekte appen viser at `actor_claims` trengs før.
+- **Når låsingen skjer:** `SRV-1-SPEC.md` del 8 sier at første npm-publisering låser formatet. Endre det til `1.0.0`, ellers låser en rc det.
+- **Vern av skjemaet:** Testen som låste skjemafilen er fjernet. Den bør tilbake ved `1.0.0`.
+
+### Navnebytte til Vard (under vurdering)
+Et bytte må skje før publisering. Navnet sitter også i formatet (`srv/1`), `_srv_*`-tabellene, `X-Srv-Invalidates` og CLI-en.
+
+- **Ledig:** npm-pakken `vard`. npm kan avvise navn som ligner på andre, så det er ikke sikkert før vi publiserer.
+- **Opptatt:** scopet `@vard` på npm, og `vard` på PyPI.
+- **Forvekslingsfare:** `@andersmyrmel/vard` (vern mot prompt injection i LLM-apper) ligger nær vår posisjonering. `@vard-app/sdk` finnes også, og Vard er et kjent norsk verft. Sjekk varemerket først.
+- **Anbefaling hvis vi velger Vard:** Én pakke med `vard/spec`, `vard/sql` og så videre. Da trengs ikke scopet, brukerne får én avhengighet, og `npx vard init` virker. Todelingen i [del 3](#3-veikart-skille-standard-v100-fra-kodegenerering) må da vurderes på nytt.
+
+### Bør med i `1.0.0`, men stopper ikke en rc
+- **Kjente hull i `srv test-auth`:** Den dekker ikke felt i inkluderte relasjoner, kommandoregler som bruker `input.*`, eller den genererte routeren. Tett hullene eller skriv dem tydelig ut, siden sikkerhet er salgsargumentet.
+- **Sikkerhetsrettinger:** Routeren kopieres inn i hver app, så brukerne må generere på nytt for å få en retting. Beskriv det i `SECURITY.md` og en endringslogg.
+- **CI:** Kjører bare Linux med Node 22. Legg til Windows og nyere Node-versjoner, og fiks Windows-testen fra del 3.
+- **GitHub-beskrivelsen:** Sier fortsatt «Frozen».
+
+Innlogging, migreringer, `srv studio`, React-hooks og ytelse på store tabeller kan vente til etter `1.0.0`.
+
+### Rekkefølge
+1. Velg navn, lisens og domene.
+2. Bytt navn, og rett pakkingen og `init`.
+3. Skriv versjonsreglene og publiser `1.0.0-rc.1` under npm-taggen `next`.
+4. Bygg den ekte appen, med testdata først.
+5. Lås skjemaet og gi ut `1.0.0`.
