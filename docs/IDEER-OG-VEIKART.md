@@ -38,6 +38,8 @@ Auth er både det første som trengs før produksjon (`src/auth.ts`) og det ster
 
 ## 2. `srv studio` og fase-låst AI-arbeidsflyt
 
+**Status:** En første versjon finnes i [`packages/srv-studio`](../packages/srv-studio/README.md). Den har fasene, sikkerhets-review, spec-utforsker med utkast og forhåndsvisning per rolle. Den skriver ikke `spec/service.spec.ts`, så «Toveis tekstfil» under gjenstår. `validateSpec` kjører på serveren, ikke i nettleseren, fordi `@srv/format` leser skjemafila med `node:fs`.
+
 ### Lokal HTML/TS-editor (`srv studio`)
 Siden `@srv/format` (`validateSpec` og `diffSpecs`) er avhengighetsfri TypeScript som kjører rett i nettleseren (~2 ms selv på 52 entiteter), kan `srv studio` tilby et lokalt web-UI for å designe og godkjenne spec-er:
 

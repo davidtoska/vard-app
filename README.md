@@ -34,6 +34,7 @@ spec/service.spec.ts  ──(@srv/spec)──▶  dist/srv.json  ──(@srv/cod
 | `packages/srv-sql` | Closed `ExprIR` → parameterized SQL (`?` / `$1`), Guarded CTE compiler, batched `belongs_to` & `has_many` includes, LIKE escaping, NULL-safe keyset cursor pagination, DDL generator with `CHECK` invariants & `ON DELETE` (SQLite & PostgreSQL 18), and DB adapters (`node:sqlite`, and any `pg`-compatible pool), `serveNode` (node:http), `relayOutbox`, `purgeSystemTables` and `findSchemaDrift`. |
 | `packages/srv-codegen` | Deterministic emitters for `schema.sql`, `schema.ts` (the DDL as a module), `types.ts`, `views.ts`, `handlers.ts`, `router.ts`, `testing.ts` (`createTestHarness` with `seedUser`, `seedOption`, `fetch`), `clients/*.ts`, `contracts/openapi.json`, and `contracts/mcp.json`. |
 | `packages/srv-cli` | CLI tool: `srv init`, `srv build`, `srv check [--json]`, `srv diff [--base-git <ref>] [--fail-on-security-review]`, `srv gen`, `srv test-auth [--snapshot]`, `srv dev` (watch-mode). |
+| `packages/srv-studio` | Local web workspace for one app (private, not part of a release): project phases and `GET /api/status` for AI agents, security review with an approve button, spec explorer and draft editor, and a live preview per role. See [its README](packages/srv-studio/README.md). |
 | `examples/taskhub` | Reference app (4 clients, 3 views, 2 commands, dynamic `choice_sets`, Web UI + Admin CLI, `srv.auth-matrix.snap.json`, E2E & schema evolution tests). |
 
 ## AI-Native Guardrails
@@ -79,6 +80,15 @@ pnpm check
 pnpm --filter taskhub build
 pnpm --filter taskhub start
 ```
+
+### Open an app in Studio
+
+```bash
+pnpm build
+pnpm studio --app examples/taskhub --port 4100
+```
+
+Then open http://127.0.0.1:4100.
 
 ### Start a new app
 
