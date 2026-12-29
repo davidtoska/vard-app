@@ -242,3 +242,32 @@ Tilgangsregler, åpne felt, klientlister, `reads` og `writes`, hendelser, porter
 2. **Fast regel for 1.x:** Bare nye valgfrie felt. Ukjente felt utenfor utvidelsesfeltet avvises alltid.
 3. **Vent med resten:** `f.file`, aggregeringer, `actor_claims`, `config` på porter og en egen datotype kan komme i 1.1.
 4. **Prøv før frysing:** Bygg én ekte app på rc-en, og frys først når den er ferdig uten at formatet måtte endres.
+
+---
+
+## 10. Idé: skrivevern per felt og felles konformitetstester
+
+- **Status:** Idé (ikke vedtatt, ikke implementert)
+- **Må avgjøres før frysing:** Første del endrer formen på `writes` i formatet, og det kan ikke gjøres i 1.x.
+
+### Problemet
+Å se et felt skal ikke gi lov til å endre det. En ansatt kan se sin egen lønn, men bare HR skal kunne endre den.
+
+I dag er det bare kommandoer som kan endre data, `access` bestemmer hvem som kan kjøre dem, og felt som ikke er deklarert i `input`, avvises. Men `writes` oppgir bare hvilke **entiteter** en kommando skriver til, ikke hvilke felt. En handler med `writes: [Employee]` kan derfor endre lønnen uten at det synes i spec-en, `srv diff` eller tilgangsmatrisen. Det betyr mest når en AI skriver handlerne.
+
+### Forslag: `writes` per felt
+- **Kommandoen oppgir feltene:** For hver entitet står det om kommandoen kan opprette rader, hvilke felt den kan endre, og om den kan slette. `updateMyProfile` kan endre `phone` og `address`, mens `changeSalary` kan endre `base_salary_cents` og bare kjøres av HR.
+- **To sperrer:** Typene til handleren tillater bare de oppgitte feltene, og `ctx.tx` avviser andre felt når appen kjører. Sletting er av til den er oppgitt. Ingen av eksemplene sletter rader i dag.
+- **Synlig for den som godkjenner:** `srv diff` ber om sikkerhetsgjennomgang når en kommando får skrive et nytt felt. Tilgangsmatrisen viser per felt hvilke roller som kan endre det, og gjennom hvilken kommando.
+- **Mindre å skrive:** `@srv/spec` kan foreslå feltene ut fra `input`, men `srv.json` viser alltid hele listen.
+
+**Åpent spørsmål:** Skal det i tillegg finnes en regel på selve feltet, for eksempel at bare HR kan endre lønn uansett kommando? Det er en ekstra sperre, men gir to steder å lese. Start med `writes` per felt.
+
+### Felles konformitetstester
+Formatet er et mellomspråk: spec-en gir alltid samme format, og ulike generatorer (TypeScript, Go, Prisma, Drizzle) lager kode fra det. Da må alle tolke det likt. Dette utdyper testpakken i [del 3](#3-veikart-skille-standard-v100-fra-kodegenerering).
+
+- **Svart boks over HTTP:** Hvert tilfelle har et format, startdata og forespørsler. Testen sjekker statuskode, hvilke rader og felt som kommer tilbake, og hva som er lagret etterpå. Den bryr seg ikke om hvilket språk appen er skrevet i.
+- **Tre nivåer:** Hvem som kan kjøre hver kommando, hvilke rader hver rolle ser, og hvilke felt hver rolle ser. Med skrivevern kommer et fjerde: hvilke felt hver rolle kan endre.
+- **Handlere:** De er skrevet for hånd og finnes ikke i formatet, så testpakken må beskrive hva kommandoene i testtilfellene skal gjøre.
+- **Fasit:** Matrisen beregnes fra formatet og godkjennes av et menneske. Deretter er det bare endringene som må ses gjennom.
+- **Første testtilfelle:** En ansatt ser sin egen lønn, prøver å endre den og blir avvist. Lønnen i databasen er uendret.
