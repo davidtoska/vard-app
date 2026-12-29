@@ -126,5 +126,28 @@ I stedet for rå BLOB-er i databasen eller tunge multipart-streams gjennom JSON-
 - **Sikkerhet:** Opplasting validerer rolle/tenant, MIME-type (`accept`) og maks størrelse (`max_bytes`). Nedlasting går via rad- og feltpolicyen på entiteten som eier filen, verifisert av `srv test-auth`.
 - **Opprydding:** Forlatte `pending`-filer og slettede filer ryddes opp via `purgeSystemTables` / `_srv_outbox`.
 
+---
+
+## 7. Vurderte formatutvidelser før `v1.0.0`-frys (og multi-tenant / Vipps)
+
+Nesten alle ideer rundt økosystemet — inkludert multi-tenant med avdelinger (`@srv/feature-orgs`), Vipps/OIDC-innlogging (`@srv/feature-auth-vipps`), `@srv/storage`, `@srv/migrate`, `@srv/feature-audit`, `@srv/feature-webhooks`, `@srv/feature-approvals`, SSE-invalidering, batching, React-hooks og `srv studio` — kan bygges **uten endringer i `srv/1`-formatet**.
+
+Kun **4 avgrensede formatutvidelser** bør vurderes før endelig `v1.0.0`-frys (rangert):
+
+1. **`auth.actor_claims` (f.eks. `actor.tenant_id`) — høyest prioritet for multi-tenant:**
+   - I dag støtter `ExprIR` kun `actor.id`, `actor.role` og `actor.kind`.
+   - Med valgfrie typede `actor_claims` kan `src/auth.ts` sette aktiv `tenant_id` (fra sesjon/Vipps-innlogging), slik at radpolicyer kan bruke `row.org_id = actor.tenant_id` direkte — raskere enn `EXISTS` per rad, og ren isolasjon når en bruker er medlem av flere organisasjoner.
+2. **`f.file(...)` på `FieldDef` (som `f.choice(...)`):**
+   - Valgfri `file?: { accept?: string[]; max_bytes?: number }` slik at filer, MIME-validering og maks størrelse er førsteklasses i alle generatorer og i `srv studio`.
+3. **Valgfri `config` på `PortDef`:**
+   - `config?: Record<string, { secret?: boolean; required?: boolean; description?: string }>` slik at `srv studio` og oppstartsjekker automatisk kjenner hvilke API-nøkler (Vipps, Resend, S3, OpenAI) appen trenger.
+4. **Deklarative aggregeringer (`group_by` + `aggregates`):**
+   - Se [FORSLAG-AGGREGERINGER.md](FORSLAG-AGGREGERINGER.md). 100 % additivt — kan trygt vente til `srv/1.1` hvis `v1.0.0` skal holdes helt stram.
+
+### Notater om multi-tenant, avdelinger og Vipps (0 formatendringer)
+- **Avdelinger i samme tenant:** Modelleres med `Department` + `DepartmentMembership` og `exists(...)`-policyer (for dype underavdelingstrær brukes closure-tabell `DepartmentAncestor` eller `path`-prefiks, uten behov for rekursiv SQL).
+- **Vipps-innlogging (`@srv/feature-auth-vipps`):** Bygges som en generell OIDC + PKCE-modul med Vipps-preset (`api.vipps.no` / `apitest.vipps.no`), koblet til stabil Vipps `sub` i `AuthIdentity` + `Session` med `HttpOnly`-cookie og lokal fake-innlogging for dev/test.
+
+
 
 
