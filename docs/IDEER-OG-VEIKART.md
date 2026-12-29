@@ -284,15 +284,30 @@ Formatet er et mellomspråk: spec-en gir alltid samme format, og ulike generator
 I dag ligger alle kommandoer i én flat liste med verbet først, for eksempel `createCustomer`, `createDepartment` og `hireEmployee`. Alfabetisk sortering samler da alle `create…`, ikke alt som gjelder kunder. `nexus-erp` har 20 kommandoer i samme liste.
 
 ### Navn med gruppen først
-Kommandoer får navn på formen `gruppe.handling`: `task.create`, `task.assign`, `employee.hire`. Da sorteres og grupperes listen av seg selv.
+Kommandoer kan få navn på formen `gruppe.handling`: `task.create`, `task.assign`, `employee.hire`. Da sorteres og grupperes listen av seg selv.
 
-- **Formatet er fortsatt flatt:** Navnet er bare en nøkkel med ett punktum. Det trengs ingen nestede grupper.
+- **Anbefalt, ikke påkrevd:** `createTask` er fortsatt gyldig, og `srv check` klager ikke. Dokumentasjonen og eksemplene bruker grupper. Det skal være lett å skrive en spec.
+- **Formatet er fortsatt flatt:** Navnet er bare en nøkkel, eventuelt med ett punktum. Det trengs ingen nestede grupper.
 - **Gruppen er som regel entiteten:** 65 av 74 kommandoer i eksemplene har allerede et entitetsnavn i navnet. Resten, som `runPayroll`, får en gruppe som passer (`payroll.run`). `srv check` krever ikke at gruppen er en entitet.
 - **Handlere følger samme inndeling:** `src/handlers/task/create.ts`, og i `createServer` grupperes de som `task: { create, assign }`.
 - **Klientene leses likt:** `client.task.create(...)` i de genererte SDK-ene.
 - **Samme regel for views:** For eksempel `task.list` og `employee.directory`, så alt om én entitet står samlet i dokumentasjon og `srv studio`.
 
 ### Må avklares
-- **Navneregelen:** Validatoren krever i dag camelCase uten punktum for kommandoer og views. Forslaget er at gruppen er påkrevd, slik at det bare finnes én måte å skrive navn på.
+- **Navneregelen:** Validatoren krever i dag camelCase uten punktum for kommandoer og views. Den må tillate ett punktum.
 - **Verktøynavn for AI:** Noen AI-verktøy tillater ikke punktum i navn. MCP-manifestet kan skrive `task_create`, som er entydig fordi navnene ellers ikke har understrek.
-- **Genererte typer:** `task.create` blir `TaskCreateInput`. Validatoren må stoppe navn som gir samme type.
+- **Genererte typer:** `task.create` blir `TaskCreateInput`. Validatoren må stoppe navn som gir samme type, for eksempel `task.create` sammen med `taskCreate`.
+
+### Feilmelding på dårlige nøkkelnavn
+Valgfri gruppering betyr ikke at alt er lov. Mellomrom, æøå og spesialtegn i nøkkelnavn skal gi en feil som forklarer hva som er galt og foreslår et navn som virker. Slik er det i dag:
+
+| Navn på | I dag |
+|---|---|
+| Entiteter, felt, kommandoer, views, klienter, typer, hendelser og porter | Feil, men uten forslag til nytt navn |
+| Feilkoder og invarianter | Bare advarsel |
+| **Roller og enum-verdier** | **Slipper gjennom uten beskjed** |
+
+- **Roller og enum-verdier:** Bør gi feil. Strengere regler bryter gamle spec-er, så dette må inn før frysing.
+- **Feilkoder og invarianter:** Mellomrom og spesialtegn bør gi feil. Avvik i bare stor eller liten bokstav kan fortsatt være en advarsel.
+- **Bedre meldinger:** «`my name` kan ikke ha mellomrom. Mente du `myName`?»
+- **Tekst til mennesker:** Etiketter og beskrivelser kan inneholde hva som helst.
