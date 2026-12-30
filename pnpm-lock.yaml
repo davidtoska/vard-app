@@ -22,6 +22,21 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
 
+  packages/srv-studio:
+    dependencies:
+      '@srv/cli':
+        specifier: workspace:*
+        version: link:../srv-cli
+      '@srv/codegen':
+        specifier: workspace:*
+        version: link:../srv-codegen
+      '@srv/format':
+        specifier: workspace:*
+        version: link:../srv-format
+      '@srv/sql':
+        specifier: workspace:*
+        version: link:../srv-sql
+
 packages:
 
   '@biomejs/biome@2.6.12':

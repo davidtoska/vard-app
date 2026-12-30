@@ -1,0 +1,31 @@
+{
+  "name": "@srv/studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local visual workspace for srv/1 projects: phase status, security review, spec explorer and live preview.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "srv-studio": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@srv/cli": "workspace:*",
+    "@srv/codegen": "workspace:*",
+    "@srv/format": "workspace:*",
+    "@srv/sql": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

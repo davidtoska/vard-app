@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="studio-token" content="__STUDIO_TOKEN__" />
+    <title>srv studio</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/web/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <h1>srv studio</h1>
+        <span id="app-name"></span>
+        <span id="live" role="status">Kobler til …</span>
+      </div>
+      <ol id="pipeline" aria-label="Faser"></ol>
+      <div id="next" aria-live="polite"></div>
+      <nav id="tabs" aria-label="Visninger"></nav>
+    </header>
+    <main id="view"></main>
+  </body>
+</html>
