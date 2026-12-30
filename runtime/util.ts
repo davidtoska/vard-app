@@ -1,0 +1,99 @@
+// Shared helpers of the vard/1 runtime. This folder is copied into every generated app as
+// gen/runtime, so that an app has no dependency on the generator.
+import { randomBytes } from "node:crypto";
+import { compareDecimals, parseValue } from "vard-format";
+
+export type Doc = Record<string, any>;
+export type FieldDef = Record<string, any> & { type: string };
+export interface FieldError {
+  field: string;
+  message: string;
+}
+
+/** An answer that is an error, as in chapter 4 of the standard. */
+export class Problem extends Error {
+  status: number;
+  code: string;
+  detail: string;
+  errors: FieldError[] | undefined;
+  constructor(status: number, code: string, detail: string, errors?: FieldError[]) {
+    super(detail);
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+    this.errors = errors;
+  }
+}
+
+export const invalid = (errors: FieldError[]) =>
+  new Problem(422, "ValidationError", "The request has invalid values.", errors);
+
+export const isObject = (v: unknown): v is Record<string, any> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** Checks an object against its fields, and gives the canonical values. Unknown keys are errors. */
+export function parseFields(
+  doc: Doc,
+  fields: Record<string, FieldDef>,
+  given: unknown,
+  prefix = "",
+): Record<string, any> {
+  if (!isObject(given)) throw invalid([{ field: prefix || "body", message: "Must be an object." }]);
+  const errors: FieldError[] = Object.keys(given)
+    .filter((k) => !Object.hasOwn(fields, k))
+    .map((k) => ({ field: prefix + k, message: "Is not known." }));
+  const values: Record<string, any> = {};
+  for (const [name, def] of Object.entries(fields)) {
+    let v = given[name];
+    if (v === undefined && def.default !== undefined) v = def.default;
+    if (v === undefined && def.optional) continue;
+    const r = parseValue(def, v, doc.types);
+    if (r.ok) values[name] = r.value;
+    else errors.push({ field: prefix + name, message: r.message });
+  }
+  if (errors.length) throw invalid(errors);
+  return values;
+}
+
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (!isObject(v)) return JSON.stringify(v);
+  const keys = Object.keys(v).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+}
+
+/** A UUID version 7: the time first, so that new rows sort last and indexes stay compact. */
+export function uuidv7(): string {
+  const b = randomBytes(16);
+  const ms = BigInt(Date.now());
+  for (let i = 0; i < 6; i++) b[i] = Number((ms >> BigInt(8 * (5 - i))) & 0xffn);
+  b[6] = (b[6]! & 0x0f) | 0x70;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Orders texts by Unicode code point, as the standard says, and not by UTF-16 unit. */
+export function compareText(a: string, b: string): number {
+  const x = Array.from(a, (ch) => ch.codePointAt(0)!);
+  const y = Array.from(b, (ch) => ch.codePointAt(0)!);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return x[i]! - y[i]!;
+  }
+  return x.length - y.length;
+}
+
+export function compareValues(type: string | undefined, a: any, b: any): number {
+  if (type === "decimal") return compareDecimals(a, b);
+  if (typeof a === "string") return compareText(a, b);
+  return Number(a) - Number(b);
+}
+
+/** A text that sorts like the decimal it is made from. Used for ORDER BY and cursors. */
+export function decimalSortKey(value: string): string {
+  const negative = value.startsWith("-");
+  const [whole = "0", fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  const digits = whole.padStart(18, "0") + fraction.padEnd(12, "0");
+  if (!negative) return `1${digits}`;
+  return `0${Array.from(digits, (d) => 9 - Number(d)).join("")}`;
+}

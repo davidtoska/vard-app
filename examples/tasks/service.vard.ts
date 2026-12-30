@@ -10,7 +10,7 @@ import {
   hasMany,
   view,
   write,
-} from "../../src/index.ts"; // In your own project: from "vard-spec"
+} from "vard-spec";
 
 const Status = enumType("TaskStatus", ["todo", "in_progress", "done"]);
 

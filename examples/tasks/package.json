@@ -1,0 +1,24 @@
+{
+  "name": "tasks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node ../../node_modules/vard-spec/dist/cli.js build service.vard.ts --out vard.json",
+    "gen": "node ../../src/cli.ts vard.json",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "vard-format": "github:davidtoska/vard-format#v0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^7.1.2",
+    "vard-spec": "github:davidtoska/vard-spec#v0.1.1"
+  }
+}

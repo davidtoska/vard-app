@@ -1,32 +1,34 @@
 {
-  "name": "vard-spec",
-  "version": "0.1.0",
-  "description": "Write a vard/1 backend in TypeScript: the spec language and the vard command.",
+  "name": "vard-gen",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Generates a complete application from a vard/1 document: database, HTTP server, typed handlers and tests.",
   "license": "MIT",
   "author": "David Toska",
-  "repository": { "type": "git", "url": "git+https://github.com/davidtoska/vard-spec.git" },
   "type": "module",
   "packageManager": "pnpm@10.34.9",
-  "engines": { "node": ">=22.18" },
-  "bin": { "vard": "./dist/cli.js" },
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
-  "files": ["dist"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "vard-gen": "./src/cli.ts"
+  },
   "scripts": {
-    "prepare": "tsc -p tsconfig.build.json",
-    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "node --test \"test/*.test.ts\"",
-    "example": "node dist/cli.js build examples/tasks/service.vard.ts --out examples/tasks/vard.json",
-    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm example --check"
+    "gen": "node scripts/gen-all.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\" \"examples/*/test/*.test.ts\"",
+    "conformance": "node --disable-warning=ExperimentalWarning test/conformance/run.ts",
+    "check": "pnpm gen --check && pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
-    "vard-format": "github:davidtoska/vard-format#143c84cd3301e15ca360b82b398796cc67d1641d"
+    "vard-format": "github:davidtoska/vard-format#v0.1.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@types/node": "^22.18.0",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vard-spec": "github:davidtoska/vard-spec#v0.1.1"
   }
 }

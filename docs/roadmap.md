@@ -2,23 +2,25 @@
 
 ## Order
 
-1. **A generator for vard/1** that passes the [HTTP tests](https://github.com/davidtoska/vard-format/tree/main/conformance) on a database. The one for `srv/1`, on the branch `feat/srv-studio`, is the starting point. The branch `claude/admiring-knuth-jclu02` has SQL for the new rules about who can read.
-2. **A real application** built on it.
-3. **vard-format 1.0.0**, which freezes the format. Then this package can be published and depend on a version instead of a commit.
+1. ~~**A generator for vard/1** that passes the [HTTP tests](https://github.com/davidtoska/vard-format/tree/main/conformance) on a database.~~ Done for SQLite, with vard-format 0.1.1.
+2. **A real application** built on it. The six larger `srv/1` apps are the candidates: `git show 6d14e68:examples/`.
+3. **vard-format 1.0.0**, which freezes the format.
 
-The generator and the studio get repositories of their own.
+## Next for the generator
 
-## Ideas for this package
+- **PostgreSQL**, with the same tests. Decimals become `numeric` there, and several requests can run at once.
+- **Migrations:** compare the schema of two documents, and write the SQL between them. `vard diff` already says which changes touch stored data.
+- **Several requests at once** on SQLite: a connection of its own for views, so that they do not wait for commands.
+- **Checked ports:** validate what goes in and out against the document.
+- **Contracts:** OpenAPI, and tools for AI agents named `task_create`, since some do not accept a dot.
+- **A studio** for looking at a spec in the browser. The one for `srv/1` is in `git show 0ce779b:packages/srv-studio`.
 
-- **Access matrix:** a table of which roles can read and change each field, and through which command. A person approves it once, and then only the differences.
-- **Rules for `vard diff` in the standard**, so that every tool asks for a review of the same changes. Could come in format 1.1.
-- **`vard init`**, when there is a generator to start a project with.
-
-## Ideas for the generator
+## Done from the earlier list
 
 - Handlers in folders by group: `src/handlers/task/create.ts` for `task.create`.
-- Tool names for AI as `task_create`, since some do not accept a dot.
-- Log why a row was reported as not found. The caller must not know, but the developer needs to.
-- Leave a filter out of the SQL when its param is missing, so that indexes are used.
+- The log says why a row was reported as not found. The caller is not told.
+- A filter is left out of the SQL when its param is missing, so that indexes are used.
+- Access is checked before the version.
+- The generated code compiles with `strict`.
 
 Older notes, in Norwegian, are in the git history: `git show 14bd269:docs/IDEER-OG-VEIKART.md`.
