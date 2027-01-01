@@ -2,6 +2,12 @@
 
 Generates complete applications from [vard/1](https://github.com/davidtoska/vard-format) documents. It builds on four libraries, installed from GitHub at a tag (`davidtoska/<name>`): vard-format and vard-spec are vard/1 and the language for writing it, vard-ui-format and vard-ui-spec are vard-ui/1, a format for user interfaces, and its language. They are being frozen. Nothing here may add to a format or read it differently: if the generator and a standard disagree, the generator is wrong.
 
+## The principle
+
+**The safe way is the easy way.** The types show the author what a command may do, and a mistake shows while the code is written. We do not promise that nothing can go wrong. We make the right way the shortest one.
+
+The types are a railing, not a cage. Judge a change by whether it makes the right thing easier to write and an honest mistake harder to make, not by whether it stops an author who wants to go around it.
+
 ## Where things are
 
 - `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is `vard-gen`.
