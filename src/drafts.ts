@@ -250,7 +250,7 @@ export function handlerDraft(doc: Doc, name: string): string {
 const NO_ID = '"00000000-0000-7000-8000-000000000000"';
 
 /** A value of the type of a field, within its constraints where that is simple. */
-function sample(doc: Doc, def: Field): string {
+export function sample(doc: Doc, def: Field): string {
   const limits = def.constraints ?? {};
   const number = () => {
     let n = limits.min ?? 1;

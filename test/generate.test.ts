@@ -338,7 +338,7 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   assert.deepEqual([after.name, after.version, after.type], ["my-app", "3.0.0", "module"]);
   assert.equal(after.scripts.gen, "vard-app gen");
   assert.equal(after.scripts.start, "node server.js");
-  assert.match(after.scripts.test, /^node --test/);
+  assert.match(after.scripts.test, /^node --disable-warning=ExperimentalWarning --test/);
   assert.equal(after.devDependencies["vard-app"], "github:davidtoska/vard-app");
   assert.equal(after.devDependencies.typescript, "^6.0.0");
   assert.ok(after.devDependencies["vard-spec"]);

@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { commandInput, entityFields, invalidatedViews, parseValue } from "vard-format";
 import { type Caller, createCtx, outSql, policySql, TRUE } from "./conditions.ts";
+import { decimal } from "./decimal.ts";
 import {
   insertRow,
   loadRow,
@@ -19,6 +20,8 @@ const NOT_FOUND = () => new Problem(404, "NotFound", "There is no such row.");
 
 /** Step 2. */
 export function checkKey(command: any, key: string | undefined): void {
+  // "none: it is ignored", whatever it looks like.
+  if (command.idempotency === "none") return;
   if (command.idempotency === "required" && key === undefined) {
     throw new Problem(400, "MissingIdempotencyKey", "Send an Idempotency-Key.");
   }
@@ -173,15 +176,30 @@ const COMPARE: Record<string, string> = { gt: ">", gte: ">=", lt: "<", lte: "<="
 /**
  * The WHERE of a find. A value means "is equal to", and `{ gt, gte, lt, lte, ne, in }` compares.
  * A value that is `undefined` is a mistake in the handler: leaving it out would match every row.
+ * Every value is put in the form it is stored in, so that a time with another zone, or without
+ * milliseconds, compares as the time it is. A value of the wrong type is a mistake too.
  */
-function matchSql(entity: string, fields: Record<string, any>, match: Record<string, any>) {
+function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, match: any) {
   const params: Record<string, any> = {};
   const parts: string[] = [];
-  const bind = (def: any, value: unknown) => {
+  const bind = (field: string, def: any, value: unknown) => {
+    let stored = value;
+    if (def.type !== "json" && def.type !== "file" && !def.array) {
+      // Only the form is checked: a value outside the limits of the field matches no row.
+      const plain = { ...def, nullable: false, constraints: undefined };
+      const parsed = parseValue(plain, value, rt.doc.types);
+      if (!parsed.ok) {
+        throw new Error(
+          `A find on ${entity} got ${JSON.stringify(value)} for ${field}. ${parsed.message}`,
+        );
+      }
+      stored = parsed.value;
+    }
     const key = `m${Object.keys(params).length}`;
-    params[key] = toDb(def, value);
+    params[key] = toDb(def, stored);
     return `:${key}`;
   };
+  if (!isObject(match)) throw new Error(`A find on ${entity} must get an object of fields.`);
   for (const [field, value] of Object.entries(match)) {
     const def = fields[field];
     if (!def) throw new Error(`${entity} has no field ${field}.`);
@@ -189,7 +207,7 @@ function matchSql(entity: string, fields: Record<string, any>, match: Record<str
     if (value === undefined) throw new Error(`A find on ${entity} got undefined for ${field}.`);
     if (value === null) parts.push(`${column} IS NULL`);
     else if (!isObject(value) || def.type === "json" || def.type === "file" || def.array) {
-      parts.push(`${column} = ${bind(def, value)}`);
+      parts.push(`${column} = ${bind(field, def, value)}`);
     } else {
       for (const [op, operand] of Object.entries<any>(value)) {
         if (operand === undefined) {
@@ -197,17 +215,19 @@ function matchSql(entity: string, fields: Record<string, any>, match: Record<str
         }
         if (op === "in") {
           if (!Array.isArray(operand)) throw new Error(`${field}.in must be a list.`);
-          const list = operand.map((v) => bind(def, v)).join(", ");
+          const list = operand.map((v) => bind(field, def, v)).join(", ");
           parts.push(operand.length ? `${column} IN (${list})` : "0");
         } else if (op === "ne") {
           parts.push(
-            operand === null ? `${column} IS NOT NULL` : `${column} IS NOT ${bind(def, operand)}`,
+            operand === null
+              ? `${column} IS NOT NULL`
+              : `${column} IS NOT ${bind(field, def, operand)}`,
           );
         } else if (COMPARE[op] && operand !== null) {
           parts.push(
             def.type === "decimal"
-              ? `vard_dcmp(${column}, ${bind(def, operand)}) ${COMPARE[op]} 0`
-              : `${column} ${COMPARE[op]} ${bind(def, operand)}`,
+              ? `vard_dcmp(${column}, ${bind(field, def, operand)}) ${COMPARE[op]} 0`
+              : `${column} ${COMPARE[op]} ${bind(field, def, operand)}`,
           );
         } else throw new Error(`A find on ${entity} cannot compare ${field} with ${op}.`);
       }
@@ -216,27 +236,44 @@ function matchSql(entity: string, fields: Record<string, any>, match: Record<str
   return { where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
 }
 
-/** Step 9. The handler reads stored rows without policies, but can only do what is declared. */
-function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, target: any) {
+/** What may be done with the rows of one entity. A list names the fields that may be written. */
+export interface Rights {
+  read: boolean;
+  create?: string[] | true;
+  update?: string[] | true;
+  delete?: boolean;
+}
+
+/**
+ * The stored rows of every entity, without policies: `ctx.tx` of a handler, and what the
+ * application itself uses outside a request. `who` is named when something is not allowed.
+ */
+export function storedRows(
+  rt: Runtime,
+  caller: Caller,
+  who: string,
+  rights: (entity: string) => Rights,
+): Record<string, any> {
   const { doc } = rt;
-  const command = doc.commands[name];
-  const writes: Record<string, any> = command.writes ?? {};
   const tx: Record<string, any> = {};
   for (const entity of Object.keys(doc.entities)) {
     const fields = entityFields(doc, entity) as Record<string, any>;
-    const declared = writes[entity] ?? {};
-    const canRead =
-      Boolean(writes[entity]) ||
-      (command.reads ?? []).includes(entity) ||
-      command.target?.entity === entity;
+    const may = rights(entity);
     const mustRead = () => {
-      if (!canRead) throw new Error(`${name} cannot read ${entity}.`);
+      if (!may.read) throw new Error(`${who} cannot read ${entity}.`);
     };
     const mayWrite = (part: "create" | "update", names: string[]) => {
-      const allowed: string[] | undefined = declared[part];
-      if (!allowed) throw new Error(`${name} cannot ${part} ${entity}.`);
+      const allowed = may[part];
+      if (!allowed) throw new Error(`${who} cannot ${part} ${entity}.`);
+      if (allowed === true) {
+        const unknown = names.filter((f) => !Object.hasOwn(doc.entities[entity].fields, f));
+        if (unknown.length) {
+          throw new Error(`${entity} has no field ${unknown.join(", ")} that can be written.`);
+        }
+        return;
+      }
       const extra = names.filter((f) => !allowed.includes(f));
-      if (extra.length) throw new Error(`${name} cannot ${part} ${entity}.${extra.join(", ")}.`);
+      if (extra.length) throw new Error(`${who} cannot ${part} ${entity}.${extra.join(", ")}.`);
     };
     tx[entity] = {
       get(id: string) {
@@ -246,7 +283,7 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
       },
       find(match: Record<string, any> = {}, options: FindOptions = {}) {
         mustRead();
-        const { where, params } = matchSql(entity, fields, match);
+        const { where, params } = matchSql(rt, entity, fields, match);
         const order = (options.sort_by ?? []).flatMap(({ field, dir }) => {
           const def = fields[field];
           if (!def) throw new Error(`${entity} has no field ${field}.`);
@@ -257,7 +294,7 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
         let sql = `SELECT * FROM ${q(entity)}${where} ORDER BY ${[...order, '"id"'].join(", ")}`;
         if (options.limit !== undefined) {
           if (!Number.isInteger(options.limit) || options.limit < 0) {
-            throw new Error(`The limit of a find in ${name} must be a whole number, 0 or more.`);
+            throw new Error(`The limit of a find by ${who} must be a whole number, 0 or more.`);
           }
           sql += ` LIMIT ${options.limit}`;
         }
@@ -265,8 +302,21 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
       },
       count(match: Record<string, any> = {}) {
         mustRead();
-        const { where, params } = matchSql(entity, fields, match);
+        const { where, params } = matchSql(rt, entity, fields, match);
         return Number(rt.get(`SELECT COUNT(*) AS "n" FROM ${q(entity)}${where}`, params)!.n);
+      },
+      sum(field: string, match: Record<string, any> = {}) {
+        mustRead();
+        const def = fields[field];
+        if (!def || !["int", "float", "decimal"].includes(def.type)) {
+          throw new Error(`${entity}.${field} is not a number, so it cannot be added up.`);
+        }
+        const { where, params } = matchSql(rt, entity, fields, match);
+        const sql = `SELECT ${q(field)} AS "v" FROM ${q(entity)}${where}`;
+        const values = rt.all(sql, params).flatMap((row) => (row.v === null ? [] : [row.v]));
+        // Decimals are added as whole numbers, never as floats.
+        if (def.type === "decimal") return decimal.round(decimal.sum(values), def.scale);
+        return values.reduce((total, value) => total + Number(value), 0);
       },
       create(values: Record<string, any>) {
         mayWrite("create", Object.keys(values));
@@ -277,11 +327,28 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
         return updateRow(rt, caller.now, entity, id, patch);
       },
       delete(id: string) {
-        if (!declared.delete) throw new Error(`${name} cannot delete ${entity}.`);
+        if (!may.delete) throw new Error(`${who} cannot delete ${entity}.`);
         removeRow(rt, caller.now, entity, id);
       },
     };
   }
+  return tx;
+}
+
+/** Step 9. The handler reads stored rows without policies, but can only do what is declared. */
+function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, target: any) {
+  const { doc } = rt;
+  const command = doc.commands[name];
+  const writes: Record<string, any> = command.writes ?? {};
+  const tx = storedRows(rt, caller, name, (entity) => ({
+    read:
+      Boolean(writes[entity]) ||
+      (command.reads ?? []).includes(entity) ||
+      command.target?.entity === entity,
+    create: writes[entity]?.create,
+    update: writes[entity]?.update,
+    delete: Boolean(writes[entity]?.delete),
+  }));
   const ports: Record<string, any> = {};
   for (const port of command.uses_ports ?? []) {
     if (!rt.ports[port]) throw new Error(`The port ${port} is not set up.`);

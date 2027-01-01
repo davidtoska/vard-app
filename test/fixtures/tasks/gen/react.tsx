@@ -172,7 +172,9 @@ export function useVardView<V extends ViewName>(
         const payload = cursor
           ? { ...(requestRef.current ?? {}), cursor }
           : (requestRef.current ?? {});
-        const page = await client.view(name, payload as ViewRequest<V>);
+        // The hook takes any request, so the check that a needed param is there is left to it.
+        const view = client.view as (name: V, body: ViewRequest<V>) => Promise<ViewPage<V>>;
+        const page = await view(name, payload as ViewRequest<V>);
         if (reqId !== reqIdRef.current) return null;
         setData((prev) =>
           append && prev

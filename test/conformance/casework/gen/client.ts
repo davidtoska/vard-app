@@ -9,8 +9,8 @@ import type {
   FileFields,
   FileInputs,
   UploadedFile,
+  ViewArgs,
   ViewPage,
-  ViewRequest,
   Views,
 } from "./types.ts";
 
@@ -49,29 +49,45 @@ export function createClient(options: ClientOptions) {
     }
     return send(base + path, { ...init, headers: merged });
   }
-  async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}) {
+  async function post<T>(
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+    signal?: AbortSignal,
+  ) {
     const reply = await request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
+      signal,
     });
     const json = await reply.json();
     if (!reply.ok) throw new ApiError(json);
     return json as T;
   }
   return {
-    view: <V extends keyof Views>(name: V, body: ViewRequest<V> = {}) =>
-      post<ViewPage<V>>(`/views/${name}`, body),
-    /** Send an idempotency key when the command may be sent again after a failure. */
+    /** The rows are in `items`. A `signal` stops the request, for example when a screen is left. */
+    view: (<V extends keyof Views>(name: V, body?: object, req?: { signal?: AbortSignal }) =>
+      post<ViewPage<V>>(`/views/${name}`, body ?? {}, {}, req?.signal)) as <
+      V extends keyof Views,
+    >(
+      name: V,
+      ...args: [...ViewArgs<V>, req?: { signal?: AbortSignal }]
+    ) => Promise<ViewPage<V>>,
+    /**
+     * The output is in `data`. Send an idempotency key when the command may be sent again after
+     * a failure.
+     */
     command: <C extends keyof Commands>(
       name: C,
       input: Commands[C]["body"],
-      req: { idempotencyKey?: string } = {},
+      req: { idempotencyKey?: string; signal?: AbortSignal } = {},
     ) =>
       post<CommandResult<C>>(
         `/commands/${name}`,
         input,
         req.idempotencyKey ? { "Idempotency-Key": req.idempotencyKey } : {},
+        req.signal,
       ),
     options: {
       list: (set: ChoiceSetName, body: { include_archived?: boolean } = {}) =>

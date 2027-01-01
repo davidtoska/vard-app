@@ -1,7 +1,7 @@
 // The HTTP protocol of vard/1: chapter 4 of the standard.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { commandInput, entityFields, entityRelations, parseValue } from "vard-format";
-import { checkKey, runCommand } from "./commands.ts";
+import { checkKey, runCommand, storedRows } from "./commands.ts";
 import {
   type Caller,
   canEverAllow,
@@ -10,7 +10,7 @@ import {
   outSql,
   policySql,
 } from "./conditions.ts";
-import { createRuntime, type Runtime, type RuntimeOptions } from "./runtime.ts";
+import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
 import { compareText, invalid, isObject, Problem, parseFields, uuidv7 } from "./util.ts";
 import { runView } from "./views.ts";
@@ -41,12 +41,25 @@ export interface Credentials {
   role: string;
 }
 
+/** The stored rows of an entity, without policies, for reading. */
+export type StoredReads = Record<
+  string,
+  Record<"get" | "find" | "count" | "sum", (...args: any[]) => any>
+>;
+
+/** Reads stored rows, when no command is running. */
+export type ReadStored = <T>(work: (tx: any) => T) => Promise<T>;
+
 export interface AppOptions extends RuntimeOptions {
   /**
    * Finds out who is calling. Return `null` when the request has no credentials, and throw
-   * `new Problem(401, "Unauthorized", ...)` when they are not valid.
+   * `new Problem(401, "Unauthorized", ...)` when they are not valid. `read` gives the stored
+   * rows, for a session, a key or the role of a user that is kept there.
    */
-  authenticate: (request: Request) => Credentials | null | Promise<Credentials | null>;
+  authenticate: (
+    request: Request,
+    read: ReadStored,
+  ) => Credentials | null | Promise<Credentials | null>;
   /** Comes before every address, for example `/api`. */
   prefix?: string;
   /**
@@ -63,6 +76,13 @@ export interface App {
   handle(req: IncomingMessage, res: ServerResponse): void;
   /** Maximum accepted request body size in bytes for a route, or `null` if unknown. */
   bodyLimit(method: string, path: string): number | null;
+  /**
+   * Reads and writes stored rows as the application itself: without a caller, without policies
+   * and outside a command. For what no command can do, such as making the first user when the
+   * service is set up. Everything it writes is stored together, or not at all when it throws.
+   * Never give it anything a request has sent without checking it first.
+   */
+  system<T>(work: (tx: any) => T): Promise<T>;
   runtime: Runtime;
 }
 
@@ -91,6 +111,40 @@ export function createApp(options: AppOptions): App {
 
   // --- Callers ----------------------------------------------------------------------------------
 
+  const SYSTEM = { id: null, role: null, kind: "system" };
+  const everything = () => ({ read: true, create: true, update: true, delete: true }) as const;
+
+  /** Stored rows for reading, at a time when no command has changes that are not saved. */
+  const read: ReadStored = (work) =>
+    rt.exclusive(() => {
+      const caller = { actor: SYSTEM, client: "system", now: rt.now() };
+      return work(storedRows(rt, caller, "authenticate", () => ({ read: true })));
+    });
+
+  function system<T>(work: (tx: any) => T): Promise<T> {
+    return rt.exclusive(() => {
+      const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
+      rt.db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = work(storedRows(rt, caller, "The application", everything));
+        if (result instanceof Promise) {
+          throw new Error("The work of system must not be async: it is one transaction.");
+        }
+        rt.db.exec("COMMIT");
+        return result;
+      } catch (err) {
+        if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
+        throw storageProblem(err) ?? err;
+      }
+    });
+  }
+
+  /** What authenticate gave names something the service does not have. Only the log says what. */
+  function unknownCaller(level: "info" | "error", reason: string): Problem {
+    rt.log({ level, event: "unknown_caller", reason });
+    return new Problem(401, "Unauthorized", "Unknown caller.");
+  }
+
   async function authenticate(req: Request, clients: string[]): Promise<Caller> {
     const now = fixedNow ?? rt.now();
     let credentials: Credentials | null;
@@ -101,23 +155,55 @@ export function createApp(options: AppOptions): App {
       } catch {
         throw new Problem(401, "Unauthorized", "Unknown caller.");
       }
-    } else credentials = await options.authenticate(req);
+    } else credentials = await options.authenticate(req, read);
     // What authenticate gives is checked like everything else from outside.
     if (credentials !== null && !isObject(credentials)) {
-      throw new Problem(401, "Unauthorized", "Unknown caller.");
+      throw unknownCaller("error", "authenticate must return null or { client, id, role }.");
     }
     if (credentials === null) {
       const anonymous = clients.find((c) => doc.clients[c]?.auth === "none");
       if (!anonymous) throw new Problem(401, "Unauthorized", "Sign in first.");
       return { actor: { id: null, role: null, kind: "anonymous" }, client: anonymous, now };
     }
-    const client = doc.clients[credentials.client];
+    const client = Object.hasOwn(doc.clients, credentials.client)
+      ? doc.clients[credentials.client]
+      : undefined;
     const id = parseValue({ type: "uuid" }, credentials.id);
-    if (!client || client.auth === "none" || !doc.roles.includes(credentials.role) || !id.ok) {
-      throw new Problem(401, "Unauthorized", "Unknown caller.");
+    const said = (value: unknown) => JSON.stringify(value) ?? "nothing";
+    if (!client) {
+      const names = Object.keys(doc.clients).join(", ");
+      throw unknownCaller(
+        "error",
+        `authenticate returned the client ${said(credentials.client)}. The service has: ${names}.`,
+      );
+    }
+    if (client.auth === "none") {
+      throw unknownCaller(
+        "error",
+        `authenticate returned the client ${said(credentials.client)}, which is for callers who are not signed in. Return null for them.`,
+      );
+    }
+    if (!doc.roles.includes(credentials.role)) {
+      throw unknownCaller(
+        "error",
+        `authenticate returned the role ${said(credentials.role)}. The service has: ${doc.roles.join(", ")}.`,
+      );
+    }
+    if (!id.ok) {
+      throw unknownCaller(
+        "error",
+        `authenticate returned the id ${said(credentials.id)}. It must be the id of a User row.`,
+      );
     }
     if (!clients.includes(credentials.client)) {
       throw new Problem(403, "ClientNotAllowed", "This client cannot use this.");
+    }
+    // "For every caller that is not anonymous, actor.id is the id of a User row."
+    if (!rt.get(`SELECT 1 AS "found" FROM "User" WHERE "id" = :id`, { id: id.value })) {
+      throw unknownCaller(
+        "info",
+        `The caller ${id.value} is not a row in User. authenticate must return the id of a stored User.`,
+      );
     }
     const actor = { id: id.value as string, role: credentials.role, kind: client.actor_kind };
     return { actor, client: credentials.client, now };
@@ -533,7 +619,7 @@ export function createApp(options: AppOptions): App {
     }
   }
 
-  return { call, handle, bodyLimit, runtime: rt };
+  return { call, handle, bodyLimit, system, runtime: rt };
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };

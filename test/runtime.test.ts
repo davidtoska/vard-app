@@ -10,6 +10,7 @@ import {
   defineService,
   e,
   entity,
+  enumType,
   event,
   f,
   forbid,
@@ -17,16 +18,23 @@ import {
   write,
 } from "vard-spec";
 import { createApp } from "../runtime/app.ts";
+import { decimal } from "../runtime/decimal.ts";
+import { uuidv7 } from "../runtime/util.ts";
 import { createApp as createStaffApp } from "./conformance/staff/gen/app.ts";
 
 const Team = entity("Team", {
   fields: { name: f.string() },
   visibility: { row: allow.authenticated(), open: ["name"] },
 });
+const Kind = enumType("Kind", ["memo", "draft"]);
 const Note = entity("Note", {
   fields: {
     text: f.string(),
     owner_id: f.ref("User").nullable().onDelete("set_null"),
+    reviewer_id: f.ref("User").nullable().onDelete("set_null"),
+    due_at: f.timestamp().nullable(),
+    cost: f.decimal(2).nullable(),
+    kind: f.enum(Kind).nullable(),
     team_id: f.ref(Team).nullable().onDelete("cascade"),
     parent_id: f.ref("Note").nullable().onDelete("cascade"),
   },
@@ -50,6 +58,7 @@ const doc = compile(
     service: { id: "notes", name: "Notes", version: "1.0.0" },
     clients: { web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true } },
     roles: ["member"],
+    types: [Kind],
     entities: [Team, Note],
     events: [Noted],
     views: [view("note.list", { from: Note, fields: ["id", "text", "version", "owner_id"] })],
@@ -71,6 +80,7 @@ const doc = compile(
         emits: [Noted],
       }),
       command("note.probe", { access: allow.authenticated(), reads: [Note] }),
+      command("note.free", { access: allow.authenticated(), idempotency: "none" }),
       command("team.add", {
         access: allow.authenticated(),
         input: { name: f.string() },
@@ -102,6 +112,7 @@ function setup() {
       "team.remove": (ctx: any) => ctx.tx.Team.delete(ctx.target.id),
       "note.badEvent": (ctx: any) => ctx.emit("Noted", { note_id: "not a uuid" }),
       "note.probe": (ctx: any) => hooks.probe?.(ctx),
+      "note.free": () => {},
       "team.add": (ctx: any) => void ctx.tx.Team.create({ name: ctx.input.name }),
     },
   });
@@ -128,13 +139,19 @@ function setup() {
         `INSERT INTO "Note" ("id", ${system}, "text", "owner_id", "team_id", "parent_id") VALUES (?, ?, ?, 1, ?, ?, ?, ?)`,
       )
       .run(id, AT, AT, text, owner, team, parent);
-  const post = async (actor: string, path: string, body: unknown = {}) => {
+  const post = async (
+    actor: string,
+    path: string,
+    body: unknown = {},
+    headers: Record<string, string> = {},
+  ) => {
     const reply = await app.call({
       method: "POST",
       path,
       headers: {
         "content-type": "application/json",
         actor: JSON.stringify({ client: "web", id: actor, role: "member" }),
+        ...headers,
       },
       body: Buffer.from(JSON.stringify(body)),
     });
@@ -157,20 +174,68 @@ test("an unknown forbid forbids", async () => {
 
 test("set_null is a change of the row, and its invariants still hold", async () => {
   const s = setup();
-  s.note("00000000-0000-7000-8000-000000000001", "kept", B, T);
-  const removed = await s.post(A, "/commands/user.remove", { user_id: B });
-  assert.equal(removed.status, 200);
-  const row = s.db.prepare(`SELECT * FROM "Note"`).get()!;
-  assert.deepEqual(
-    [row.owner_id, row.version, row.updated_at],
-    [null, 2, "2026-02-02T00:00:00.000Z"],
-  );
-
   // A note that only has an owner cannot lose it.
   s.note("00000000-0000-7000-8000-000000000002", "needs owner", A, null);
   const stopped = await s.post(B, "/commands/user.remove", { user_id: A });
   assert.deepEqual([stopped.status, stopped.json.code], [422, "InvariantViolation"]);
-  assert.equal(s.db.prepare(`SELECT count(*) AS n FROM "User"`).get()!.n, 1);
+  assert.equal(s.db.prepare(`SELECT count(*) AS n FROM "User"`).get()!.n, 2);
+
+  s.note("00000000-0000-7000-8000-000000000001", "kept", B, T);
+  const removed = await s.post(A, "/commands/user.remove", { user_id: B });
+  assert.equal(removed.status, 200);
+  const row = s.db.prepare(`SELECT * FROM "Note" WHERE "text" = 'kept'`).get()!;
+  assert.deepEqual(
+    [row.owner_id, row.version, row.updated_at],
+    [null, 2, "2026-02-02T00:00:00.000Z"],
+  );
+});
+
+test("a row that loses several references at once is changed once", async () => {
+  const s = setup();
+  s.note("00000000-0000-7000-8000-000000000001", "both", B, T);
+  s.db.prepare(`UPDATE "Note" SET "reviewer_id" = ?`).run(B);
+  assert.equal((await s.post(A, "/commands/user.remove", { user_id: B })).status, 200);
+  const row = s.db.prepare(`SELECT * FROM "Note"`).get()!;
+  assert.deepEqual([row.owner_id, row.reviewer_id, row.version], [null, null, 2]);
+});
+
+test("a command with idempotency none ignores the key, whatever it looks like", async () => {
+  const s = setup();
+  const key = { "idempotency-key": "a b" };
+  assert.equal((await s.post(A, "/commands/note.free", {}, key)).status, 200);
+  const wrong = await s.post(A, "/commands/team.add", { name: "x" }, key);
+  assert.deepEqual([wrong.status, wrong.json.code], [400, "InvalidIdempotencyKey"]);
+});
+
+test("ids are made in an order that lasts, also within one millisecond", () => {
+  const ids = Array.from({ length: 5000 }, () => uuidv7());
+  assert.deepEqual([...ids].sort(), ids);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ids.slice(0, 50)) {
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  }
+});
+
+test("decimals are added and multiplied without floats", () => {
+  assert.equal(decimal.add("0.10", "0.20"), "0.30");
+  assert.equal(decimal.add("2.5", "0.25", 1), "3.75");
+  assert.equal(decimal.sub("1.00", "2.50"), "-1.50");
+  assert.equal(decimal.sum([]), "0");
+  assert.equal(decimal.sum(["19.99", "0.01", "-5.00"]), "15.00");
+  assert.equal(decimal.mul("19.99", 3, 2), "59.97");
+  assert.equal(decimal.mul("2.345", "1", 2), "2.35");
+  assert.equal(decimal.mul("-2.345", "1", 2), "-2.35");
+  assert.equal(decimal.mul("0.10", "0.25", 4), "0.0250");
+  assert.equal(decimal.round("2", 2), "2.00");
+  assert.equal(decimal.round("-0.004", 2), "0.00");
+  assert.equal(
+    decimal.round("123456789012345678901234567890.125", 2),
+    "123456789012345678901234567890.13",
+  );
+  assert.equal(decimal.compare("2.50", "2.5"), 0);
+  assert.equal(decimal.compare("-1", "0.5"), -1);
+  assert.throws(() => decimal.add("1e3", "1"), /is not a decimal/);
+  assert.throws(() => decimal.add(0.1, "1"), /not a whole number/);
 });
 
 test("cascade follows rows that refer to each other", async () => {
@@ -232,11 +297,14 @@ test("Hono adapter enforces prefix, 404, 405, 415 and 413 body limits", async ()
   assert.equal(head.json, undefined);
 
   // What is wrong with the body of a view is named without a dot at the end, and as it is.
+  let caller = A;
   const signedIn = createStaffApp({
     db: new DatabaseSync(":memory:"),
-    authenticate: () => ({ client: "web", id: A, role: "hr" }),
+    authenticate: () => ({ client: "web", id: caller, role: "hr" }),
     log: () => {},
   });
+  const person = { name: "A", email: "a@example.com" };
+  caller = (await signedIn.system((tx) => tx.User.create(person))).id;
   const post = (body: unknown) =>
     signedIn.call({
       method: "POST",
@@ -270,9 +338,10 @@ test("Hono adapter enforces prefix, 404, 405, 415 and 413 body limits", async ()
   const authedApp = createStaffApp({
     db: new DatabaseSync(":memory:"),
     prefix: "/api",
-    authenticate: () => ({ client: "web", id: A, role: "hr" }),
+    authenticate: () => ({ client: "web", id: caller, role: "hr" }),
     log: () => {},
   });
+  caller = (await authedApp.system((tx) => tx.User.create(person))).id;
   const tooBig = await authedApp.hono.fetch(
     new Request("http://vard.local/api/views/employee.list", {
       method: "POST",
@@ -324,6 +393,46 @@ test("a handler finds rows by comparison, in an order, and counts them", async (
     count: [4, 1],
   });
 
+  // A time is compared as the time it is, whatever zone it is written in, and a decimal by value.
+  s.db
+    .prepare(`UPDATE "Note" SET "due_at" = ?, "cost" = ?, "kind" = 'memo' WHERE "text" = 'b'`)
+    .run("2027-03-01T09:00:00.000Z", "2.50");
+  s.db.prepare(`UPDATE "Note" SET "cost" = '10.00' WHERE "text" = 'c'`).run();
+  const found: Record<string, unknown> = {};
+  s.hooks.probe = ({ tx }) => {
+    found.noMillis = tx.Note.count({ due_at: "2027-03-01T09:00:00Z" });
+    found.from = tx.Note.count({ due_at: { gte: "2027-03-01T09:00:00Z" } });
+    found.otherZone = tx.Note.count({ due_at: { lt: "2027-03-01T09:30:00+01:00" } });
+    found.sameInstant = tx.Note.count({ due_at: "2027-03-01T10:00:00+01:00" });
+    found.decimal = tx.Note.count({ cost: { gte: "2.5" } });
+    found.sum = [tx.Note.sum("cost"), tx.Note.sum("cost", { text: "a" }), tx.Note.sum("version")];
+    found.kind = tx.Note.count({ kind: "memo" });
+  };
+  assert.equal((await s.post(A, "/commands/note.probe")).status, 200, s.logged.join("\n"));
+  assert.deepEqual(found, {
+    noMillis: 1,
+    from: 1,
+    otherZone: 0,
+    sameInstant: 1,
+    decimal: 2,
+    sum: ["12.50", "0.00", 4],
+    kind: 1,
+  });
+  // A value that is not of the type of the field is a mistake, and never a comparison of texts.
+  for (const [match, said] of [
+    [{ due_at: { lt: "soon" } }, /got "soon" for due_at/],
+    [{ due_at: "2027-03-01T09:00:00" }, /got "2027-03-01T09:00:00" for due_at/],
+    [{ kind: "letter" }, /got "letter" for kind/],
+    [{ cost: 2.5 }, /got 2.5 for cost/],
+  ] as const) {
+    s.hooks.probe = ({ tx }) => tx.Note.find(match);
+    assert.equal((await s.post(A, "/commands/note.probe")).status, 500);
+    assert.match(s.logged.join("\n"), said);
+  }
+  s.hooks.probe = ({ tx }) => tx.Note.sum("text");
+  assert.equal((await s.post(A, "/commands/note.probe")).status, 500);
+  assert.match(s.logged.join("\n"), /Note.text is not a number/);
+
   // A value that is undefined would match every row if it were left out, so it is a mistake.
   s.hooks.probe = ({ tx }) => tx.Note.find({ owner_id: undefined });
   assert.equal((await s.post(A, "/commands/note.probe")).status, 500);
@@ -335,14 +444,167 @@ test("a handler finds rows by comparison, in an order, and counts them", async (
   assert.match(s.logged.join("\n"), /note.probe cannot read Team/);
 });
 
-test("a caller who is not a stored User is told so, and the log says why", async () => {
+test("a caller who is not a stored User is nobody, for a view as for a command", async () => {
   const s = setup();
   const stranger = "00000000-0000-7000-8000-0000000000ff";
-  const reply = await s.post(stranger, "/commands/team.add", { name: "new" });
-  assert.deepEqual([reply.status, reply.json.code], [422, "ReferenceViolation"]);
-  assert.equal(reply.json.detail, "The caller is not a stored user.");
+  for (const [path, body] of [
+    ["/commands/team.add", { name: "new" }],
+    ["/views/note.list", {}],
+  ] as const) {
+    const reply = await s.post(stranger, path, body);
+    assert.deepEqual([reply.status, reply.json.code], [401, "Unauthorized"]);
+    // The answer does not say why. The log does.
+    assert.equal(reply.json.detail, "Unknown caller.");
+  }
   assert.match(s.logged.join("\n"), /is not a row in User/);
   assert.equal((await s.post(A, "/commands/team.add", { name: "new" })).status, 200);
+  // A user who is deleted is no caller any more, though the credentials are as before.
+  assert.equal((await s.post(A, "/commands/user.remove", { user_id: B })).status, 200);
+  assert.equal((await s.post(B, "/views/note.list")).status, 401);
+});
+
+test("the log says which part of what authenticate returned the service does not have", async () => {
+  const said: string[] = [];
+  const ask = async (credentials: unknown) => {
+    const app = createApp({
+      doc,
+      db: new DatabaseSync(":memory:"),
+      authenticate: () => credentials as never,
+      log: (entry) => said.push(`${entry.level} ${entry.event}: ${entry.reason}`),
+      handlers: {},
+    });
+    const reply = await app.call({
+      method: "POST",
+      path: "/views/note.list",
+      headers: { "content-type": "application/json" },
+      body: Buffer.from("{}"),
+    });
+    assert.deepEqual([reply.status, (reply.json as any).detail], [401, "Unknown caller."]);
+    return said.at(-1);
+  };
+  assert.match(
+    (await ask({ client: "wep", id: A, role: "member" }))!,
+    /error unknown_caller: .*the client "wep". The service has: web\./,
+  );
+  assert.match(
+    (await ask({ client: "web", id: A, role: "boss" }))!,
+    /the role "boss". The service has: member\./,
+  );
+  assert.match((await ask({ client: "web", id: "7", role: "member" }))!, /the id "7"/);
+  assert.match(
+    (await ask({ client: "web", id: A, role: "member" }))!,
+    /info unknown_caller: .*not a row in User/,
+  );
+});
+
+test("the application reads and writes stored rows itself, all or nothing", async () => {
+  const s = setup();
+  const team = await s.app.system((tx) => tx.Team.create({ name: "made at start" }));
+  assert.equal(team.version, 1);
+  assert.equal(await s.app.system((tx) => tx.Team.count()), 2);
+  // What is stored is checked as for a handler, and a failure leaves nothing behind.
+  await assert.rejects(
+    s.app.system((tx) => {
+      tx.Team.create({ name: "gone again" });
+      tx.Team.create({ name: 5 });
+    }),
+    /name: Must be a text\./,
+  );
+  assert.equal(await s.app.system((tx) => tx.Team.count()), 2);
+  await assert.rejects(
+    s.app.system((tx) => tx.Team.create({ nam: "x" })),
+    /Team has no field nam/,
+  );
+  await assert.rejects(
+    s.app.system(async () => {}),
+    /must not be async/,
+  );
+});
+
+test("authenticate can read stored rows, and cannot write them", async () => {
+  const db = new DatabaseSync(":memory:");
+  let tried: unknown;
+  const app = createApp({
+    doc,
+    db,
+    authenticate: async (_req, read) => {
+      const user = await read((tx) => tx.User.find({ email: "a@example.com" })[0]);
+      try {
+        await read((tx) => tx.User.delete(user.id));
+      } catch (err) {
+        tried = err;
+      }
+      return { client: "web", id: user.id, role: "member" };
+    },
+    log: () => {},
+    handlers: {},
+  });
+  await app.system((tx) => tx.User.create({ name: "A", email: "a@example.com" }));
+  const reply = await app.call({
+    method: "POST",
+    path: "/views/note.list",
+    headers: { "content-type": "application/json" },
+    body: Buffer.from("{}"),
+  });
+  assert.equal(reply.status, 200);
+  assert.match(String(tried), /authenticate cannot delete User/);
+});
+
+test("a clock that gives something else than a time with a zone is a mistake", async () => {
+  for (const [given, stored] of [
+    ["2027-03-01T08:00:00Z", "2027-03-01T08:00:00.000Z"],
+    ["2027-03-01T09:00:00+01:00", "2027-03-01T08:00:00.000Z"],
+  ] as const) {
+    const app = createApp({
+      doc,
+      db: new DatabaseSync(":memory:"),
+      authenticate: () => null,
+      now: () => given,
+      handlers: {},
+    });
+    assert.equal((await app.system((tx) => tx.Team.create({ name: "t" }))).created_at, stored);
+  }
+  const app = createApp({
+    doc,
+    db: new DatabaseSync(":memory:"),
+    authenticate: () => null,
+    now: () => "yesterday",
+    handlers: {},
+  });
+  await assert.rejects(
+    app.system((tx) => tx.Team.count()),
+    /The clock "now" gave "yesterday"/,
+  );
+});
+
+test("a port that is not set up is found when the application starts", () => {
+  const withPort = {
+    ...doc,
+    ports: { Mail: { methods: { send: { input: {}, output: {} } } } },
+  };
+  const start = (ports?: Record<string, Record<string, () => void>>) =>
+    createApp({
+      doc: withPort,
+      db: new DatabaseSync(":memory:"),
+      authenticate: () => null,
+      handlers: {},
+      ports,
+    });
+  assert.throws(() => start(), /The port Mail\.send is not set up/);
+  assert.throws(() => start({ Mail: {} }), /The port Mail\.send is not set up/);
+  start({ Mail: { send() {} } });
+});
+
+test("a unique conflict names the field", async () => {
+  const s = setup();
+  await assert.rejects(
+    s.app.system((tx) => tx.User.create({ name: "again", email: `${A}@example.com` })),
+    (err: any) => {
+      assert.equal(err.code, "UniqueConflict");
+      assert.equal(err.detail, "email: A value that must be unique is already in use.");
+      return true;
+    },
+  );
 });
 
 test("what authenticate returns is checked", async () => {
@@ -400,4 +662,16 @@ test("a database from another version of the document is refused, with what diff
     db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE name = 'Note'`).get()?.n,
     0,
   );
+});
+
+test("a row with a value that its enum no longer has stops the start, and is named", () => {
+  const db = new DatabaseSync(":memory:");
+  const start = () => createApp({ doc, db, authenticate: () => null, log: () => {}, handlers: {} });
+  start();
+  db.exec(`INSERT INTO "Note" ("id", "created_at", "updated_at", "version", "text", "kind")
+    VALUES ('1', '${AT}', '${AT}', 1, 'loose', 'letter'), ('2', '${AT}', '${AT}', 1, 'loose', 'letter'),
+           ('3', '${AT}', '${AT}', 1, 'loose', 'memo'), ('4', '${AT}', '${AT}', 1, 'loose', NULL)`);
+  assert.throws(start, /Note\.kind is "letter" in 2 row\(s\), and Kind has no such value\./);
+  db.exec(`UPDATE "Note" SET "kind" = 'draft' WHERE "kind" = 'letter'`);
+  start();
 });

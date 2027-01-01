@@ -14,6 +14,8 @@ export type FileDescription = Omit<FileInfo, "id">;
 
 export type Role = "employee" | "hr";
 export type ClientName = "web" | "assistant";
+/** The clients a caller signs in through. The others are for callers without credentials. */
+export type SignedInClient = "web" | "assistant";
 export type ActorKind = "user" | "agent";
 export interface Actor {
   /** The id of the caller's User row, or null for an anonymous caller. */
@@ -43,6 +45,11 @@ export interface UserWrite {
   email: string;
   name: string;
 }
+/** A new User: the fields it must have, and the ones that get a default or null. */
+export interface UserValues {
+  email: string;
+  name: string;
+}
 export interface DepartmentRow {
   id: string;
   created_at: string;
@@ -57,6 +64,12 @@ export interface DepartmentWrite {
   name: string;
   code: string;
   manager_id: string | null;
+}
+/** A new Department: the fields it must have, and the ones that get a default or null. */
+export interface DepartmentValues {
+  name: string;
+  code: string;
+  manager_id?: string | null;
 }
 /** One person's job. The User is the login. */
 export interface EmployeeRow {
@@ -89,6 +102,19 @@ export interface EmployeeWrite {
   confidential: boolean;
   national_id: string | null;
 }
+/** A new Employee: the fields it must have, and the ones that get a default or null. */
+export interface EmployeeValues {
+  user_id: string;
+  department_id: string;
+  name: string;
+  title?: string | null;
+  phone?: string | null;
+  salary: string;
+  hired_on: string;
+  active?: boolean;
+  confidential?: boolean;
+  national_id?: string | null;
+}
 export interface PayslipRow {
   id: string;
   created_at: string;
@@ -104,12 +130,32 @@ export interface PayslipWrite {
   period: string;
   amount: string;
 }
+/** A new Payslip: the fields it must have, and the ones that get a default or null. */
+export interface PayslipValues {
+  employee_id: string;
+  period: string;
+  amount: string;
+}
 export interface Rows {
   User: UserRow;
   Department: DepartmentRow;
   Employee: EmployeeRow;
   Payslip: PayslipRow;
 }
+export interface Writes {
+  User: UserWrite;
+  Department: DepartmentWrite;
+  Employee: EmployeeWrite;
+  Payslip: PayslipWrite;
+}
+export interface Values {
+  User: UserValues;
+  Department: DepartmentValues;
+  Employee: EmployeeValues;
+  Payslip: PayslipValues;
+}
+/** The fields that the runtime sets. A test may give them to `t.seed`. */
+export type SystemField = "id" | "created_at" | "updated_at" | "version" | "created_by_id";
 
 // --- Views ------------------------------------------------------------------
 
@@ -172,20 +218,29 @@ export type PayslipListItem = {
 };
 export interface PayslipListParams {}
 export interface Views {
-  "employee.list": { params: EmployeeListParams; item: EmployeeListItem; sort: "name" | "title" | "salary" | "hired_on"; count: true };
-  "employee.me": { params: EmployeeMeParams; item: EmployeeMeItem; sort: never; count: false };
-  "employee.notTitled": { params: EmployeeNotTitledParams; item: EmployeeNotTitledItem; sort: "name"; count: false };
-  "employee.wellPaidPeers": { params: EmployeeWellPaidPeersParams; item: EmployeeWellPaidPeersItem; sort: "name"; count: false };
-  "department.list": { params: DepartmentListParams; item: DepartmentListItem; sort: "name"; count: false };
-  "payslip.list": { params: PayslipListParams; item: PayslipListItem; sort: "period"; count: false };
+  "employee.list": { params: EmployeeListParams; needs_params: false; item: EmployeeListItem; sort: "name" | "title" | "salary" | "hired_on"; count: true };
+  "employee.me": { params: EmployeeMeParams; needs_params: false; item: EmployeeMeItem; sort: never; count: false };
+  "employee.notTitled": { params: EmployeeNotTitledParams; needs_params: true; item: EmployeeNotTitledItem; sort: "name"; count: false };
+  "employee.wellPaidPeers": { params: EmployeeWellPaidPeersParams; needs_params: true; item: EmployeeWellPaidPeersItem; sort: "name"; count: false };
+  "department.list": { params: DepartmentListParams; needs_params: false; item: DepartmentListItem; sort: "name"; count: false };
+  "payslip.list": { params: PayslipListParams; needs_params: false; item: PayslipListItem; sort: "period"; count: false };
 }
-export interface ViewRequest<V extends keyof Views> {
-  params?: Views[V]["params"];
+/** What a client sends to a view. `params` must be there when the view has one that is needed. */
+export type ViewRequest<V extends keyof Views> = (Views[V]["needs_params"] extends true
+  ? { params: Views[V]["params"] }
+  : { params?: Views[V]["params"] }) & {
+  /** Each field needs its `dir`. Only the fields the view offers can be used. */
   sort_by?: { field: Views[V]["sort"]; dir: "asc" | "desc" }[];
   limit?: number;
   cursor?: string;
+  /** Asks for `page_info.total`: the number of rows on all pages. */
   count?: Views[V]["count"] extends true ? boolean : false;
-}
+};
+/** The request of a view may be left out only when the view needs no param. */
+export type ViewArgs<V extends keyof Views> = Views[V]["needs_params"] extends true
+  ? [request: ViewRequest<V>]
+  : [request?: ViewRequest<V>];
+/** The answer of a view: the rows are in `items`. */
 export interface ViewPage<V extends keyof Views> {
   items: Views[V]["item"][];
   page_info: { has_more: boolean; next_cursor: string | null; total?: number };
@@ -216,11 +271,13 @@ export interface Compare<T> {
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-interface Reads<R> {
+export interface Reads<R, Numbers extends keyof R = never> {
   get(id: string): R | null;
   /**
-   * The rows that match every given field. They come in the order of `sort_by` and then by id,
-   * and rows without a value come last. For the highest number: sort descending with limit 1.
+   * The rows that match every given field: all of them, unless `limit` is given. They come in
+   * the order of `sort_by` and then by id, and rows without a value come last. For the highest
+   * number: sort descending with limit 1. A date or a time is compared as the time it is,
+   * whatever zone it is written in.
    */
   find(
     match?: Match<R>,
@@ -228,12 +285,15 @@ interface Reads<R> {
   ): R[];
   /** How many rows match. */
   count(match?: Match<R>): number;
+  /** The total of a number field over the rows that match. Decimals are added exactly. */
+  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
   create(values: Pick<W, Required> & Partial<Pick<W, Optional>>): R;
 }
 interface Updates<R, W, Fields extends keyof W> {
+  /** A field that is left out, or is `undefined`, stays as it is. `null` empties it. */
   update(id: string, patch: Partial<Pick<W, Fields>>): R;
 }
 interface Deletes {
@@ -265,7 +325,7 @@ export interface EmployeeUpdateProfileContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "phone">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "phone">;
   };
 }
 export type EmployeeUpdateProfileHandler = (
@@ -295,7 +355,7 @@ export interface EmployeeChangeSalaryContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "salary">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "salary">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
@@ -333,9 +393,12 @@ export interface EmployeeHireContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
   };
-  /** Stops the command. Nothing is stored. */
+  /**
+     * Stops the command: it throws, and nothing is stored. `detail` is the text the user reads.
+     * Write `return ctx.fail(...)`, so that TypeScript knows that the code after it is not reached.
+     */
   fail(code: "HiredTooEarly", detail?: string): never;
 }
 export type EmployeeHireHandler = (
@@ -362,7 +425,7 @@ export interface DepartmentRenameContext {
   target: DepartmentRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Department: Reads<DepartmentRow> & Updates<DepartmentRow, DepartmentWrite, "name">;
+    Department: Reads<DepartmentRow, "version"> & Updates<DepartmentRow, DepartmentWrite, "name">;
   };
 }
 export type DepartmentRenameHandler = (
@@ -388,7 +451,7 @@ export interface ProbeOverreachContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeOverreachHandler = (
@@ -414,7 +477,7 @@ export interface ProbeCreateOutsideWritesContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeCreateOutsideWritesHandler = (
@@ -442,7 +505,7 @@ export interface ProbeSetTitleContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeSetTitleHandler = (
@@ -467,11 +530,14 @@ export interface ProbeFailAfterWriteContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
-  /** Stops the command. Nothing is stored. */
+  /**
+     * Stops the command: it throws, and nothing is stored. `detail` is the text the user reads.
+     * Write `return ctx.fail(...)`, so that TypeScript knows that the code after it is not reached.
+     */
   fail(code: "Stopped", detail?: string): never;
 }
 export type ProbeFailAfterWriteHandler = (
@@ -496,7 +562,7 @@ export interface ProbeUndeclaredErrorContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeUndeclaredErrorHandler = (
@@ -573,6 +639,7 @@ export interface Commands {
   "probe.undeclaredError": { body: ProbeUndeclaredErrorBody; output: ProbeUndeclaredErrorOutput; errors: never };
   "probe.values": { body: ProbeValuesBody; output: ProbeValuesOutput; errors: never };
 }
+/** The answer of a command: its output is in `data`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
@@ -621,6 +688,57 @@ export interface UploadedFile {
 }
 export interface FileInputs {}
 export interface FileFields {}
+/** The stored rows of every entity, without policies, for reading. */
+export interface StoredRows {
+  User: Reads<UserRow, "version">;
+  Department: Reads<DepartmentRow, "version">;
+  Employee: Reads<EmployeeRow, "version" | "salary">;
+  Payslip: Reads<PayslipRow, "version" | "amount">;
+}
+/** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
+export type SystemRows = {
+  [E in keyof Rows]: StoredRows[E] & {
+    /** Fields that are left out get their default, otherwise null. */
+    create(values: Values[E]): Rows[E];
+    /** A field that is left out, or is `undefined`, stays as it is. `null` empties it. */
+    update(id: string, patch: Partial<Writes[E]>): Rows[E];
+    /** Rows that refer to this one follow their on_delete. */
+    delete(id: string): void;
+  };
+};
+/**
+ * Every code an answer can have when a request is refused: those of the standard, and the errors
+ * that the commands of this service declare. What each means is in
+ * node_modules/vard-format/spec/4-http.md.
+ */
+export type ErrorCode =
+  | "BadRequest"
+  | "ClientNotAllowed"
+  | "ConstraintViolation"
+  | "FileTooLarge"
+  | "Forbidden"
+  | "IdempotencyConflict"
+  | "IdempotencyKeyReused"
+  | "InternalError"
+  | "InvalidCursor"
+  | "InvalidFile"
+  | "InvalidIdempotencyKey"
+  | "InvalidOption"
+  | "InvariantViolation"
+  | "MethodNotAllowed"
+  | "MissingIdempotencyKey"
+  | "NotFound"
+  | "OptionArchived"
+  | "ReferenceViolation"
+  | "Unauthorized"
+  | "UniqueConflict"
+  | "UnknownOperation"
+  | "UnsupportedMediaType"
+  | "ValidationError"
+  | "VersionConflict"
+  | "PayloadTooLarge"
+  | "HiredTooEarly"
+  | "Stopped";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

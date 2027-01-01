@@ -111,6 +111,18 @@ export function schemaDrift(db: DatabaseSync, doc: Doc): string[] {
         const [is, says] = field.nullable ? ["cannot", "can"] : ["can", "cannot"];
         out.push(`${entity}.${name} ${is} be empty in the database, and ${says} in the document.`);
       }
+      // A value that was removed from an enum must not stay in the rows: views would return it.
+      const values: string[] | undefined = doc.types?.[field.type]?.values;
+      if (values && column.type === "TEXT") {
+        const known = values.map((_, i) => `:v${i}`).join(", ");
+        const sql = `SELECT ${q(name)} AS "value", COUNT(*) AS "n" FROM ${q(entity)} WHERE ${q(name)} IS NOT NULL AND ${q(name)} NOT IN (${known}) GROUP BY ${q(name)}`;
+        const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
+        for (const row of db.prepare(sql).all(params) as Record<string, any>[]) {
+          out.push(
+            `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${field.type} has no such value. Give the rows another value.`,
+          );
+        }
+      }
     }
     for (const column of stored) {
       if (!Object.hasOwn(fields, column.name)) {
@@ -121,16 +133,34 @@ export function schemaDrift(db: DatabaseSync, doc: Doc): string[] {
   return out;
 }
 
+/** Where the database is, when it is a file. */
+export function databaseFile(db: DatabaseSync): string | null {
+  try {
+    return (db as unknown as { location?: () => string | null }).location?.() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** What to tell the one who starts a service on a database of an earlier document. */
+export function driftMessage(db: DatabaseSync, drift: string[]): string {
+  const file = databaseFile(db);
+  return [
+    `The database${file ? ` ${file}` : ""} was made from another version of the document:`,
+    ...drift.map((d) => `  ${d}`),
+    "The runtime makes the tables that are missing, and never changes one.",
+    "- A database for development: remove the file, and it is made again when the server starts.",
+    "- A database with rows to keep: take a copy of the file, and change the tables to match.",
+    "  How, and what to think of, is in node_modules/vard-app/docs/changing-a-service.md.",
+  ].join("\n");
+}
+
 /** Functions that the generated SQL uses for what SQLite cannot do the way the standard says. */
 export function prepareDatabase(db: DatabaseSync, doc: Doc): void {
   db.exec("PRAGMA foreign_keys = ON;");
   // A table that exists is never changed, so one from an earlier document must be found here.
   const drift = schemaDrift(db, doc);
-  if (drift.length) {
-    throw new Error(
-      `The database was made from another version of the document:\n${drift.map((d) => `  ${d}`).join("\n")}\nThe runtime makes the tables that are missing, and never changes one. Change the tables to match, or start with an empty database.`,
-    );
-  }
+  if (drift.length) throw new Error(driftMessage(db, drift));
   db.exec(schemaSql(doc));
   const fn = (name: string, f: (...args: any[]) => unknown) =>
     db.function(name, { deterministic: true }, f as never);

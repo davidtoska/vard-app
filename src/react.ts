@@ -176,7 +176,9 @@ export function useVardView<V extends ViewName>(
         const payload = cursor
           ? { ...(requestRef.current ?? {}), cursor }
           : (requestRef.current ?? {});
-        const page = await client.view(name, payload as ViewRequest<V>);
+        // The hook takes any request, so the check that a needed param is there is left to it.
+        const view = client.view as (name: V, body: ViewRequest<V>) => Promise<ViewPage<V>>;
+        const page = await view(name, payload as ViewRequest<V>);
         if (reqId !== reqIdRef.current) return null;
         setData((prev) =>
           append && prev
@@ -398,8 +400,9 @@ export const UI_APP = `import { useMemo, useState } from "react";
 import { createClient } from "../gen/client.ts";
 import { App as Screens } from "../gen/ui/app.tsx";
 
-// This file is yours. The screens are generated from vard-ui.json: change them there.
-// Replace the development sign-in below with your own before anyone else can reach the service.
+// This file is yours. The screens are generated from interface.vard-ui.ts: change them there, and
+// run "npm run gen". Replace the development sign-in below with your own before anyone else can
+// reach the service.
 export function App() {
   const [actor, setActor] = useState(() => localStorage.getItem("vard-dev-actor") ?? "");
   const client = useMemo(
@@ -412,8 +415,9 @@ export function App() {
     [actor],
   );
   const signIn = () => {
+    // "npm run dev:api" prints a line to paste here, for the first user.
     const answer = window.prompt(
-      'Vard-Dev-Actor (needs VARD_DEV_AUTH=1): {"client":"web","id":"<a User id>","role":"<a role>"}',
+      'Development sign-in. Paste the line that "npm run dev:api" printed: {"client":"...","id":"<a User id>","role":"<a role>"}',
       actor,
     );
     if (answer === null) return;
@@ -441,22 +445,22 @@ body {
  * The start files of web/, written once with the first screens. They belong to the step that
  * writes the screens: without an interface an app has no web/ from the generator.
  */
-export function webScaffold(doc: Doc): Record<string, string> {
+export function webScaffold(doc: Doc, language = "en"): Record<string, string> {
   const name = doc.service.name as string;
   return {
     "vite.config.ts": `import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+// Where "npm run dev:api" answers. It follows PORT, as src/main.ts does.
+const api = \`http://localhost:\${process.env.PORT ?? 3000}\`;
+
 export default defineConfig({
   root: fileURLToPath(new URL("./web", import.meta.url)),
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: {
-      "/api": "http://localhost:3000",
-      "/health": "http://localhost:3000",
-    },
+    proxy: { "/api": api, "/health": api },
   },
   build: {
     outDir: fileURLToPath(new URL("./dist/web", import.meta.url)),
@@ -465,7 +469,7 @@ export default defineConfig({
 });
 `,
     "web/index.html": `<!doctype html>
-<html lang="en">
+<html lang="${language}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
