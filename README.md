@@ -12,17 +12,19 @@ The stack is chosen for you. That is the point: the one who needs an app, often 
 
 ## Start an app
 
-You need Node.js 22.18 or newer, and pnpm.
+You need Node.js 22.18 or newer. Nothing else.
 
 ```sh
 mkdir my-app && cd my-app
-pnpm init
-pnpm add -D github:davidtoska/vard-app
-pnpm vard-app new        # the packages an app needs, and AGENTS.md: the guide of the app
-pnpm install
+npm init -y
+npm install -D github:davidtoska/vard-app
+npx vard-app new         # the packages an app needs, and AGENTS.md: the guide of the app
+npm install
 ```
 
-Then you write in four places, in this order, and run `pnpm gen` after the first and the third:
+The first install takes a minute or two: npm builds vard-app and two of its libraries from their sources.
+
+Then you write in four places, in this order, and run `npm run gen` after the first and the third:
 
 | | You write | In |
 |---|---|---|
@@ -32,10 +34,10 @@ Then you write in four places, in this order, and run `pnpm gen` after the first
 | 4 | The look | `web/styles.css` |
 
 ```sh
-pnpm gen        # checks the service and the screens, and writes everything generated
-pnpm check      # generated files up to date, types, tests
-pnpm dev:api    # the server, on port 3000
-pnpm dev:web    # the screens, on port 5173
+npm run gen        # checks the service and the screens, and writes everything generated
+npm run check      # generated files up to date, types, tests
+npm run dev:api    # the server, on port 3000
+npm run dev:web    # the screens, on port 5173
 ```
 
 The eight steps behind this, what is written when, and where a change starts are in [the workflow](docs/workflow.md).
@@ -46,6 +48,7 @@ The eight steps behind this, what is written when, and where a change starts are
 vard-app new [folder]     Starts an app in the folder: the packages it needs, and a guide.
 vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
 vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+vard-app dev [folder]     Runs the server for development: a request says itself who it is from.
 ```
 
 ## What it builds on

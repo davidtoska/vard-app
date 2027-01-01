@@ -690,7 +690,7 @@ export function startFiles(name: string, version: string): Record<string, string
           // One command for the steps that are generated, so that nobody has to know their order.
           gen: "vard-app gen",
           check: 'vard-app check && tsc --noEmit && node --test "test/*.test.ts"',
-          "dev:api": "VARD_DEV_AUTH=1 node src/main.ts",
+          "dev:api": "vard-app dev",
           "dev:web": "vite",
           "build:web": "vite build",
           start: "node src/main.ts",
@@ -742,8 +742,6 @@ export function startFiles(name: string, version: string): Record<string, string
       2,
     )}\n`,
     ".gitignore": "node_modules/\ndata/\ndist/\n",
-    // Lets a script set a variable before its command on Windows too, as dev:api does.
-    ".npmrc": "shell-emulator=true\n",
   };
 }
 

@@ -15,6 +15,7 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
   vard-app new [folder]     Starts an app in the folder: the packages it needs, and a guide.
   vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
   vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+  vard-app dev [folder]     Runs the server for development: a request says itself who it is from.
 
   You write service.vard.ts, the handlers in src/handlers, interface.vard-ui.ts and
   web/styles.css. gen writes the rest: vard.json, service.ts, vard-ui.json and gen/, and once
@@ -289,11 +290,28 @@ function newApp(args: string[]): number {
   return 0;
 }
 
+/**
+ * The server of the app with the switch for development on, as src/auth.ts describes it. The same
+ * on every system: a script cannot set a variable before its command on Windows.
+ */
+function dev(args: string[]): number {
+  const dir = resolve(args[0] ?? ".");
+  if (!existsSync(join(dir, "src/main.ts"))) {
+    console.error(`There is no src/main.ts in ${dir}. Run "vard-app gen" there first.`);
+    return 2;
+  }
+  const env = { ...process.env, VARD_DEV_AUTH: "1" };
+  return (
+    spawnSync(process.execPath, ["src/main.ts"], { cwd: dir, env, stdio: "inherit" }).status ?? 1
+  );
+}
+
 export function main(args: string[]): number {
   const [command, ...rest] = args;
   if (command === "new") return newApp(rest);
   if (command === "gen") return flow(rest, false);
   if (command === "check") return flow(rest, true);
+  if (command === "dev") return dev(rest);
   if (command === "generate") return generateApp(rest);
   const help = command === undefined || command === "--help" || command === "-h";
   (help ? console.log : console.error)(USAGE);

@@ -276,7 +276,7 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
       quiet(() => main(["new", out])),
       0,
     );
-    for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore", ".npmrc"]) {
+    for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore"]) {
       assert.ok(existsSync(join(out, file)), file);
     }
     // Nothing is generated before there is a service, and the answer says what to write.
@@ -321,7 +321,8 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
       2,
     );
   } finally {
-    rmSync(out, { recursive: true });
+    // On Windows a file that was just written can still be held for a moment.
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

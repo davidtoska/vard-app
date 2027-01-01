@@ -14,9 +14,9 @@ flowchart TD
     s6 --> s7["7. Generate the screens<br/>gen/ui/"]:::made
     s7 --> s8["8. Make it look right<br/>web/styles.css"]:::written
   end
-  s4 --> c1{{"pnpm check"}}
+  s4 --> c1{{"npm run check"}}
   c1 --> s5
-  s8 --> c2{{"pnpm check, and look at the app"}}
+  s8 --> c2{{"npm run check, and look at the app"}}
   c2 -. "data, rules" .-> s1
   c2 -. "behaviour" .-> s4
   c2 -. "screens" .-> s5
@@ -31,21 +31,23 @@ Purple is written by a person or an AI. Green is made by `vard-app gen`, and is 
 
 ```sh
 mkdir my-app && cd my-app
-pnpm init
-pnpm add -D github:davidtoska/vard-app
-pnpm vard-app new        # package.json, tsconfig.json, .npmrc, .gitignore and AGENTS.md
-pnpm install
+npm init -y
+npm install -D github:davidtoska/vard-app
+npx vard-app new         # what package.json lacks, tsconfig.json, .gitignore and AGENTS.md
+npm install
 ```
+
+An app uses npm, which comes with Node.js. npm builds a package from GitHub without asking. pnpm asks for an approval of each one, by the id of its commit.
 
 `AGENTS.md` is the guide of the app, for the person or the AI that writes it. Then:
 
 1. Write the service in `service.vard.ts`. This is step 1.
-2. `pnpm gen`. It writes `vard.json`, `service.ts`, `gen/`, a draft of each handler with a first test, and the start files of the server: steps 2 and 3. There is no `web/` yet.
+2. `npm run gen`. It writes `vard.json`, `service.ts`, `gen/`, a draft of each handler with a first test, and the start files of the server: steps 2 and 3. There is no `web/` yet.
 3. Write the handlers in `src/handlers/`, and the tests in `test/`. This is step 4.
 4. Write the screens in `interface.vard-ui.ts`, with the names in `service.ts`. This is step 5.
-5. `pnpm gen`. It writes `vard-ui.json` and `gen/ui/`, and the first time `vite.config.ts` and `web/`: steps 6 and 7.
+5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`, and the first time `vite.config.ts` and `web/`: steps 6 and 7.
 6. Change the look in `web/styles.css`. This is step 8.
-7. `pnpm check`, and look at the app: `pnpm dev:api` is the server on port 3000, and `pnpm dev:web` the screens on port 5173.
+7. `npm run check`, and look at the app: `npm run dev:api` is the server on port 3000, and `npm run dev:web` the screens on port 5173.
 
 ## The steps
 
@@ -70,7 +72,7 @@ A new round is not a way back. It starts again at an earlier step, and goes the 
 
 ## The commands
 
-`vard-app gen` does steps 2, 3, 6 and 7 for the app in a folder, in that order, and stops at the first that fails. Nobody who writes an app has to know the order. `vard-app check` does the same and writes nothing: it fails when a generated file is not up to date. In an app they are `pnpm gen` and `pnpm check`, and `pnpm check` also runs the types and the tests.
+`vard-app gen` does steps 2, 3, 6 and 7 for the app in a folder, in that order, and stops at the first that fails. Nobody who writes an app has to know the order. `vard-app check` does the same and writes nothing: it fails when a generated file is not up to date. In an app they are `npm run gen` and `npm run check`, and `npm run check` also runs the types and the tests. `vard-app dev` runs the server for development, and is `npm run dev:api`.
 
 What `vard-app gen` runs, for the one who works on the tool:
 
@@ -86,8 +88,8 @@ The application is generated once, last, and with the screens when there are any
 So the loop is short:
 
 1. **Write** in one of the four places.
-2. **`pnpm gen`**.
-3. **`pnpm check`**.
+2. **`npm run gen`**.
+3. **`npm run check`**.
 4. **Look** at the app when a screen has changed.
 5. **Choose where the next round starts**, from the table below.
 
@@ -95,7 +97,7 @@ So the loop is short:
 
 | By | Written every time | Written once, then yours |
 |---|---|---|
-| `vard-app new` | | `package.json`, `tsconfig.json`, `.npmrc`, `.gitignore` and `AGENTS.md` |
+| `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md` |
 | `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts` |
 | `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens and `web/styles.css` for step 8 |
 

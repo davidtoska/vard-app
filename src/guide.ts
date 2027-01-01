@@ -13,19 +13,19 @@ Write them in this order.
 3. \`interface.vard-ui.ts\`: the screens, written with the names in \`service.ts\`.
 4. \`web/styles.css\`: the look. It comes with the first screens.
 
-Run \`pnpm gen\` after a change in 1 or 3. A change starts in the earliest place that owns it: a field, a view, a command or an access rule in 1, what a command does in 2, what a screen shows in 3, colours and sizes in 4.
+Run \`npm run gen\` after a change in 1 or 3. A change starts in the earliest place that owns it: a field, a view, a command or an access rule in 1, what a command does in 2, what a screen shows in 3, colours and sizes in 4.
 
 ## The commands
 
-- \`pnpm gen\`: checks the service and the screens, and writes \`vard.json\`, \`service.ts\`, \`vard-ui.json\` and \`gen/\` again.
-- \`pnpm check\`: fails when a generated file is not up to date, and runs the types and the tests. Run it before you finish.
-- \`pnpm dev:api\` and \`pnpm dev:web\`: the server on port 3000, and the screens on port 5173.
+- \`npm run gen\`: checks the service and the screens, and writes \`vard.json\`, \`service.ts\`, \`vard-ui.json\` and \`gen/\` again.
+- \`npm run check\`: fails when a generated file is not up to date, and runs the types and the tests. Run it before you finish.
+- \`npm run dev:api\` and \`npm run dev:web\`: the server on port 3000, and the screens on port 5173.
 
 ## How to write
 
 - The service: \`node_modules/vard-spec/docs/\`, and the example \`node_modules/vard-spec/examples/tasks/service.vard.ts\`.
 - The screens: \`node_modules/vard-ui-spec/docs/guide.md\`, and the example in \`node_modules/vard-ui-spec/examples/tasks/\`.
-- The types show what a handler and a screen may use. When the editor or \`pnpm gen\` says no, change what you wrote, and never what was generated.
+- The types show what a handler and a screen may use. When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
 ## Rules
 
