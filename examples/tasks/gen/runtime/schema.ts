@@ -86,9 +86,52 @@ export function schemaSql(doc: Doc): string {
   return parts.join("\n");
 }
 
+/**
+ * How the tables that are already in the database differ from the document: columns, their types
+ * and whether they can be empty. A table that is not there yet is no difference: it is made.
+ */
+export function schemaDrift(db: DatabaseSync, doc: Doc): string[] {
+  const out: string[] = [];
+  for (const entity of Object.keys(doc.entities)) {
+    const stored = db.prepare(`PRAGMA table_info(${q(entity)})`).all() as Record<string, any>[];
+    if (stored.length === 0) continue;
+    const fields = entityFields(doc, entity) as Record<string, any>;
+    for (const [name, field] of Object.entries(fields)) {
+      const column = stored.find((c) => c.name === name);
+      if (!column) {
+        out.push(`${entity}.${name} is not in the database.`);
+        continue;
+      }
+      const type = sqlType(field);
+      if (column.type !== type) {
+        out.push(
+          `${entity}.${name} is ${column.type} in the database, and ${type} in the document.`,
+        );
+      }
+      if (name !== "id" && Boolean(column.notnull) === Boolean(field.nullable)) {
+        const [is, says] = field.nullable ? ["cannot", "can"] : ["can", "cannot"];
+        out.push(`${entity}.${name} ${is} be empty in the database, and ${says} in the document.`);
+      }
+    }
+    for (const column of stored) {
+      if (!Object.hasOwn(fields, column.name)) {
+        out.push(`${entity}.${column.name} is in the database, and not in the document.`);
+      }
+    }
+  }
+  return out;
+}
+
 /** Functions that the generated SQL uses for what SQLite cannot do the way the standard says. */
 export function prepareDatabase(db: DatabaseSync, doc: Doc): void {
   db.exec("PRAGMA foreign_keys = ON;");
+  // A table that exists is never changed, so one from an earlier document must be found here.
+  const drift = schemaDrift(db, doc);
+  if (drift.length) {
+    throw new Error(
+      `The database was made from another version of the document:\n${drift.map((d) => `  ${d}`).join("\n")}\nThe runtime makes the tables that are missing, and never changes one. Change the tables to match, or start with an empty database.`,
+    );
+  }
   db.exec(schemaSql(doc));
   const fn = (name: string, f: (...args: any[]) => unknown) =>
     db.function(name, { deterministic: true }, f as never);

@@ -1,0 +1,151 @@
+{
+  "format": "vard-ui/1",
+  "interface": { "id": "tasks_web", "name": "Tasks", "version": "1.0.0" },
+  "service": { "id": "tasks", "version": "1.0.0" },
+  "client": "web",
+  "languages": ["en", "nb"],
+  "start": "projects",
+  "navigation": [{ "screen": "projects", "label": { "en": "Projects", "nb": "Prosjekter" }, "icon": "folder" }],
+  "enums": {
+    "TaskStatus": {
+      "todo": { "en": "To do", "nb": "Ikke startet" },
+      "in_progress": { "en": "In progress", "nb": "Pågår" },
+      "done": { "en": "Done", "nb": "Ferdig" }
+    }
+  },
+  "screens": {
+    "projects": {
+      "title": { "en": "Projects", "nb": "Prosjekter" },
+      "root": "list",
+      "components": {
+        "list": {
+          "type": "list",
+          "view": "project.list",
+          "columns": [{ "field": "name" }, { "field": "private", "label": "Private" }],
+          "sort": [{ "field": "name", "dir": "asc" }],
+          "open": { "screen": "project", "params": { "project_id": { "field": "id" } } },
+          "empty": "No projects yet."
+        }
+      }
+    },
+    "project": {
+      "title": "Tasks",
+      "params": { "project_id": { "type": "uuid" } },
+      "root": "page",
+      "components": {
+        "page": { "type": "group", "children": ["back", "tasks", "new_task"] },
+        "back": { "type": "link", "label": "All projects", "icon": "back", "to": { "screen": "projects" } },
+        "tasks": {
+          "type": "list",
+          "view": "task.list",
+          "params": { "project_id": { "param": "project_id" } },
+          "filters": ["status"],
+          "columns": [
+            { "field": "title" },
+            { "field": "status" },
+            { "field": "due_on", "label": "Due" },
+            { "field": "assignee.name", "label": "Assignee" },
+            { "field": "label.label", "label": "Label" }
+          ],
+          "sort": [{ "field": "due_on", "dir": "asc" }],
+          "density": "compact",
+          "open": { "screen": "task", "params": { "task_id": { "field": "id" } } },
+          "row_actions": ["finish"]
+        },
+        "finish": {
+          "type": "action",
+          "command": "task.setStatus",
+          "label": "Done",
+          "icon": "check",
+          "values": {
+            "task_id": { "field": "id" },
+            "expected_version": { "field": "version" },
+            "status": { "value": "done" }
+          }
+        },
+        "new_task": {
+          "type": "form",
+          "command": "task.create",
+          "title": "New task",
+          "fields": [
+            { "input": "title" },
+            { "input": "due_on", "label": "Due", "help": "Leave it empty when there is no date." },
+            {
+              "input": "assignee_id",
+              "label": "Assignee",
+              "options": { "view": "user.list", "value": "id", "label": "name" }
+            },
+            { "input": "label_id", "label": "Label" }
+          ],
+          "values": { "project_id": { "param": "project_id" } },
+          "submit": "Add",
+          "emphasis": "primary",
+          "after": { "screen": "task", "params": { "task_id": { "output": "task_id" } } }
+        }
+      }
+    },
+    "task": {
+      "title": "Task",
+      "params": { "task_id": { "type": "uuid" } },
+      "root": "tabs",
+      "components": {
+        "tabs": { "type": "group", "layout": "tabs", "children": ["about", "files"] },
+        "about": { "type": "group", "title": "About", "children": ["task"] },
+        "task": {
+          "type": "detail",
+          "view": "task.get",
+          "params": { "task_id": { "param": "task_id" } },
+          "fields": [
+            { "field": "title" },
+            { "field": "status" },
+            { "field": "due_on", "label": "Due" },
+            { "field": "assignee.name", "label": "Assignee" },
+            { "field": "project.name", "label": "Project" },
+            { "field": "attachment" }
+          ],
+          "actions": ["edit", "to_project", "remove"],
+          "missing": "This task is gone."
+        },
+        "edit": {
+          "type": "form",
+          "command": "task.update",
+          "title": "Change",
+          "fields": [
+            { "input": "title", "initial": { "field": "title" } },
+            { "input": "due_on", "label": "Due", "initial": { "field": "due_on" } },
+            {
+              "input": "assignee_id",
+              "label": "Assignee",
+              "initial": { "field": "assignee_id" },
+              "options": { "view": "user.list", "value": "id", "label": "name" }
+            }
+          ],
+          "values": { "task_id": { "field": "id" }, "expected_version": { "field": "version" } }
+        },
+        "to_project": {
+          "type": "link",
+          "label": "The project",
+          "to": { "screen": "project", "params": { "project_id": { "field": "project_id" } } }
+        },
+        "remove": {
+          "type": "action",
+          "command": "task.delete",
+          "label": "Delete",
+          "icon": "delete",
+          "values": { "task_id": { "param": "task_id" } },
+          "confirm": "Delete this task?",
+          "emphasis": "danger",
+          "after": "back"
+        },
+        "files": { "type": "group", "title": "File", "children": ["note", "attach"] },
+        "note": { "type": "text", "text": "A PDF or a PNG of at most 5 MB.", "tone": "muted" },
+        "attach": {
+          "type": "form",
+          "command": "task.attach",
+          "fields": [{ "input": "attachment" }],
+          "values": { "task_id": { "param": "task_id" } }
+        }
+      }
+    }
+  }
+}

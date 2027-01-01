@@ -1,0 +1,243 @@
+{
+  "format": "vard-ui/1",
+  "interface": {
+    "id": "tasks_web",
+    "name": "Tasks",
+    "version": "0.1.0"
+  },
+  "service": {
+    "id": "tasks",
+    "version": "1.0.0"
+  },
+  "client": "web",
+  "languages": [
+    "en",
+    "nb"
+  ],
+  "start": "projects",
+  "navigation": [
+    {
+      "screen": "projects",
+      "label": {
+        "en": "Projects",
+        "nb": "Prosjekter"
+      },
+      "icon": "folder"
+    }
+  ],
+  "enums": {
+    "TaskStatus": {
+      "todo": {
+        "en": "To do",
+        "nb": "Ikke startet"
+      },
+      "in_progress": {
+        "en": "In progress",
+        "nb": "Pågår"
+      },
+      "done": {
+        "en": "Done",
+        "nb": "Ferdig"
+      }
+    }
+  },
+  "screens": {
+    "projects": {
+      "title": {
+        "en": "Projects",
+        "nb": "Prosjekter"
+      },
+      "root": "project_list_list",
+      "components": {
+        "project_list_list": {
+          "type": "list",
+          "view": "project.list",
+          "open": {
+            "screen": "project",
+            "params": {
+              "project_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": {
+            "en": "No projects yet.",
+            "nb": "Ingen prosjekter ennå."
+          },
+          "columns": [
+            {
+              "field": "name",
+              "label": {
+                "en": "Name",
+                "nb": "Navn"
+              }
+            },
+            {
+              "field": "private",
+              "label": {
+                "en": "Private",
+                "nb": "Privat"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "project": {
+      "title": {
+        "en": "Tasks",
+        "nb": "Oppgaver"
+      },
+      "params": {
+        "project_id": {
+          "type": "uuid"
+        }
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "link",
+            "task_list_list",
+            "task_create_form"
+          ]
+        },
+        "link": {
+          "type": "link",
+          "label": {
+            "en": "All projects",
+            "nb": "Alle prosjekter"
+          },
+          "icon": "back",
+          "to": {
+            "screen": "projects"
+          }
+        },
+        "task_list_list": {
+          "type": "list",
+          "view": "task.list",
+          "params": {
+            "project_id": {
+              "param": "project_id"
+            }
+          },
+          "filters": [
+            "status"
+          ],
+          "density": "compact",
+          "empty": {
+            "en": "No tasks here.",
+            "nb": "Ingen oppgaver her."
+          },
+          "columns": [
+            {
+              "field": "title",
+              "label": {
+                "en": "Task",
+                "nb": "Oppgave"
+              }
+            },
+            {
+              "field": "status",
+              "label": {
+                "en": "Status",
+                "nb": "Status"
+              }
+            },
+            {
+              "field": "due_on",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            },
+            {
+              "field": "assignee.name",
+              "label": {
+                "en": "Assignee",
+                "nb": "Ansvarlig"
+              }
+            },
+            {
+              "field": "cost",
+              "label": {
+                "en": "Cost",
+                "nb": "Kostnad"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "due_on",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "task_set_status_action"
+          ]
+        },
+        "task_set_status_action": {
+          "type": "action",
+          "command": "task.setStatus",
+          "label": {
+            "en": "Done",
+            "nb": "Ferdig"
+          },
+          "icon": "check",
+          "values": {
+            "task_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            },
+            "status": {
+              "value": "done"
+            }
+          }
+        },
+        "task_create_form": {
+          "type": "form",
+          "command": "task.create",
+          "title": {
+            "en": "New task",
+            "nb": "Ny oppgave"
+          },
+          "fields": [
+            {
+              "input": "title",
+              "label": {
+                "en": "Title",
+                "nb": "Tittel"
+              }
+            },
+            {
+              "input": "due_on",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            }
+          ],
+          "values": {
+            "project_id": {
+              "param": "project_id"
+            }
+          },
+          "submit": {
+            "en": "Add",
+            "nb": "Legg til"
+          },
+          "emphasis": "primary"
+        }
+      }
+    }
+  }
+}

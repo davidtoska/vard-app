@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { loadApp } from "vard-format/conformance/runner.js";
-import { outOfDate, writeApp } from "../src/cli.ts";
-import { generate, handlerPath, InvalidDocument } from "../src/generate.ts";
+import { createTestApp, ok } from "../examples/tasks/gen/testing.ts";
+import { handlersWithoutCommand, outOfDate, writeApp } from "../src/cli.ts";
+import { generate, handlerPath, InvalidDocument, testPath } from "../src/generate.ts";
 
 const staff = loadApp("staff", "app");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const taskhub = JSON.parse(readFileSync(join(root, "examples/taskhub/vard.json"), "utf8"));
 
 test("a document that is not valid is never generated from", () => {
   const broken = structuredClone(staff);
@@ -37,6 +50,210 @@ test("gen/ is written again, and everything else only once", () => {
     assert.deepEqual(created, []);
     assert.equal(readFileSync(handler, "utf8"), "// mine\n");
     assert.deepEqual(outOfDate(out, files), []);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("generated app includes Hono server, browser-safe meta and React runtime", () => {
+  const files = generate(staff, { scaffold: true });
+  assert.match(files.gen["gen/app.ts"]!, /from "hono"/);
+  assert.equal(files.gen["gen/meta.ts"]!.includes("node:"), false);
+  assert.equal(files.gen["gen/client.ts"]!.includes("node:"), false);
+  assert.equal(files.gen["gen/react.tsx"]!.includes("node:"), false);
+  assert.match(files.gen["gen/react.tsx"]!, /export function VardProvider/);
+  assert.match(files.gen["gen/react.tsx"]!, /export function useVardView/);
+  assert.match(files.gen["gen/react.tsx"]!, /export function useVardCommand/);
+  assert.match(files.gen["gen/react.tsx"]!, /export function useVardOptions/);
+  assert.match(files.gen["gen/react.tsx"]!, /export function useVardUpload/);
+  assert.ok(files.once["vite.config.ts"]);
+  assert.ok(files.once["web/App.tsx"]);
+  assert.ok(files.once["web/index.html"]);
+  assert.ok(files.once["web/env.d.ts"]);
+});
+
+test("gen/meta.ts holds names and types, and no rule", () => {
+  const casework = loadApp("casework", "app");
+  for (const doc of [staff, casework]) {
+    const text = generate(doc).gen["gen/meta.ts"]!;
+    const meta = JSON.parse(text.slice(text.indexOf("= {") + 2, text.lastIndexOf(";")));
+    const keys = new Set<string>();
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value !== null && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) {
+          keys.add(key);
+          walk(inner);
+        }
+      }
+    };
+    walk(meta);
+    for (const key of [
+      "entities",
+      "visibility",
+      "access",
+      "permit",
+      "forbid",
+      "where",
+      "invariants",
+      "writes",
+      "reads",
+      "emits",
+      "uses_ports",
+      "events",
+      "ports",
+      "managed_by_roles",
+      "extensions",
+      "op",
+    ]) {
+      assert.equal(keys.has(key), false, `gen/meta.ts must not hold ${key}`);
+    }
+    assert.deepEqual(Object.keys(meta.views), Object.keys(doc.views));
+    assert.deepEqual(Object.keys(meta.commands), Object.keys(doc.commands));
+
+    // A field that no view returns is not named anywhere, unless a client sends or gets it.
+    const shown = new Set<string>();
+    const collect = (node: any) => {
+      for (const name of Object.keys(node.fields)) shown.add(name);
+      for (const inner of Object.values<any>(node.include ?? {})) collect(inner);
+    };
+    for (const view of Object.values<any>(meta.views)) {
+      collect(view);
+      // A client may sort on a field that the view does not return.
+      for (const name of [...Object.keys(view.params), ...view.sort_by]) shown.add(name);
+    }
+    for (const command of Object.values<any>(meta.commands)) {
+      for (const name of [...Object.keys(command.input), ...Object.keys(command.output)]) {
+        shown.add(name);
+      }
+    }
+    const hidden = Object.values<any>(doc.entities)
+      .flatMap((entity) => Object.keys(entity.fields))
+      .filter((name) => !shown.has(name));
+    const named = new Set<string>();
+    const names = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(names);
+      else if (value !== null && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) {
+          named.add(key);
+          names(inner);
+        }
+      }
+    };
+    names(meta.views);
+    names(meta.commands);
+    for (const name of hidden) assert.equal(named.has(name), false, `${name} is in gen/meta.ts`);
+  }
+});
+
+test("a handler that no command uses is found, and other files are left alone", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-gen-"));
+  try {
+    const files = generate(staff);
+    writeApp(out, files);
+    const commands = Object.keys(staff.commands);
+    assert.deepEqual(handlersWithoutCommand(out, commands), []);
+
+    // employee.hire got a new name: the file of the old one is still there.
+    const renamed = commands.map((c) => (c === "employee.hire" ? "employee.employ" : c));
+    writeFileSync(join(out, "src/handlers/employee/shared.test.ts"), "// not a handler\n");
+    mkdirSync(join(out, "src/handlers/employee/lib"));
+    writeFileSync(join(out, "src/handlers/employee/lib/dates.ts"), "// not a handler\n");
+    assert.deepEqual(handlersWithoutCommand(out, renamed), ["src/handlers/employee/hire.ts"]);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("the test app says why a request ended as an InternalError", async () => {
+  const t = createTestApp({
+    handlers: {
+      "task.create": () => {
+        throw new Error("The hedge is too high.");
+      },
+    },
+  });
+  const user = t.seed("User", { name: "Anna", email: "anna@example.com" });
+  const project = t.seed("Project", { name: "Garden", private: false, created_by_id: user.id });
+  const reply = await t
+    .as({ id: user.id, role: "member", client: "web" })
+    .command("task.create", { project_id: project.id, title: "Cut the hedge" });
+  assert.equal(reply.ok, false);
+  // The answer is as closed as it is to any caller. Only the test gets the cause.
+  assert.deepEqual([reply.status, !reply.ok && reply.detail], [500, "Something went wrong."]);
+  assert.throws(
+    () => ok(reply),
+    /500 InternalError: Something went wrong\.\nThe log says: Error: The hedge is too high\./,
+  );
+  t.close();
+});
+
+test("a handler draft emits what it has the values for, and leaves the rest as lines to finish", () => {
+  const files = generate(taskhub);
+  // Every field of TaskCreated is the new row or the input: the line is written.
+  const create = files.once[handlerPath("task.create")]!;
+  assert.match(create, /\n {2}ctx\.emit\("TaskCreated", \{\n {4}task_id: taskRow\.id,\n/);
+  assert.match(create, /\n {2}\/\/ if \(\.\.\.\) ctx\.fail\("AssigneeNotFound", "\.\.\."\);\n/);
+  assert.match(create, /\n {2}return \{\n {4}task_id: taskRow\.id,\n/);
+  // Nothing says who archived the task, so the event is not emitted by a guess.
+  const archive = files.once[handlerPath("task.archive")]!;
+  assert.match(
+    archive,
+    /\n {2}\/\/ ctx\.emit\("TaskArchived", \{\n {2}\/\/ {3}task_id: ctx\.input\.task_id,\n/,
+  );
+  assert.match(archive, /\n {2}\/\/ {3}archived_by_id: \.\.\.,\n/);
+  assert.equal(/\n {2}ctx\.emit/.test(archive), false);
+  assert.match(archive, /is not written yet/);
+});
+
+test("a first test is written with a new handler, and is not missed later", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-gen-"));
+  try {
+    // Only an app with tests of its own gets them.
+    assert.deepEqual(generate(staff).alongside, {});
+
+    const files = generate(staff, { scaffold: true });
+    const old = join(out, handlerPath("employee.hire"));
+    mkdirSync(join(out, "src/handlers/employee"), { recursive: true });
+    writeFileSync(old, "// written before\n");
+    const { created } = writeApp(out, files);
+    assert.equal(created.includes(testPath("employee.hire")), false);
+    const others = Object.keys(staff.commands).filter((c) => c !== "employee.hire");
+    for (const command of others) assert.equal(created.includes(testPath(command)), true);
+
+    // The test belongs to the one who makes the app: it can be removed, and does not come back.
+    rmSync(join(out, testPath(others[0]!)));
+    assert.deepEqual(outOfDate(out, files), []);
+    assert.deepEqual(writeApp(out, files).created, []);
+    assert.equal(existsSync(join(out, testPath(others[0]!))), false);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("the drafts of a new app compile, and its first tests do not fail the run", () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  try {
+    writeApp(out, generate(taskhub, { scaffold: true }));
+    const tsc = spawnSync(
+      process.execPath,
+      [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
+      { encoding: "utf8" },
+    );
+    assert.equal(tsc.status, 0, tsc.stdout);
+
+    const tests = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    const run = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...tests],
+      // Without this, the run reports to the test that started it, and says nothing here.
+      { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+    );
+    assert.equal(run.status, 0, run.stdout);
+    assert.match(run.stdout, new RegExp(`^# todo ${Object.keys(taskhub.commands).length}$`, "m"));
+    // A command that only stores its input is done: the draft of its test passes as it is.
+    assert.match(run.stdout, /^ok \d+ - task\.create # TODO/m);
   } finally {
     rmSync(out, { recursive: true });
   }

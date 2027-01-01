@@ -1,6 +1,6 @@
-// Runs the HTTP tests of vard-format against the runtime, on SQLite.
-import { createServer } from "node:http";
+// Runs the HTTP tests of vard-format against the runtime, served via Hono on SQLite.
 import type { AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { runSuite } from "vard-format/conformance/runner.js";
 import * as casework from "./casework/gen/app.ts";
 import * as staff from "./staff/gen/app.ts";
@@ -17,12 +17,13 @@ export async function runConformance(only?: string) {
       conformance: true,
       log: () => {},
     });
-    const server = createServer(app.handle);
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const server = await new Promise<ReturnType<typeof serve>>((done) => {
+      const s = serve({ fetch: app.hono.fetch, hostname: "127.0.0.1", port: 0 }, () => done(s));
+    });
     const { port } = server.address() as AddressInfo;
     results.push(...(await runSuite({ app: name, url: `http://127.0.0.1:${port}`, only })));
     server.close();
-    server.closeAllConnections();
+    if ("closeAllConnections" in server) server.closeAllConnections();
   }
   return results;
 }

@@ -12,7 +12,7 @@ import {
   updateRow,
 } from "./runtime.ts";
 import { q, toDb } from "./schema.ts";
-import { canonicalJson, Problem, parseFields } from "./util.ts";
+import { canonicalJson, isObject, Problem, parseFields } from "./util.ts";
 
 const NOT_FOUND = () => new Problem(404, "NotFound", "There is no such row.");
 
@@ -162,6 +162,59 @@ function checkFiles(rt: Runtime, caller: Caller, command: string, fields: any, i
   }
 }
 
+interface FindOptions {
+  limit?: number;
+  sort_by?: { field: string; dir?: "asc" | "desc" }[];
+}
+
+const COMPARE: Record<string, string> = { gt: ">", gte: ">=", lt: "<", lte: "<=" };
+
+/**
+ * The WHERE of a find. A value means "is equal to", and `{ gt, gte, lt, lte, ne, in }` compares.
+ * A value that is `undefined` is a mistake in the handler: leaving it out would match every row.
+ */
+function matchSql(entity: string, fields: Record<string, any>, match: Record<string, any>) {
+  const params: Record<string, any> = {};
+  const parts: string[] = [];
+  const bind = (def: any, value: unknown) => {
+    const key = `m${Object.keys(params).length}`;
+    params[key] = toDb(def, value);
+    return `:${key}`;
+  };
+  for (const [field, value] of Object.entries(match)) {
+    const def = fields[field];
+    if (!def) throw new Error(`${entity} has no field ${field}.`);
+    const column = q(field);
+    if (value === undefined) throw new Error(`A find on ${entity} got undefined for ${field}.`);
+    if (value === null) parts.push(`${column} IS NULL`);
+    else if (!isObject(value) || def.type === "json" || def.type === "file" || def.array) {
+      parts.push(`${column} = ${bind(def, value)}`);
+    } else {
+      for (const [op, operand] of Object.entries<any>(value)) {
+        if (operand === undefined) {
+          throw new Error(`A find on ${entity} got undefined for ${field}.${op}.`);
+        }
+        if (op === "in") {
+          if (!Array.isArray(operand)) throw new Error(`${field}.in must be a list.`);
+          const list = operand.map((v) => bind(def, v)).join(", ");
+          parts.push(operand.length ? `${column} IN (${list})` : "0");
+        } else if (op === "ne") {
+          parts.push(
+            operand === null ? `${column} IS NOT NULL` : `${column} IS NOT ${bind(def, operand)}`,
+          );
+        } else if (COMPARE[op] && operand !== null) {
+          parts.push(
+            def.type === "decimal"
+              ? `vard_dcmp(${column}, ${bind(def, operand)}) ${COMPARE[op]} 0`
+              : `${column} ${COMPARE[op]} ${bind(def, operand)}`,
+          );
+        } else throw new Error(`A find on ${entity} cannot compare ${field} with ${op}.`);
+      }
+    }
+  }
+  return { where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
+}
+
 /** Step 9. The handler reads stored rows without policies, but can only do what is declared. */
 function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, target: any) {
   const { doc } = rt;
@@ -190,21 +243,29 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
         const row = loadRow(rt, entity, id);
         return row ? presentRow(rt, entity, row) : null;
       },
-      find(match: Record<string, any> = {}, options: { limit?: number } = {}) {
+      find(match: Record<string, any> = {}, options: FindOptions = {}) {
         mustRead();
-        const params: Record<string, any> = {};
-        const where = Object.entries(match).map(([field, value], i) => {
+        const { where, params } = matchSql(entity, fields, match);
+        const order = (options.sort_by ?? []).flatMap(({ field, dir }) => {
           const def = fields[field];
           if (!def) throw new Error(`${entity} has no field ${field}.`);
-          if (value === null) return `${q(field)} IS NULL`;
-          params[`m${i}`] = toDb(def, value);
-          return `${q(field)} = :m${i}`;
+          const key = def.type === "decimal" ? `vard_dkey(${q(field)})` : q(field);
+          // Rows without a value come last, as in a view.
+          return [`(${key} IS NULL)`, `${key} ${dir === "desc" ? "DESC" : "ASC"}`];
         });
-        let sql = `SELECT * FROM ${q(entity)}`;
-        if (where.length) sql += ` WHERE ${where.join(" AND ")}`;
-        sql += ` ORDER BY "id"`;
-        if (options.limit !== undefined) sql += ` LIMIT ${Math.trunc(options.limit)}`;
+        let sql = `SELECT * FROM ${q(entity)}${where} ORDER BY ${[...order, '"id"'].join(", ")}`;
+        if (options.limit !== undefined) {
+          if (!Number.isInteger(options.limit) || options.limit < 0) {
+            throw new Error(`The limit of a find in ${name} must be a whole number, 0 or more.`);
+          }
+          sql += ` LIMIT ${options.limit}`;
+        }
         return rt.all(sql, params).map((row) => presentRow(rt, entity, row));
+      },
+      count(match: Record<string, any> = {}) {
+        mustRead();
+        const { where, params } = matchSql(entity, fields, match);
+        return Number(rt.get(`SELECT COUNT(*) AS "n" FROM ${q(entity)}${where}`, params)!.n);
       },
       create(values: Record<string, any>) {
         mayWrite("create", Object.keys(values));

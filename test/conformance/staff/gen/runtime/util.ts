@@ -39,7 +39,8 @@ export function parseFields(
   given: unknown,
   prefix = "",
 ): Record<string, any> {
-  if (!isObject(given)) throw invalid([{ field: prefix || "body", message: "Must be an object." }]);
+  if (!isObject(given))
+    throw invalid([{ field: prefix.replace(/\.$/, "") || "body", message: "Must be an object." }]);
   const errors: FieldError[] = Object.keys(given)
     .filter((k) => !Object.hasOwn(fields, k))
     .map((k) => ({ field: prefix + k, message: "Is not known." }));

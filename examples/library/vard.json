@@ -1,0 +1,2732 @@
+{
+  "format": "vard/1",
+  "service": {
+    "id": "library",
+    "name": "Library",
+    "version": "1.0.0",
+    "description": "A public lending library."
+  },
+  "clients": {
+    "web": {
+      "label": "Web",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "catalogue": {
+      "label": "Public catalogue",
+      "auth": "none",
+      "actor_kind": "anonymous"
+    },
+    "kiosk": {
+      "label": "Self-service kiosk",
+      "auth": "api_key",
+      "actor_kind": "service"
+    }
+  },
+  "roles": [
+    "member",
+    "librarian",
+    "admin"
+  ],
+  "types": {
+    "CopyStatus": {
+      "values": [
+        "available",
+        "on_loan",
+        "withdrawn"
+      ]
+    },
+    "LoanStatus": {
+      "values": [
+        "active",
+        "returned",
+        "lost"
+      ]
+    },
+    "ReservationStatus": {
+      "values": [
+        "waiting",
+        "fulfilled",
+        "cancelled"
+      ]
+    },
+    "FineStatus": {
+      "values": [
+        "unpaid",
+        "paid",
+        "waived"
+      ]
+    }
+  },
+  "choice_sets": {
+    "genre": {
+      "description": "The genres of the catalogue.",
+      "clients": [
+        "web",
+        "catalogue",
+        "kiosk"
+      ],
+      "managed_by_roles": [
+        "librarian",
+        "admin"
+      ]
+    }
+  },
+  "entities": {
+    "User": {
+      "track_creator": false,
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "email": {
+          "type": "email",
+          "unique": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "name"
+        ],
+        "fields": {
+          "email": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "librarian",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Branch": {
+      "description": "A place where copies stand and loans are made.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          },
+          "unique": true
+        },
+        "address": {
+          "type": "string",
+          "constraints": {
+            "max_len": 200
+          }
+        },
+        "daily_fine": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0"
+          },
+          "default": "0.50",
+          "description": "The fine for each day a loan is late."
+        },
+        "loan_days": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 90
+          },
+          "default": 21
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "lit": true
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "name",
+          "address",
+          "daily_fine",
+          "loan_days"
+        ]
+      }
+    },
+    "Book": {
+      "indexes": [
+        {
+          "fields": [
+            "author",
+            "title"
+          ]
+        }
+      ],
+      "fields": {
+        "isbn": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[0-9]{13}"
+          },
+          "unique": true
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "author": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "genre_id": {
+          "type": "uuid",
+          "choice_set": "genre"
+        },
+        "published_on": {
+          "type": "date",
+          "nullable": true
+        },
+        "summary": {
+          "type": "string",
+          "constraints": {
+            "max_len": 2000
+          },
+          "nullable": true
+        },
+        "cover": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "image/png",
+              "image/jpeg"
+            ],
+            "max_bytes": 200000
+          },
+          "nullable": true
+        }
+      },
+      "relations": {
+        "copies": {
+          "target": "Copy",
+          "foreign_key": "book_id"
+        },
+        "reservations": {
+          "target": "Reservation",
+          "foreign_key": "book_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "lit": true
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "isbn",
+          "title",
+          "author",
+          "genre_id",
+          "published_on",
+          "summary",
+          "cover",
+          "created_at"
+        ]
+      }
+    },
+    "Copy": {
+      "fields": {
+        "book_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Book"
+        },
+        "branch_id": {
+          "type": "uuid",
+          "references": "Branch"
+        },
+        "barcode": {
+          "type": "string",
+          "constraints": {
+            "min_len": 4,
+            "max_len": 20
+          },
+          "unique": true
+        },
+        "status": {
+          "type": "CopyStatus",
+          "default": "available"
+        },
+        "shelf_note": {
+          "type": "string",
+          "constraints": {
+            "max_len": 200
+          },
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "lit": true
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "book_id",
+          "branch_id",
+          "barcode",
+          "status",
+          "version"
+        ],
+        "fields": {
+          "shelf_note": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "librarian",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Member": {
+      "fields": {
+        "user_id": {
+          "type": "uuid",
+          "unique": true,
+          "references": "User"
+        },
+        "card_number": {
+          "type": "string",
+          "constraints": {
+            "pattern": "M[0-9]{6}"
+          },
+          "unique": true
+        },
+        "joined_on": {
+          "type": "date"
+        },
+        "max_loans": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 50
+          },
+          "default": 3
+        },
+        "blocked": {
+          "type": "bool",
+          "default": false
+        },
+        "staff_notes": {
+          "type": "string",
+          "constraints": {
+            "max_len": 1000
+          },
+          "nullable": true
+        }
+      },
+      "relations": {
+        "loans": {
+          "target": "Loan",
+          "foreign_key": "member_id"
+        },
+        "fines": {
+          "target": "Fine",
+          "foreign_key": "member_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "librarian",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "service"
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "user_id",
+          "card_number",
+          "joined_on",
+          "max_loans",
+          "blocked",
+          "version"
+        ],
+        "fields": {
+          "staff_notes": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "librarian",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Loan": {
+      "indexes": [
+        {
+          "fields": [
+            "member_id",
+            "status"
+          ]
+        }
+      ],
+      "invariants": {
+        "returned_has_time": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "returned"
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.returned_at"
+                }
+              }
+            }
+          ]
+        },
+        "active_has_no_time": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "active"
+              }
+            },
+            {
+              "op": "is_null",
+              "arg": {
+                "var": "row.returned_at"
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "copy_id": {
+          "type": "uuid",
+          "references": "Copy"
+        },
+        "member_id": {
+          "type": "uuid",
+          "references": "Member"
+        },
+        "status": {
+          "type": "LoanStatus",
+          "default": "active"
+        },
+        "loaned_at": {
+          "type": "timestamp"
+        },
+        "due_on": {
+          "type": "date"
+        },
+        "returned_at": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "renewals": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 2
+          },
+          "default": 0
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "librarian",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "service"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "member",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "copy_id",
+          "member_id",
+          "status",
+          "loaned_at",
+          "due_on",
+          "returned_at",
+          "renewals",
+          "version"
+        ]
+      }
+    },
+    "Reservation": {
+      "fields": {
+        "book_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Book"
+        },
+        "member_id": {
+          "type": "uuid",
+          "references": "Member"
+        },
+        "branch_id": {
+          "type": "uuid",
+          "references": "Branch"
+        },
+        "status": {
+          "type": "ReservationStatus",
+          "default": "waiting"
+        },
+        "reserved_at": {
+          "type": "timestamp"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "librarian",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "member",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "book_id",
+          "member_id",
+          "branch_id",
+          "status",
+          "reserved_at"
+        ]
+      }
+    },
+    "Fine": {
+      "invariants": {
+        "not_overpaid": {
+          "op": "lte",
+          "left": {
+            "var": "row.paid"
+          },
+          "right": {
+            "var": "row.amount"
+          }
+        }
+      },
+      "fields": {
+        "loan_id": {
+          "type": "uuid",
+          "references": "Loan"
+        },
+        "member_id": {
+          "type": "uuid",
+          "references": "Member"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        },
+        "paid": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0"
+          },
+          "default": "0.00"
+        },
+        "status": {
+          "type": "FineStatus",
+          "default": "unpaid"
+        },
+        "reason": {
+          "type": "string",
+          "constraints": {
+            "max_len": 200
+          }
+        },
+        "settled_at": {
+          "type": "timestamp",
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "librarian",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "member",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "loan_id",
+          "member_id",
+          "amount",
+          "paid",
+          "status",
+          "reason",
+          "settled_at",
+          "version",
+          "created_at"
+        ]
+      }
+    }
+  },
+  "views": {
+    "user.list": {
+      "fields": [
+        "id",
+        "name",
+        "email"
+      ],
+      "sort_by": [
+        "name",
+        "email"
+      ],
+      "from": "User",
+      "clients": [
+        "web"
+      ],
+      "params": {
+        "email": {
+          "type": "email",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.email"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.email"
+            },
+            "right": {
+              "var": "param.email"
+            }
+          }
+        ]
+      }
+    },
+    "branch.list": {
+      "clients": [
+        "web",
+        "catalogue",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "name",
+        "address",
+        "daily_fine",
+        "loan_days"
+      ],
+      "sort_by": [
+        "name"
+      ],
+      "from": "Branch"
+    },
+    "book.catalogue": {
+      "description": "The catalogue, for everyone.",
+      "clients": [
+        "web",
+        "catalogue",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "isbn",
+        "title",
+        "author",
+        "genre_id",
+        "published_on",
+        "cover"
+      ],
+      "sort_by": [
+        "title",
+        "author",
+        "published_on",
+        "created_at"
+      ],
+      "count": true,
+      "default_limit": 5,
+      "max_limit": 50,
+      "from": "Book",
+      "params": {
+        "q": {
+          "type": "string",
+          "constraints": {
+            "max_len": 100
+          },
+          "optional": true
+        },
+        "author": {
+          "type": "string",
+          "optional": true
+        },
+        "genre_id": {
+          "type": "uuid",
+          "choice_set": "genre",
+          "optional": true
+        },
+        "genre_ids": {
+          "type": "uuid",
+          "choice_set": "genre",
+          "array": true,
+          "optional": true
+        },
+        "published_after": {
+          "type": "date",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.q"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.title"
+                },
+                "right": {
+                  "var": "param.q"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.author"
+                }
+              },
+              {
+                "op": "starts_with",
+                "left": {
+                  "var": "row.author"
+                },
+                "right": {
+                  "var": "param.author"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.genre_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.genre_id"
+                },
+                "right": {
+                  "var": "param.genre_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.genre_ids"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "row.genre_id"
+                },
+                "right": {
+                  "var": "param.genre_ids"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.published_after"
+                }
+              },
+              {
+                "op": "gt",
+                "left": {
+                  "var": "row.published_on"
+                },
+                "right": {
+                  "var": "param.published_after"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "genre": {
+          "fields": [
+            "label",
+            "color"
+          ]
+        },
+        "copies": {
+          "fields": [
+            "barcode",
+            "status"
+          ],
+          "sort_by": [
+            {
+              "field": "barcode",
+              "dir": "asc"
+            }
+          ],
+          "limit": 10,
+          "where": {
+            "op": "neq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "withdrawn"
+            }
+          },
+          "include": {
+            "branch": {
+              "fields": [
+                "name"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "book.get": {
+      "clients": [
+        "web",
+        "catalogue",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "isbn",
+        "title",
+        "author",
+        "genre_id",
+        "published_on",
+        "summary",
+        "cover"
+      ],
+      "from": "Book",
+      "params": {
+        "book_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.book_id"
+        }
+      },
+      "include": {
+        "genre": {
+          "fields": [
+            "label"
+          ]
+        },
+        "reservations": {
+          "fields": [
+            "status",
+            "reserved_at"
+          ],
+          "where": {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "waiting"
+            }
+          }
+        }
+      }
+    },
+    "book.reserved": {
+      "description": "The books with a reservation that is waiting, as far as the caller may see one.",
+      "fields": [
+        "id",
+        "title"
+      ],
+      "sort_by": [
+        "title"
+      ],
+      "from": "Book",
+      "clients": [
+        "web"
+      ],
+      "where": {
+        "op": "exists",
+        "root": "row",
+        "relation": "reservations",
+        "alias": "r",
+        "where": {
+          "op": "eq",
+          "left": {
+            "var": "r.status"
+          },
+          "right": {
+            "lit": "waiting"
+          }
+        }
+      }
+    },
+    "copy.list": {
+      "clients": [
+        "web",
+        "catalogue",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "barcode",
+        "status",
+        "shelf_note",
+        "branch_id"
+      ],
+      "sort_by": [
+        "barcode",
+        "status"
+      ],
+      "from": "Copy",
+      "params": {
+        "book_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "CopyStatus",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.book_id"
+            },
+            "right": {
+              "var": "param.book_id"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "branch": {
+          "fields": [
+            "name"
+          ]
+        }
+      }
+    },
+    "member.list": {
+      "fields": [
+        "id",
+        "card_number",
+        "joined_on",
+        "blocked",
+        "max_loans",
+        "user_id"
+      ],
+      "sort_by": [
+        "card_number",
+        "joined_on"
+      ],
+      "count": true,
+      "from": "Member",
+      "clients": [
+        "web"
+      ],
+      "params": {
+        "card_number": {
+          "type": "string",
+          "optional": true
+        },
+        "blocked": {
+          "type": "bool",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.card_number"
+                }
+              },
+              {
+                "op": "starts_with",
+                "left": {
+                  "var": "row.card_number"
+                },
+                "right": {
+                  "var": "param.card_number"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.blocked"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.blocked"
+                },
+                "right": {
+                  "var": "param.blocked"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "user": {
+          "fields": [
+            "name",
+            "email"
+          ]
+        }
+      }
+    },
+    "member.get": {
+      "clients": [
+        "web",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "card_number",
+        "joined_on",
+        "blocked",
+        "max_loans",
+        "staff_notes",
+        "user_id"
+      ],
+      "from": "Member",
+      "params": {
+        "member_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.member_id"
+        }
+      },
+      "include": {
+        "user": {
+          "fields": [
+            "name"
+          ]
+        },
+        "fines": {
+          "fields": [
+            "amount",
+            "paid",
+            "status"
+          ],
+          "sort_by": [
+            {
+              "field": "amount",
+              "dir": "desc"
+            }
+          ],
+          "where": {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "unpaid"
+            }
+          }
+        }
+      }
+    },
+    "loan.list": {
+      "clients": [
+        "web",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "status",
+        "loaned_at",
+        "due_on",
+        "returned_at",
+        "renewals"
+      ],
+      "sort_by": [
+        "due_on",
+        "loaned_at",
+        "status"
+      ],
+      "count": true,
+      "default_limit": 10,
+      "from": "Loan",
+      "params": {
+        "member_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "status": {
+          "type": "LoanStatus",
+          "optional": true
+        },
+        "due_before": {
+          "type": "date",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.member_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.member_id"
+                },
+                "right": {
+                  "var": "param.member_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.due_before"
+                }
+              },
+              {
+                "op": "lt",
+                "left": {
+                  "var": "row.due_on"
+                },
+                "right": {
+                  "var": "param.due_before"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "copy": {
+          "fields": [
+            "barcode"
+          ],
+          "include": {
+            "book": {
+              "fields": [
+                "title",
+                "author"
+              ]
+            }
+          }
+        },
+        "member": {
+          "fields": [
+            "card_number"
+          ]
+        }
+      }
+    },
+    "loan.get": {
+      "clients": [
+        "web",
+        "kiosk"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "status",
+        "loaned_at",
+        "due_on",
+        "returned_at",
+        "renewals",
+        "member_id"
+      ],
+      "from": "Loan",
+      "params": {
+        "loan_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.loan_id"
+        }
+      },
+      "include": {
+        "copy": {
+          "fields": [
+            "barcode"
+          ],
+          "include": {
+            "book": {
+              "fields": [
+                "title"
+              ]
+            }
+          }
+        },
+        "member": {
+          "fields": [
+            "card_number"
+          ]
+        }
+      }
+    },
+    "reservation.list": {
+      "fields": [
+        "id",
+        "status",
+        "reserved_at"
+      ],
+      "sort_by": [
+        "reserved_at"
+      ],
+      "from": "Reservation",
+      "clients": [
+        "web"
+      ],
+      "params": {
+        "status": {
+          "type": "ReservationStatus",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.status"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "var": "param.status"
+            }
+          }
+        ]
+      },
+      "include": {
+        "book": {
+          "fields": [
+            "title"
+          ]
+        },
+        "branch": {
+          "fields": [
+            "name"
+          ]
+        },
+        "member": {
+          "fields": [
+            "card_number"
+          ]
+        }
+      }
+    },
+    "fine.list": {
+      "fields": [
+        "id",
+        "version",
+        "amount",
+        "paid",
+        "status",
+        "reason",
+        "settled_at",
+        "created_at"
+      ],
+      "sort_by": [
+        "amount",
+        "created_at"
+      ],
+      "count": true,
+      "from": "Fine",
+      "clients": [
+        "web"
+      ],
+      "params": {
+        "member_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "status": {
+          "type": "FineStatus",
+          "optional": true
+        },
+        "min_amount": {
+          "type": "decimal",
+          "scale": 2,
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.member_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.member_id"
+                },
+                "right": {
+                  "var": "param.member_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.min_amount"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "var": "row.amount"
+                },
+                "right": {
+                  "var": "param.min_amount"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "member": {
+          "fields": [
+            "card_number"
+          ]
+        }
+      }
+    }
+  },
+  "commands": {
+    "branch.create": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          }
+        },
+        "address": {
+          "type": "string",
+          "constraints": {
+            "max_len": 200
+          }
+        },
+        "daily_fine": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0"
+          },
+          "default": "0.50",
+          "description": "The fine for each day a loan is late."
+        },
+        "loan_days": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 90
+          },
+          "default": 21
+        }
+      },
+      "output": {
+        "branch_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "reads": [],
+      "writes": {
+        "Branch": {
+          "create": [
+            "name",
+            "address",
+            "daily_fine",
+            "loan_days"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "book.create": {
+      "idempotency": "required",
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "input": {
+        "isbn": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[0-9]{13}"
+          }
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "author": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "genre_id": {
+          "type": "uuid",
+          "choice_set": "genre"
+        },
+        "published_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        },
+        "summary": {
+          "type": "string",
+          "constraints": {
+            "max_len": 2000
+          },
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "book_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "reads": [],
+      "writes": {
+        "Book": {
+          "create": [
+            "isbn",
+            "title",
+            "author",
+            "genre_id",
+            "published_on",
+            "summary"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "book.setCover": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "book_id": {
+          "type": "uuid"
+        },
+        "cover": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "image/png",
+              "image/jpeg"
+            ],
+            "max_bytes": 200000
+          },
+          "nullable": true
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Book",
+        "by": "book_id"
+      },
+      "reads": [],
+      "writes": {
+        "Book": {
+          "update": [
+            "cover"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "book.remove": {
+      "description": "Deletes a book, its copies and its reservations.",
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "book_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Book",
+        "by": "book_id"
+      },
+      "reads": [],
+      "writes": {
+        "Book": {
+          "delete": true
+        }
+      },
+      "emits": []
+    },
+    "copy.add": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "book_id": {
+          "type": "uuid"
+        },
+        "branch_id": {
+          "type": "uuid"
+        },
+        "barcode": {
+          "type": "string",
+          "constraints": {
+            "min_len": 4,
+            "max_len": 20
+          }
+        },
+        "shelf_note": {
+          "type": "string",
+          "constraints": {
+            "max_len": 200
+          },
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "copy_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Book",
+        "by": "book_id"
+      },
+      "reads": [],
+      "writes": {
+        "Copy": {
+          "create": [
+            "book_id",
+            "branch_id",
+            "barcode",
+            "shelf_note"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "copy.withdraw": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "available"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "copy_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Copy",
+        "by": "copy_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Copy": {
+          "update": [
+            "status"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "member.register": {
+      "errors": {
+        "UserNotFound": 404
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "user_id": {
+          "type": "uuid"
+        },
+        "card_number": {
+          "type": "string",
+          "constraints": {
+            "pattern": "M[0-9]{6}"
+          }
+        },
+        "max_loans": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 50
+          },
+          "default": 3
+        }
+      },
+      "output": {
+        "member_id": {
+          "type": "uuid"
+        }
+      },
+      "reads": [
+        "User"
+      ],
+      "writes": {
+        "Member": {
+          "create": [
+            "user_id",
+            "card_number",
+            "joined_on",
+            "max_loans"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "member.update": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "member_id": {
+          "type": "uuid"
+        },
+        "max_loans": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 50
+          },
+          "default": 3
+        },
+        "blocked": {
+          "type": "bool",
+          "default": false
+        },
+        "staff_notes": {
+          "type": "string",
+          "constraints": {
+            "max_len": 1000
+          },
+          "nullable": true
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Member",
+        "by": "member_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Member": {
+          "update": [
+            "max_loans",
+            "blocked",
+            "staff_notes"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "loan.checkout": {
+      "description": "Lends a copy, found by its barcode, to a member, found by the card.",
+      "clients": [
+        "web",
+        "kiosk"
+      ],
+      "idempotency": "required",
+      "errors": {
+        "MemberNotFound": 404,
+        "MemberBlocked": 409,
+        "LoanLimitReached": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "service"
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "available"
+            }
+          }
+        ]
+      },
+      "input": {
+        "barcode": {
+          "type": "string",
+          "constraints": {
+            "min_len": 4,
+            "max_len": 20
+          }
+        },
+        "card_number": {
+          "type": "string",
+          "constraints": {
+            "pattern": "M[0-9]{6}"
+          }
+        }
+      },
+      "output": {
+        "loan_id": {
+          "type": "uuid"
+        },
+        "due_on": {
+          "type": "date"
+        }
+      },
+      "target": {
+        "entity": "Copy",
+        "by": "barcode",
+        "field": "barcode"
+      },
+      "reads": [
+        "Member",
+        "Branch"
+      ],
+      "writes": {
+        "Loan": {
+          "create": [
+            "copy_id",
+            "member_id",
+            "loaned_at",
+            "due_on"
+          ]
+        },
+        "Copy": {
+          "update": [
+            "status"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "loan.renew": {
+      "errors": {
+        "RenewalLimitReached": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "exists",
+            "root": "target",
+            "relation": "member",
+            "alias": "m",
+            "where": {
+              "op": "eq",
+              "left": {
+                "var": "m.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "active"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "loan_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {
+        "due_on": {
+          "type": "date"
+        },
+        "renewals": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "Loan",
+        "by": "loan_id",
+        "check_version": true
+      },
+      "reads": [
+        "Copy",
+        "Branch"
+      ],
+      "writes": {
+        "Loan": {
+          "update": [
+            "due_on",
+            "renewals"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "loan.return": {
+      "description": "Takes a copy back. A late loan gives a fine.",
+      "clients": [
+        "web",
+        "kiosk"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "service"
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "active"
+            }
+          }
+        ]
+      },
+      "idempotency": "optional",
+      "input": {
+        "loan_id": {
+          "type": "uuid"
+        },
+        "returned_at": {
+          "type": "timestamp",
+          "optional": true,
+          "description": "When the copy came back, if that was before now."
+        }
+      },
+      "output": {
+        "late_days": {
+          "type": "int"
+        },
+        "fine": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Loan",
+        "by": "loan_id"
+      },
+      "reads": [
+        "Branch",
+        "Member",
+        "User"
+      ],
+      "writes": {
+        "Loan": {
+          "update": [
+            "status",
+            "returned_at"
+          ]
+        },
+        "Copy": {
+          "update": [
+            "status"
+          ]
+        },
+        "Fine": {
+          "create": [
+            "loan_id",
+            "member_id",
+            "amount",
+            "reason"
+          ]
+        }
+      },
+      "emits": [
+        "BookReturned"
+      ],
+      "uses_ports": [
+        "Notifier"
+      ]
+    },
+    "reservation.place": {
+      "errors": {
+        "NotAMember": 409,
+        "AlreadyReserved": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "member"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "book_id": {
+          "type": "uuid"
+        },
+        "branch_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {
+        "reservation_id": {
+          "type": "uuid"
+        }
+      },
+      "target": {
+        "entity": "Book",
+        "by": "book_id"
+      },
+      "reads": [
+        "Member"
+      ],
+      "writes": {
+        "Reservation": {
+          "create": [
+            "book_id",
+            "member_id",
+            "branch_id",
+            "reserved_at"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "reservation.cancel": {
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "exists",
+            "root": "target",
+            "relation": "member",
+            "alias": "m",
+            "where": {
+              "op": "eq",
+              "left": {
+                "var": "m.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "waiting"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "reservation_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Reservation",
+        "by": "reservation_id"
+      },
+      "reads": [],
+      "writes": {
+        "Reservation": {
+          "update": [
+            "status"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "fine.pay": {
+      "description": "Pays a fine, or a part of it.",
+      "errors": {
+        "Overpayment": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "librarian",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "unpaid"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "fine_id": {
+          "type": "uuid"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        }
+      },
+      "output": {
+        "remaining": {
+          "type": "decimal",
+          "scale": 2
+        },
+        "status": {
+          "type": "FineStatus"
+        }
+      },
+      "target": {
+        "entity": "Fine",
+        "by": "fine_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Fine": {
+          "update": [
+            "paid",
+            "status",
+            "settled_at"
+          ]
+        }
+      },
+      "emits": [
+        "FineSettled"
+      ]
+    },
+    "fine.waive": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "neq",
+            "left": {
+              "var": "target.status"
+            },
+            "right": {
+              "lit": "unpaid"
+            }
+          }
+        ]
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "fine_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Fine",
+        "by": "fine_id"
+      },
+      "reads": [],
+      "writes": {
+        "Fine": {
+          "update": [
+            "status",
+            "settled_at"
+          ]
+        }
+      },
+      "emits": [
+        "FineSettled"
+      ]
+    }
+  },
+  "events": {
+    "BookReturned": {
+      "payload": {
+        "loan_id": {
+          "type": "uuid"
+        },
+        "late_days": {
+          "type": "int"
+        },
+        "fine": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true
+        }
+      }
+    },
+    "FineSettled": {
+      "payload": {
+        "fine_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "FineStatus"
+        }
+      }
+    }
+  },
+  "ports": {
+    "Notifier": {
+      "description": "Sends a message to a member.",
+      "methods": {
+        "sendNotice": {
+          "input": {
+            "to": {
+              "type": "email"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "delivered": {
+              "type": "bool"
+            }
+          }
+        }
+      }
+    }
+  }
+}

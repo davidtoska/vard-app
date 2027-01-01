@@ -1,0 +1,4526 @@
+{
+  "format": "vard/1",
+  "service": {
+    "id": "vetclinic",
+    "name": "VetClinic",
+    "version": "0.1.0",
+    "description": "Timebestilling, journal og fakturering for en kjede av dyreklinikker."
+  },
+  "clients": {
+    "web": {
+      "label": "Klinikkweb",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "portal": {
+      "label": "Eierportal",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "mobile": {
+      "label": "Ansattapp",
+      "auth": "bearer",
+      "actor_kind": "user"
+    },
+    "lab_sync": {
+      "label": "Laboratoriet",
+      "auth": "bearer",
+      "actor_kind": "service"
+    },
+    "assistant": {
+      "label": "KI-assistent",
+      "auth": "api_key",
+      "actor_kind": "agent"
+    },
+    "booking": {
+      "label": "Åpen timebestilling",
+      "auth": "none",
+      "actor_kind": "anonymous"
+    }
+  },
+  "roles": [
+    "customer",
+    "receptionist",
+    "nurse",
+    "vet",
+    "manager",
+    "admin"
+  ],
+  "types": {
+    "Species": {
+      "values": [
+        "dog",
+        "cat",
+        "rabbit",
+        "bird",
+        "horse",
+        "reptile"
+      ]
+    },
+    "AppointmentStatus": {
+      "values": [
+        "requested",
+        "confirmed",
+        "checked_in",
+        "completed",
+        "cancelled",
+        "no_show"
+      ]
+    },
+    "StaffRole": {
+      "values": [
+        "vet",
+        "nurse",
+        "receptionist"
+      ]
+    },
+    "InvoiceStatus": {
+      "values": [
+        "draft",
+        "issued",
+        "paid",
+        "void"
+      ]
+    },
+    "PaymentMethod": {
+      "values": [
+        "card",
+        "vipps",
+        "invoice",
+        "insurance"
+      ]
+    },
+    "MovementKind": {
+      "values": [
+        "received",
+        "dispensed",
+        "adjusted",
+        "expired"
+      ]
+    }
+  },
+  "choice_sets": {
+    "service_type": {
+      "description": "Hva en time gjelder: vaksine, kontroll, operasjon.",
+      "clients": [
+        "web",
+        "portal",
+        "mobile",
+        "booking",
+        "assistant"
+      ],
+      "managed_by_roles": [
+        "manager",
+        "admin"
+      ]
+    }
+  },
+  "entities": {
+    "User": {
+      "description": "Ansatte og dyreeiere.",
+      "track_creator": false,
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "email": {
+          "type": "email",
+          "unique": true
+        },
+        "phone": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "pattern": "[+]?[0-9 ]{8,16}"
+          }
+        },
+        "is_active": {
+          "type": "bool",
+          "default": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "name",
+          "is_active"
+        ],
+        "fields": {
+          "email": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "phone": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "vet",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Clinic": {
+      "description": "En klinikk i kjeden.",
+      "invariants": {
+        "opens_before_closing": {
+          "op": "lt",
+          "left": {
+            "var": "row.opens_at"
+          },
+          "right": {
+            "var": "row.closes_at"
+          }
+        }
+      },
+      "fields": {
+        "code": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "[A-Z]{3}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "city": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "opens_at": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 23
+          },
+          "default": 8
+        },
+        "closes_at": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 24
+          },
+          "default": 16
+        }
+      },
+      "relations": {
+        "staff": {
+          "target": "ClinicStaff",
+          "foreign_key": "clinic_id"
+        },
+        "appointments": {
+          "target": "Appointment",
+          "foreign_key": "clinic_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "lit": true
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "code",
+          "name",
+          "city",
+          "opens_at",
+          "closes_at"
+        ]
+      }
+    },
+    "ClinicStaff": {
+      "description": "Hvem som jobber hvor, og som hva.",
+      "indexes": [
+        {
+          "fields": [
+            "clinic_id",
+            "user_id"
+          ],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "clinic_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Clinic"
+        },
+        "user_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "User"
+        },
+        "staff_role": {
+          "type": "StaffRole"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "manager",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "clinic.staff",
+              "alias": "s",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "s.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "clinic_id",
+          "user_id",
+          "staff_role"
+        ]
+      }
+    },
+    "Patient": {
+      "description": "Et dyr, med eier.",
+      "fields": {
+        "owner_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "User"
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 60
+          }
+        },
+        "species": {
+          "type": "Species"
+        },
+        "breed": {
+          "type": "string",
+          "constraints": {
+            "max_len": 80
+          }
+        },
+        "born_on": {
+          "type": "date",
+          "nullable": true
+        },
+        "weight_kg": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.01",
+            "max": "2000.00"
+          }
+        },
+        "chip_number": {
+          "type": "string",
+          "nullable": true,
+          "unique": true,
+          "constraints": {
+            "pattern": "[0-9]{15}"
+          }
+        },
+        "allergies": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          }
+        },
+        "deceased": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "relations": {
+        "appointments": {
+          "target": "Appointment",
+          "foreign_key": "patient_id"
+        },
+        "treatments": {
+          "target": "Treatment",
+          "foreign_key": "patient_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.owner_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "vet",
+                  "nurse",
+                  "receptionist",
+                  "manager",
+                  "admin"
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "owner_id",
+          "name",
+          "species",
+          "breed",
+          "born_on",
+          "deceased"
+        ],
+        "fields": {
+          "weight_kg": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "chip_number": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse",
+                    "receptionist"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "allergies": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse",
+                    "receptionist"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Appointment": {
+      "description": "En time hos en klinikk.",
+      "indexes": [
+        {
+          "fields": [
+            "clinic_id",
+            "starts_at"
+          ]
+        },
+        {
+          "fields": [
+            "vet_id",
+            "starts_at"
+          ]
+        }
+      ],
+      "invariants": {
+        "cancelled_has_reason": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "cancelled"
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.cancelled_reason"
+                }
+              }
+            }
+          ]
+        },
+        "confirmed_has_vet": {
+          "op": "or",
+          "args": [
+            {
+              "op": "in",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": [
+                  "requested",
+                  "cancelled"
+                ]
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.vet_id"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "clinic_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Clinic"
+        },
+        "patient_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Patient"
+        },
+        "vet_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "starts_at": {
+          "type": "timestamp"
+        },
+        "duration_minutes": {
+          "type": "int",
+          "constraints": {
+            "min": 10,
+            "max": 240
+          },
+          "default": 30
+        },
+        "status": {
+          "type": "AppointmentStatus",
+          "default": "requested"
+        },
+        "complaint": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 500
+          }
+        },
+        "service_id": {
+          "type": "uuid",
+          "choice_set": "service_type"
+        },
+        "internal_note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          }
+        },
+        "cancelled_reason": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "manager",
+                  "admin"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "patient",
+              "alias": "p",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "p.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "clinic.staff",
+              "alias": "s",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "s.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "clinic_id",
+          "patient_id",
+          "vet_id",
+          "starts_at",
+          "duration_minutes",
+          "status",
+          "complaint",
+          "service_id",
+          "cancelled_reason"
+        ],
+        "fields": {
+          "internal_note": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse",
+                    "receptionist",
+                    "manager"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Slot": {
+      "description": "En ledig tid som en klinikk har lagt ut. Alle kan se dem.",
+      "indexes": [
+        {
+          "fields": [
+            "vet_id",
+            "starts_at"
+          ],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "clinic_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Clinic"
+        },
+        "vet_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "User"
+        },
+        "starts_at": {
+          "type": "timestamp"
+        },
+        "duration_minutes": {
+          "type": "int",
+          "constraints": {
+            "min": 10,
+            "max": 240
+          },
+          "default": 30
+        },
+        "taken": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "lit": true
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "clinic_id",
+          "starts_at",
+          "duration_minutes",
+          "taken"
+        ],
+        "fields": {
+          "vet_id": {
+            "permit": [
+              {
+                "op": "not",
+                "arg": {
+                  "op": "is_null",
+                  "arg": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "InventoryItem": {
+      "description": "En vare eller et legemiddel på lager i en klinikk.",
+      "indexes": [
+        {
+          "fields": [
+            "clinic_id",
+            "sku"
+          ],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "clinic_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Clinic"
+        },
+        "sku": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z0-9]{3,12}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "unit_price": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "stock": {
+          "type": "int",
+          "constraints": {
+            "min": 0
+          },
+          "default": 0
+        },
+        "reorder_level": {
+          "type": "int",
+          "constraints": {
+            "min": 0
+          },
+          "default": 0
+        },
+        "controlled": {
+          "type": "bool",
+          "default": false,
+          "description": "Krever veterinær for utlevering."
+        }
+      },
+      "relations": {
+        "movements": {
+          "target": "StockMovement",
+          "foreign_key": "item_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "clinic.staff",
+              "alias": "s",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "s.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "customer"
+              }
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "clinic_id",
+          "sku",
+          "name",
+          "stock",
+          "reorder_level",
+          "controlled"
+        ],
+        "fields": {
+          "unit_price": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "StockMovement": {
+      "description": "Hver endring i lageret, og hvem som gjorde den.",
+      "invariants": {
+        "not_zero": {
+          "op": "neq",
+          "left": {
+            "var": "row.quantity"
+          },
+          "right": {
+            "lit": 0
+          }
+        }
+      },
+      "fields": {
+        "item_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "InventoryItem"
+        },
+        "kind": {
+          "type": "MovementKind"
+        },
+        "quantity": {
+          "type": "int"
+        },
+        "note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 300
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "item.clinic.staff",
+              "alias": "s",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "s.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "item_id",
+          "kind",
+          "quantity",
+          "note",
+          "created_at",
+          "created_by_id"
+        ]
+      }
+    },
+    "Treatment": {
+      "description": "En journalføring fra en time.",
+      "fields": {
+        "appointment_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Appointment"
+        },
+        "patient_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Patient"
+        },
+        "vet_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "User"
+        },
+        "diagnosis": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 300
+          }
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 5000
+          }
+        },
+        "attachment": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg"
+            ],
+            "max_bytes": 5000000
+          },
+          "nullable": true
+        },
+        "follow_up_on": {
+          "type": "date",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "prescriptions": {
+          "target": "Prescription",
+          "foreign_key": "treatment_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "patient",
+              "alias": "p",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "p.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            },
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "vet",
+                  "nurse"
+                ]
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": [
+                  "agent",
+                  "service"
+                ]
+              }
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "appointment_id",
+          "patient_id",
+          "vet_id",
+          "diagnosis",
+          "follow_up_on",
+          "created_at"
+        ],
+        "fields": {
+          "notes": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "attachment": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse"
+                  ]
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.vet_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Prescription": {
+      "description": "Et legemiddel som er skrevet ut etter en behandling.",
+      "invariants": {
+        "dispensed_by_someone": {
+          "op": "or",
+          "args": [
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "is_null",
+                  "arg": {
+                    "var": "row.dispensed_at"
+                  }
+                },
+                {
+                  "op": "is_null",
+                  "arg": {
+                    "var": "row.dispensed_by_id"
+                  }
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "not",
+                  "arg": {
+                    "op": "is_null",
+                    "arg": {
+                      "var": "row.dispensed_at"
+                    }
+                  }
+                },
+                {
+                  "op": "not",
+                  "arg": {
+                    "op": "is_null",
+                    "arg": {
+                      "var": "row.dispensed_by_id"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "fields": {
+        "treatment_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Treatment"
+        },
+        "item_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "InventoryItem"
+        },
+        "dosage": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 200
+          }
+        },
+        "quantity": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 1000
+          }
+        },
+        "dispensed_at": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "dispensed_by_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "vet",
+                  "nurse"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "treatment.patient",
+              "alias": "p",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "p.owner_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "treatment_id",
+          "item_id",
+          "dosage",
+          "quantity",
+          "dispensed_at",
+          "created_at"
+        ],
+        "fields": {
+          "dispensed_by_id": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "nurse",
+                    "manager"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Invoice": {
+      "description": "En faktura til en eier.",
+      "invariants": {
+        "not_overpaid": {
+          "op": "lte",
+          "left": {
+            "var": "row.paid"
+          },
+          "right": {
+            "var": "row.total"
+          }
+        },
+        "paid_in_full": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "paid"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.paid"
+              },
+              "right": {
+                "var": "row.total"
+              }
+            }
+          ]
+        },
+        "issued_has_due_date": {
+          "op": "or",
+          "args": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "draft"
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.due_on"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "number": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "F-[0-9]{6}"
+          }
+        },
+        "clinic_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Clinic"
+        },
+        "customer_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "User"
+        },
+        "appointment_id": {
+          "type": "uuid",
+          "nullable": true,
+          "unique": true,
+          "on_delete": "set_null",
+          "references": "Appointment"
+        },
+        "status": {
+          "type": "InvoiceStatus",
+          "default": "draft"
+        },
+        "total": {
+          "type": "decimal",
+          "scale": 2,
+          "default": "0.00",
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "paid": {
+          "type": "decimal",
+          "scale": 2,
+          "default": "0.00",
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "due_on": {
+          "type": "date",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "lines": {
+          "target": "InvoiceLine",
+          "foreign_key": "invoice_id"
+        },
+        "payments": {
+          "target": "Payment",
+          "foreign_key": "invoice_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.customer_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "neq",
+                  "left": {
+                    "var": "row.status"
+                  },
+                  "right": {
+                    "lit": "draft"
+                  }
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "in",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": [
+                      "receptionist",
+                      "manager"
+                    ]
+                  }
+                },
+                {
+                  "op": "exists",
+                  "root": "row",
+                  "relation": "clinic.staff",
+                  "alias": "s",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "s.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "agent"
+              }
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "number",
+          "clinic_id",
+          "customer_id",
+          "appointment_id",
+          "status",
+          "total",
+          "paid",
+          "due_on",
+          "created_at"
+        ]
+      }
+    },
+    "InvoiceLine": {
+      "fields": {
+        "invoice_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Invoice"
+        },
+        "description": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "service_id": {
+          "type": "uuid",
+          "choice_set": "service_type",
+          "nullable": true
+        },
+        "item_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "InventoryItem"
+        },
+        "quantity": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          },
+          "default": 1
+        },
+        "unit_price": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "line_total": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "invoice",
+              "alias": "i",
+              "where": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "i.customer_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      },
+                      {
+                        "op": "neq",
+                        "left": {
+                          "var": "i.status"
+                        },
+                        "right": {
+                          "lit": "draft"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "in",
+                        "left": {
+                          "var": "actor.role"
+                        },
+                        "right": {
+                          "lit": [
+                            "receptionist",
+                            "manager"
+                          ]
+                        }
+                      },
+                      {
+                        "op": "exists",
+                        "root": "i",
+                        "relation": "clinic.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "admin"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "agent"
+              }
+            }
+          ]
+        },
+        "open": [
+          "invoice_id",
+          "description",
+          "service_id",
+          "item_id",
+          "quantity",
+          "unit_price",
+          "line_total"
+        ]
+      }
+    },
+    "Payment": {
+      "fields": {
+        "invoice_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "Invoice"
+        },
+        "method": {
+          "type": "PaymentMethod"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        },
+        "reference": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 100
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "invoice",
+              "alias": "i",
+              "where": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "i.customer_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      },
+                      {
+                        "op": "neq",
+                        "left": {
+                          "var": "i.status"
+                        },
+                        "right": {
+                          "lit": "draft"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "in",
+                        "left": {
+                          "var": "actor.role"
+                        },
+                        "right": {
+                          "lit": [
+                            "receptionist",
+                            "manager"
+                          ]
+                        }
+                      },
+                      {
+                        "op": "exists",
+                        "root": "i",
+                        "relation": "clinic.staff",
+                        "alias": "s",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "s.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "actor.role"
+                    },
+                    "right": {
+                      "lit": "admin"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "agent"
+              }
+            }
+          ]
+        },
+        "open": [
+          "invoice_id",
+          "method",
+          "amount",
+          "created_at"
+        ],
+        "fields": {
+          "reference": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    }
+  },
+  "views": {
+    "clinic.list": {
+      "clients": [
+        "web",
+        "portal",
+        "booking"
+      ],
+      "fields": [
+        "id",
+        "code",
+        "name",
+        "city",
+        "opens_at",
+        "closes_at"
+      ],
+      "sort_by": [
+        "name",
+        "city"
+      ],
+      "from": "Clinic",
+      "params": {
+        "city": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.city"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.city"
+            },
+            "right": {
+              "var": "param.city"
+            }
+          }
+        ]
+      },
+      "include": {
+        "staff": {
+          "fields": [
+            "staff_role"
+          ],
+          "include": {
+            "user": {
+              "fields": [
+                "name"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "patient.list": {
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "name",
+        "species",
+        "breed",
+        "born_on",
+        "weight_kg",
+        "chip_number"
+      ],
+      "sort_by": [
+        "name",
+        "born_on"
+      ],
+      "count": true,
+      "from": "Patient",
+      "params": {
+        "search": {
+          "type": "string",
+          "optional": true
+        },
+        "species": {
+          "type": "Species",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.search"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.name"
+                },
+                "right": {
+                  "var": "param.search"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.species"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.species"
+                },
+                "right": {
+                  "var": "param.species"
+                }
+              }
+            ]
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.deceased"
+            },
+            "right": {
+              "lit": false
+            }
+          }
+        ]
+      },
+      "include": {
+        "owner": {
+          "fields": [
+            "name",
+            "email",
+            "phone"
+          ]
+        }
+      }
+    },
+    "appointment.calendar": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "starts_at",
+        "duration_minutes",
+        "status",
+        "complaint",
+        "internal_note"
+      ],
+      "sort_by": [
+        "starts_at"
+      ],
+      "default_limit": 200,
+      "max_limit": 500,
+      "from": "Appointment",
+      "params": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "from": {
+          "type": "timestamp"
+        },
+        "to": {
+          "type": "timestamp"
+        },
+        "status": {
+          "type": "AppointmentStatus",
+          "array": true,
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.clinic_id"
+            },
+            "right": {
+              "var": "param.clinic_id"
+            }
+          },
+          {
+            "op": "gte",
+            "left": {
+              "var": "row.starts_at"
+            },
+            "right": {
+              "var": "param.from"
+            }
+          },
+          {
+            "op": "lt",
+            "left": {
+              "var": "row.starts_at"
+            },
+            "right": {
+              "var": "param.to"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "patient": {
+          "fields": [
+            "name",
+            "species",
+            "allergies"
+          ],
+          "include": {
+            "owner": {
+              "fields": [
+                "name",
+                "phone"
+              ]
+            }
+          }
+        },
+        "vet": {
+          "fields": [
+            "name"
+          ]
+        }
+      }
+    },
+    "slot.free": {
+      "clients": [
+        "web",
+        "portal",
+        "booking",
+        "assistant"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "starts_at",
+        "duration_minutes",
+        "vet_id"
+      ],
+      "sort_by": [
+        "starts_at"
+      ],
+      "from": "Slot",
+      "params": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "before": {
+          "type": "timestamp",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.clinic_id"
+            },
+            "right": {
+              "var": "param.clinic_id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.taken"
+            },
+            "right": {
+              "lit": false
+            }
+          },
+          {
+            "op": "gt",
+            "left": {
+              "var": "row.starts_at"
+            },
+            "right": {
+              "var": "request.now"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.before"
+                }
+              },
+              {
+                "op": "lt",
+                "left": {
+                  "var": "row.starts_at"
+                },
+                "right": {
+                  "var": "param.before"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "vet": {
+          "fields": [
+            "name"
+          ]
+        }
+      }
+    },
+    "treatment.journal": {
+      "clients": [
+        "web",
+        "portal",
+        "mobile",
+        "lab_sync"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "diagnosis",
+        "notes",
+        "attachment",
+        "follow_up_on",
+        "created_at"
+      ],
+      "sort_by": [
+        "created_at"
+      ],
+      "from": "Treatment",
+      "params": {
+        "patient_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.patient_id"
+        },
+        "right": {
+          "var": "param.patient_id"
+        }
+      },
+      "include": {
+        "vet": {
+          "fields": [
+            "name"
+          ]
+        },
+        "prescriptions": {
+          "fields": [
+            "dosage",
+            "quantity",
+            "dispensed_at"
+          ],
+          "include": {
+            "item": {
+              "fields": [
+                "name",
+                "controlled"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "prescription.pending": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "dosage",
+        "quantity",
+        "created_at"
+      ],
+      "sort_by": [
+        "created_at"
+      ],
+      "count": true,
+      "from": "Prescription",
+      "where": {
+        "op": "is_null",
+        "arg": {
+          "var": "row.dispensed_at"
+        }
+      },
+      "include": {
+        "item": {
+          "fields": [
+            "sku",
+            "name",
+            "stock",
+            "controlled"
+          ]
+        },
+        "treatment": {
+          "fields": [
+            "diagnosis"
+          ],
+          "include": {
+            "patient": {
+              "fields": [
+                "name",
+                "species"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "inventory.list": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "sku",
+        "name",
+        "unit_price",
+        "stock",
+        "reorder_level",
+        "controlled"
+      ],
+      "sort_by": [
+        "name",
+        "stock",
+        "unit_price"
+      ],
+      "count": true,
+      "from": "InventoryItem",
+      "params": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "low_only": {
+          "type": "bool",
+          "default": false
+        },
+        "search": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.clinic_id"
+            },
+            "right": {
+              "var": "param.clinic_id"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "param.low_only"
+                },
+                "right": {
+                  "lit": false
+                }
+              },
+              {
+                "op": "lte",
+                "left": {
+                  "var": "row.stock"
+                },
+                "right": {
+                  "var": "row.reorder_level"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.search"
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "contains",
+                    "left": {
+                      "var": "row.name"
+                    },
+                    "right": {
+                      "var": "param.search"
+                    }
+                  },
+                  {
+                    "op": "starts_with",
+                    "left": {
+                      "var": "row.sku"
+                    },
+                    "right": {
+                      "var": "param.search"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "movements": {
+          "fields": [
+            "kind",
+            "quantity",
+            "created_at"
+          ],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "limit": 5
+        }
+      }
+    },
+    "invoice.list": {
+      "clients": [
+        "web"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "number",
+        "status",
+        "total",
+        "paid",
+        "due_on",
+        "created_at"
+      ],
+      "sort_by": [
+        "number",
+        "total",
+        "due_on",
+        "created_at"
+      ],
+      "count": true,
+      "from": "Invoice",
+      "params": {
+        "clinic_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "status": {
+          "type": "InvoiceStatus",
+          "array": true,
+          "optional": true
+        },
+        "due_before": {
+          "type": "date",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.clinic_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.clinic_id"
+                },
+                "right": {
+                  "var": "param.clinic_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.due_before"
+                }
+              },
+              {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "row.status"
+                    },
+                    "right": {
+                      "lit": "issued"
+                    }
+                  },
+                  {
+                    "op": "lt",
+                    "left": {
+                      "var": "row.due_on"
+                    },
+                    "right": {
+                      "var": "param.due_before"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "customer": {
+          "fields": [
+            "name",
+            "email"
+          ]
+        },
+        "clinic": {
+          "fields": [
+            "code"
+          ]
+        }
+      }
+    },
+    "invoice.detail": {
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "number",
+        "status",
+        "total",
+        "paid",
+        "due_on"
+      ],
+      "default_limit": 1,
+      "max_limit": 1,
+      "from": "Invoice",
+      "params": {
+        "invoice_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.invoice_id"
+        }
+      },
+      "include": {
+        "customer": {
+          "fields": [
+            "name"
+          ]
+        },
+        "lines": {
+          "fields": [
+            "description",
+            "quantity",
+            "unit_price",
+            "line_total"
+          ],
+          "include": {
+            "service": {
+              "fields": [
+                "label"
+              ]
+            },
+            "item": {
+              "fields": [
+                "name"
+              ]
+            }
+          }
+        },
+        "payments": {
+          "fields": [
+            "method",
+            "amount",
+            "reference",
+            "created_at"
+          ]
+        }
+      }
+    },
+    "invoice.mine": {
+      "clients": [
+        "portal"
+      ],
+      "fields": [
+        "id",
+        "number",
+        "status",
+        "total",
+        "paid",
+        "due_on"
+      ],
+      "sort_by": [
+        "due_on"
+      ],
+      "from": "Invoice",
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.customer_id"
+        },
+        "right": {
+          "var": "actor.id"
+        }
+      }
+    },
+    "appointment.mine": {
+      "clients": [
+        "portal"
+      ],
+      "fields": [
+        "id",
+        "starts_at",
+        "duration_minutes",
+        "status",
+        "complaint",
+        "cancelled_reason"
+      ],
+      "sort_by": [
+        "starts_at"
+      ],
+      "from": "Appointment",
+      "where": {
+        "op": "exists",
+        "root": "row",
+        "relation": "patient",
+        "alias": "p",
+        "where": {
+          "op": "eq",
+          "left": {
+            "var": "p.owner_id"
+          },
+          "right": {
+            "var": "actor.id"
+          }
+        }
+      },
+      "include": {
+        "patient": {
+          "fields": [
+            "name"
+          ]
+        },
+        "clinic": {
+          "fields": [
+            "name",
+            "city"
+          ]
+        }
+      }
+    }
+  },
+  "commands": {
+    "clinic.create": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "code": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z]{3}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "city": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "opens_at": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 23
+          },
+          "default": 8,
+          "optional": true
+        },
+        "closes_at": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 24
+          },
+          "default": 16,
+          "optional": true
+        }
+      },
+      "output": {
+        "clinic_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "reads": [],
+      "writes": {
+        "Clinic": {
+          "create": [
+            "code",
+            "name",
+            "city",
+            "opens_at",
+            "closes_at"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "clinic.addStaff": {
+      "errors": {
+        "AlreadyStaff": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "manager",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "user_id": {
+          "type": "uuid"
+        },
+        "staff_role": {
+          "type": "StaffRole"
+        }
+      },
+      "output": {
+        "staff_id": {
+          "type": "uuid"
+        }
+      },
+      "target": {
+        "entity": "Clinic",
+        "by": "clinic_id"
+      },
+      "reads": [],
+      "writes": {
+        "ClinicStaff": {
+          "create": [
+            "clinic_id",
+            "user_id",
+            "staff_role"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "patient.register": {
+      "description": "En eier registrerer sitt eget dyr. Resepsjonen kan registrere for en eier.",
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "errors": {
+        "OnlyStaffCanChooseOwner": 403
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "not",
+            "arg": {
+              "op": "is_null",
+              "arg": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "owner_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 60
+          }
+        },
+        "species": {
+          "type": "Species"
+        },
+        "breed": {
+          "type": "string",
+          "constraints": {
+            "max_len": 80
+          }
+        },
+        "born_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        },
+        "chip_number": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "pattern": "[0-9]{15}"
+          },
+          "optional": true
+        }
+      },
+      "output": {
+        "patient_id": {
+          "type": "uuid"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "reads": [],
+      "writes": {
+        "Patient": {
+          "create": [
+            "owner_id",
+            "name",
+            "species",
+            "breed",
+            "born_on",
+            "chip_number"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "patient.update": {
+      "clients": [
+        "web",
+        "portal",
+        "mobile"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.owner_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "vet",
+                "nurse"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "patient_id": {
+          "type": "uuid"
+        },
+        "weight_kg": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.01",
+            "max": "2000.00"
+          },
+          "optional": true
+        },
+        "allergies": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          },
+          "optional": true
+        },
+        "deceased": {
+          "type": "bool",
+          "default": false,
+          "optional": true
+        }
+      },
+      "output": {
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Patient",
+        "by": "patient_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Patient": {
+          "update": [
+            "weight_kg",
+            "allergies",
+            "deceased"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "appointment.request": {
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "idempotency": "optional",
+      "errors": {
+        "OutsideOpeningHours": 422,
+        "InThePast": 422,
+        "PatientDeceased": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.owner_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "receptionist"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "input": {
+        "patient_id": {
+          "type": "uuid"
+        },
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "starts_at": {
+          "type": "timestamp"
+        },
+        "duration_minutes": {
+          "type": "int",
+          "constraints": {
+            "min": 10,
+            "max": 240
+          },
+          "default": 30,
+          "optional": true
+        },
+        "complaint": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 500
+          }
+        },
+        "service_id": {
+          "type": "uuid",
+          "choice_set": "service_type"
+        }
+      },
+      "output": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "AppointmentStatus"
+        }
+      },
+      "target": {
+        "entity": "Patient",
+        "by": "patient_id"
+      },
+      "reads": [
+        "Clinic"
+      ],
+      "writes": {
+        "Appointment": {
+          "create": [
+            "clinic_id",
+            "patient_id",
+            "starts_at",
+            "duration_minutes",
+            "complaint",
+            "service_id"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "appointment.confirm": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "VetNotAtClinic": 422,
+        "VetBusy": 409,
+        "InvalidTransition": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "nurse",
+                    "vet",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "clinic.staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "nurse"
+            }
+          }
+        ]
+      },
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "vet_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {
+        "status": {
+          "type": "AppointmentStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id",
+        "check_version": true
+      },
+      "reads": [
+        "ClinicStaff"
+      ],
+      "writes": {
+        "Appointment": {
+          "update": [
+            "vet_id",
+            "status"
+          ]
+        }
+      },
+      "emits": [
+        "AppointmentConfirmed"
+      ]
+    },
+    "appointment.cancel": {
+      "clients": [
+        "web",
+        "portal",
+        "mobile"
+      ],
+      "errors": {
+        "InvalidTransition": 409,
+        "TooLate": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "exists",
+            "root": "target",
+            "relation": "patient",
+            "alias": "p",
+            "where": {
+              "op": "eq",
+              "left": {
+                "var": "p.owner_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            }
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "nurse",
+                    "vet",
+                    "manager",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "clinic.staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          }
+        }
+      },
+      "output": {
+        "status": {
+          "type": "AppointmentStatus"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id"
+      },
+      "reads": [
+        "Patient"
+      ],
+      "writes": {
+        "Appointment": {
+          "update": [
+            "status",
+            "cancelled_reason"
+          ]
+        }
+      },
+      "emits": [
+        "AppointmentCancelled"
+      ]
+    },
+    "appointment.arrive": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "InvalidTransition": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "nurse"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "clinic.staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "weight_kg": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.01",
+            "max": "2000.00"
+          }
+        }
+      },
+      "output": {
+        "status": {
+          "type": "AppointmentStatus"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id"
+      },
+      "reads": [],
+      "writes": {
+        "Appointment": {
+          "update": [
+            "status"
+          ]
+        },
+        "Patient": {
+          "update": [
+            "weight_kg"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "appointment.complete": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "InvalidTransition": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.vet_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "internal_note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          },
+          "optional": true
+        },
+        "no_show": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "output": {
+        "status": {
+          "type": "AppointmentStatus"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id"
+      },
+      "reads": [],
+      "writes": {
+        "Appointment": {
+          "update": [
+            "status",
+            "internal_note"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "slot.publish": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "SlotExists": 409,
+        "VetNotAtClinic": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "vet",
+                    "receptionist"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "vet_id": {
+          "type": "uuid"
+        },
+        "starts_at": {
+          "type": "timestamp"
+        },
+        "duration_minutes": {
+          "type": "int",
+          "constraints": {
+            "min": 10,
+            "max": 240
+          },
+          "default": 30,
+          "optional": true
+        },
+        "repeat": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 20
+          },
+          "default": 1
+        }
+      },
+      "output": {
+        "slot_ids": {
+          "type": "uuid",
+          "array": true
+        }
+      },
+      "target": {
+        "entity": "Clinic",
+        "by": "clinic_id"
+      },
+      "reads": [
+        "ClinicStaff"
+      ],
+      "writes": {
+        "Slot": {
+          "create": [
+            "clinic_id",
+            "vet_id",
+            "starts_at",
+            "duration_minutes"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "slot.book": {
+      "description": "En eier tar en ledig tid. Timen er bekreftet med en gang.",
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "idempotency": "required",
+      "errors": {
+        "SlotTaken": 409,
+        "NotYourPatient": 403
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "customer",
+                "receptionist"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "input": {
+        "slot_id": {
+          "type": "uuid"
+        },
+        "patient_id": {
+          "type": "uuid"
+        },
+        "complaint": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 500
+          }
+        },
+        "service_id": {
+          "type": "uuid",
+          "choice_set": "service_type"
+        }
+      },
+      "output": {
+        "appointment_id": {
+          "type": "uuid"
+        }
+      },
+      "target": {
+        "entity": "Slot",
+        "by": "slot_id",
+        "check_version": true
+      },
+      "reads": [
+        "Patient"
+      ],
+      "writes": {
+        "Slot": {
+          "update": [
+            "taken"
+          ]
+        },
+        "Appointment": {
+          "create": [
+            "clinic_id",
+            "patient_id",
+            "vet_id",
+            "starts_at",
+            "duration_minutes",
+            "status",
+            "complaint",
+            "service_id"
+          ]
+        }
+      },
+      "emits": [
+        "AppointmentConfirmed"
+      ]
+    },
+    "treatment.record": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "NotCheckedIn": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.vet_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "diagnosis": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 300
+          }
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 5000
+          },
+          "optional": true
+        },
+        "attachment": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg"
+            ],
+            "max_bytes": 5000000
+          },
+          "nullable": true,
+          "optional": true
+        },
+        "follow_up_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "treatment_id": {
+          "type": "uuid"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id"
+      },
+      "reads": [],
+      "writes": {
+        "Treatment": {
+          "create": [
+            "appointment_id",
+            "patient_id",
+            "vet_id",
+            "diagnosis",
+            "notes",
+            "attachment",
+            "follow_up_on"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "prescription.add": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.vet_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "treatment_id": {
+          "type": "uuid"
+        },
+        "item_id": {
+          "type": "uuid"
+        },
+        "dosage": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 200
+          }
+        },
+        "quantity": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 1000
+          }
+        }
+      },
+      "output": {
+        "prescription_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Treatment",
+        "by": "treatment_id"
+      },
+      "reads": [],
+      "writes": {
+        "Prescription": {
+          "create": [
+            "treatment_id",
+            "item_id",
+            "dosage",
+            "quantity"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "prescription.dispense": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "errors": {
+        "AlreadyDispensed": 409,
+        "OutOfStock": 409,
+        "ControlledNeedsVet": 403
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "vet",
+                "nurse"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "prescription_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {
+        "stock_left": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "Prescription",
+        "by": "prescription_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Prescription": {
+          "update": [
+            "dispensed_at",
+            "dispensed_by_id"
+          ]
+        },
+        "InventoryItem": {
+          "update": [
+            "stock"
+          ]
+        },
+        "StockMovement": {
+          "create": [
+            "item_id",
+            "kind",
+            "quantity",
+            "note"
+          ]
+        }
+      },
+      "emits": [
+        "StockLow"
+      ]
+    },
+    "inventory.addItem": {
+      "access": {
+        "permit": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "manager",
+                    "receptionist"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "clinic_id": {
+          "type": "uuid"
+        },
+        "sku": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z0-9]{3,12}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "unit_price": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "reorder_level": {
+          "type": "int",
+          "constraints": {
+            "min": 0
+          },
+          "default": 0,
+          "optional": true
+        },
+        "controlled": {
+          "type": "bool",
+          "default": false,
+          "description": "Krever veterinær for utlevering.",
+          "optional": true
+        }
+      },
+      "output": {
+        "item_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Clinic",
+        "by": "clinic_id"
+      },
+      "reads": [],
+      "writes": {
+        "InventoryItem": {
+          "create": [
+            "clinic_id",
+            "sku",
+            "name",
+            "unit_price",
+            "reorder_level",
+            "controlled"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "inventory.receive": {
+      "clients": [
+        "web",
+        "mobile"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "nurse",
+                "receptionist",
+                "manager"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "item_id": {
+          "type": "uuid"
+        },
+        "quantity": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 10000
+          }
+        },
+        "note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 300
+          },
+          "optional": true
+        }
+      },
+      "output": {
+        "stock": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "InventoryItem",
+        "by": "item_id"
+      },
+      "reads": [],
+      "writes": {
+        "InventoryItem": {
+          "update": [
+            "stock"
+          ]
+        },
+        "StockMovement": {
+          "create": [
+            "item_id",
+            "kind",
+            "quantity",
+            "note"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "invoice.create": {
+      "errors": {
+        "AlreadyInvoiced": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "receptionist",
+                    "manager"
+                  ]
+                }
+              },
+              {
+                "op": "exists",
+                "root": "target",
+                "relation": "clinic.staff",
+                "alias": "s",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "s.user_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "due_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "number": {
+          "type": "string"
+        }
+      },
+      "target": {
+        "entity": "Appointment",
+        "by": "appointment_id"
+      },
+      "reads": [
+        "Patient"
+      ],
+      "writes": {
+        "Invoice": {
+          "create": [
+            "number",
+            "clinic_id",
+            "customer_id",
+            "appointment_id",
+            "due_on"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "invoice.addLine": {
+      "errors": {
+        "NotDraft": 409,
+        "PriceMissing": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "receptionist",
+                "manager"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "description": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "service_id": {
+          "type": "uuid",
+          "choice_set": "service_type",
+          "nullable": true,
+          "optional": true
+        },
+        "item_id": {
+          "type": "uuid",
+          "nullable": true,
+          "optional": true
+        },
+        "quantity": {
+          "type": "int",
+          "constraints": {
+            "min": 1
+          },
+          "default": 1,
+          "optional": true
+        },
+        "unit_price": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          },
+          "optional": true
+        }
+      },
+      "output": {
+        "line_id": {
+          "type": "uuid"
+        },
+        "total": {
+          "type": "decimal",
+          "scale": 2
+        }
+      },
+      "target": {
+        "entity": "Invoice",
+        "by": "invoice_id",
+        "check_version": true
+      },
+      "reads": [
+        "InventoryItem"
+      ],
+      "writes": {
+        "InvoiceLine": {
+          "create": [
+            "invoice_id",
+            "description",
+            "service_id",
+            "item_id",
+            "quantity",
+            "unit_price",
+            "line_total"
+          ]
+        },
+        "Invoice": {
+          "update": [
+            "total"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "invoice.issue": {
+      "errors": {
+        "NotDraft": 409,
+        "Empty": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "receptionist",
+                "manager"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "due_on": {
+          "type": "date"
+        }
+      },
+      "output": {
+        "status": {
+          "type": "InvoiceStatus"
+        }
+      },
+      "target": {
+        "entity": "Invoice",
+        "by": "invoice_id"
+      },
+      "reads": [
+        "User"
+      ],
+      "writes": {
+        "Invoice": {
+          "update": [
+            "status",
+            "due_on"
+          ]
+        }
+      },
+      "emits": [
+        "InvoiceIssued"
+      ],
+      "uses_ports": [
+        "Sms"
+      ]
+    },
+    "invoice.pay": {
+      "clients": [
+        "web",
+        "portal"
+      ],
+      "idempotency": "required",
+      "errors": {
+        "NotIssued": 409,
+        "TooMuch": 422,
+        "Declined": 402
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.customer_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "receptionist"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "input": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        },
+        "method": {
+          "type": "PaymentMethod"
+        }
+      },
+      "output": {
+        "payment_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "InvoiceStatus"
+        },
+        "left": {
+          "type": "decimal",
+          "scale": 2
+        }
+      },
+      "target": {
+        "entity": "Invoice",
+        "by": "invoice_id"
+      },
+      "reads": [],
+      "writes": {
+        "Payment": {
+          "create": [
+            "invoice_id",
+            "method",
+            "amount",
+            "reference"
+          ]
+        },
+        "Invoice": {
+          "update": [
+            "paid",
+            "status"
+          ]
+        }
+      },
+      "emits": [
+        "PaymentReceived"
+      ],
+      "uses_ports": [
+        "PaymentGateway"
+      ]
+    },
+    "invoice.void": {
+      "errors": {
+        "HasPayments": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "manager",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "optional",
+      "input": {
+        "invoice_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "target": {
+        "entity": "Invoice",
+        "by": "invoice_id"
+      },
+      "reads": [
+        "Payment"
+      ],
+      "writes": {
+        "Invoice": {
+          "update": [
+            "status",
+            "total"
+          ]
+        },
+        "InvoiceLine": {
+          "delete": true
+        }
+      },
+      "emits": []
+    }
+  },
+  "events": {
+    "AppointmentConfirmed": {
+      "payload": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "vet_id": {
+          "type": "uuid"
+        },
+        "starts_at": {
+          "type": "timestamp"
+        }
+      }
+    },
+    "AppointmentCancelled": {
+      "payload": {
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "by_owner": {
+          "type": "bool"
+        }
+      }
+    },
+    "InvoiceIssued": {
+      "payload": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "number": {
+          "type": "string"
+        },
+        "total": {
+          "type": "decimal",
+          "scale": 2
+        }
+      }
+    },
+    "PaymentReceived": {
+      "payload": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2
+        },
+        "method": {
+          "type": "PaymentMethod"
+        },
+        "paid_in_full": {
+          "type": "bool"
+        }
+      }
+    },
+    "StockLow": {
+      "payload": {
+        "item_id": {
+          "type": "uuid"
+        },
+        "sku": {
+          "type": "string"
+        },
+        "stock": {
+          "type": "int"
+        }
+      }
+    }
+  },
+  "ports": {
+    "PaymentGateway": {
+      "methods": {
+        "charge": {
+          "input": {
+            "amount": {
+              "type": "decimal",
+              "scale": 2
+            },
+            "method": {
+              "type": "PaymentMethod"
+            },
+            "reference": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "approved": {
+              "type": "bool"
+            },
+            "transaction_id": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        }
+      }
+    },
+    "Sms": {
+      "methods": {
+        "send": {
+          "input": {
+            "to": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "sent": {
+              "type": "bool"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -107,6 +107,8 @@ export function emitTypes(doc: Doc): TypesResult {
     `export type ClientName = ${union(Object.keys(doc.clients))};`,
     `export type ActorKind = ${union([...new Set(Object.values<any>(doc.clients).map((c) => c.actor_kind))])};`,
     "export interface Actor {\n  /** The id of the caller's User row, or null for an anonymous caller. */\n  id: string | null;\n  role: Role | null;\n  kind: ActorKind;\n}",
+    "/** The caller of a command that no client without sign-in can reach. */",
+    "export interface SignedInActor extends Actor {\n  id: string;\n  role: Role;\n}",
     "",
   ];
 
@@ -207,10 +209,30 @@ export interface ViewPage<V extends keyof Views> {
     "",
     "// --- Commands ---------------------------------------------------------------",
     "",
-    `interface Reads<R> {
+    `/** Compares a field with a value, in a find. */
+export interface Compare<T> {
+  gt?: T;
+  gte?: T;
+  lt?: T;
+  lte?: T;
+  /** Is not this value. \`null\`: has a value. */
+  ne?: T | null;
+  in?: T[];
+}
+/** A value means "is equal to", and \`null\` "has no value". */
+export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
+interface Reads<R> {
   get(id: string): R | null;
-  /** The rows where every given field has the given value, ordered by id. */
-  find(match?: Partial<R>, options?: { limit?: number }): R[];
+  /**
+   * The rows that match every given field. They come in the order of \`sort_by\` and then by id,
+   * and rows without a value come last. For the highest number: sort descending with limit 1.
+   */
+  find(
+    match?: Match<R>,
+    options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
+  ): R[];
+  /** How many rows match. */
+  count(match?: Match<R>): number;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -258,8 +280,9 @@ interface Deletes {
       tx.push(`${entity}: ${parts.join(" & ")};`);
     }
 
+    const anonymous = (command.clients as string[]).some((c) => doc.clients[c]?.auth === "none");
     const context = [
-      "actor: Actor;",
+      anonymous ? "actor: Actor;" : "actor: SignedInActor;",
       "client: ClientName;",
       "/** The time of the request. Use this, and not the clock. */",
       "now: string;",
@@ -321,6 +344,31 @@ interface Deletes {
     "/** One handler per command. See src/handlers. */",
     `export interface Handlers ${object(handlers, "")}`,
     `export type ChoiceSetName = ${union(Object.keys(doc.choice_sets ?? {}))};`,
+    `export interface ChoiceOption {\n  id: string;\n  key: string;\n  label: string;\n  color: string | null;\n  sort_order: number;\n  active: boolean;\n}`,
+    `export interface ChoiceOptionCreate {\n  key: string;\n  label: string;\n  color?: string | null;\n  sort_order?: number;\n}`,
+    `export interface ChoiceOptionUpdate {\n  id: string;\n  label?: string;\n  color?: string | null;\n  sort_order?: number;\n  active?: boolean;\n}`,
+    `export interface UploadedFile {\n  file: string;\n  filename: string;\n  content_type: string;\n  size: number;\n}`,
+    `export interface FileInputs ${object(
+      Object.entries<any>(doc.commands).flatMap(([name, cmd]) => {
+        const inputs = Object.entries<any>(cmd.input ?? {})
+          .filter(([, def]) => def.type === "file")
+          .map(([field]) => field);
+        return inputs.length ? [`${JSON.stringify(name)}: ${union(inputs)};`] : [];
+      }),
+      "",
+    )}`,
+    `export interface FileFields ${object(
+      Object.entries<any>(doc.entities).flatMap(([name, entity]) => {
+        const fields = Object.entries<any>(entity.fields ?? {})
+          .filter(([, def]) => def.type === "file")
+          .map(([field]) => field);
+        return fields.length ? [`${JSON.stringify(name)}: ${union(fields)};`] : [];
+      }),
+      "",
+    )}`,
+    "export type ViewName = keyof Views;",
+    "export type CommandName = keyof Commands;",
+    "export type EntityName = keyof Rows;",
     "",
   );
   return { text: out.join("\n"), warnings };

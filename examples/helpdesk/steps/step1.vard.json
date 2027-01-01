@@ -1,0 +1,1843 @@
+{
+  "format": "vard/1",
+  "service": {
+    "id": "helpdesk",
+    "name": "Helpdesk",
+    "version": "1.0.0",
+    "description": "A support desk for several organizations."
+  },
+  "clients": {
+    "web": {
+      "label": "Staff web",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "portal": {
+      "label": "Customer portal",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "assistant": {
+      "label": "AI assistant",
+      "auth": "bearer",
+      "actor_kind": "agent"
+    }
+  },
+  "roles": ["agent", "supervisor", "customer", "admin"],
+  "types": {
+    "TicketStatus": {
+      "description": "Where a ticket is in its life.",
+      "values": ["open", "pending", "resolved", "closed"]
+    },
+    "MessageKind": {
+      "description": "A reply is read by the customer. A note is only for staff.",
+      "values": ["reply", "note"]
+    },
+    "MemberRole": {
+      "description": "What a user is inside one organization.",
+      "values": ["agent", "supervisor", "customer"]
+    }
+  },
+  "choice_sets": {
+    "category": {
+      "description": "What a ticket is about.",
+      "clients": ["web", "portal", "assistant"],
+      "managed_by_roles": ["admin", "supervisor"]
+    }
+  },
+  "entities": {
+    "User": {
+      "track_creator": false,
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "email": {
+          "type": "email",
+          "unique": true
+        }
+      },
+      "relations": {
+        "memberships": {
+          "target": "Membership",
+          "foreign_key": "user_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "memberships.organization.memberships",
+              "alias": "peer",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "peer.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["name"],
+        "fields": {
+          "email": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": ["admin", "supervisor"]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Organization": {
+      "description": "A customer of the support desk. Everything else belongs to one.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "slug": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 40,
+            "pattern": "[a-z0-9]+(-[a-z0-9]+)*"
+          },
+          "unique": true
+        },
+        "ticket_prefix": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z]{2,5}"
+          }
+        },
+        "ticket_counter": {
+          "type": "int",
+          "constraints": {
+            "min": 0
+          },
+          "default": 0
+        },
+        "reopen_days": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 90
+          },
+          "default": 7
+        },
+        "notify_email": {
+          "type": "email",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "memberships": {
+          "target": "Membership",
+          "foreign_key": "organization_id"
+        },
+        "teams": {
+          "target": "Team",
+          "foreign_key": "organization_id"
+        },
+        "tickets": {
+          "target": "Ticket",
+          "foreign_key": "organization_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "memberships",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["name", "slug", "ticket_prefix", "reopen_days", "version", "created_at"],
+        "fields": {
+          "notify_email": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "admin"
+                }
+              },
+              {
+                "op": "exists",
+                "root": "row",
+                "relation": "memberships",
+                "alias": "m",
+                "where": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "m.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    },
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "m.member_role"
+                      },
+                      "right": {
+                        "lit": ["agent", "supervisor"]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Membership": {
+      "description": "A user in an organization, with a role in it.",
+      "indexes": [
+        {
+          "fields": ["organization_id", "user_id"],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "organization_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Organization"
+        },
+        "user_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "User"
+        },
+        "member_role": {
+          "type": "MemberRole"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["organization_id", "user_id", "member_role", "created_at"]
+      }
+    },
+    "Team": {
+      "indexes": [
+        {
+          "fields": ["organization_id", "name"],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "organization_id": {
+          "type": "uuid",
+          "references": "Organization"
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["organization_id", "name"]
+      }
+    },
+    "SlaPolicy": {
+      "description": "How fast a ticket of a given priority must be answered.",
+      "indexes": [
+        {
+          "fields": ["organization_id", "priority"],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "organization_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Organization"
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 80
+          }
+        },
+        "priority": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 5
+          }
+        },
+        "response_minutes": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 10080
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["organization_id", "name", "priority", "response_minutes"]
+      }
+    },
+    "Ticket": {
+      "indexes": [
+        {
+          "fields": ["organization_id", "status"]
+        }
+      ],
+      "invariants": {
+        "resolved_has_time": {
+          "op": "or",
+          "args": [
+            {
+              "op": "in",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": ["open", "pending"]
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.resolved_at"
+                }
+              }
+            }
+          ]
+        },
+        "due_after_created": {
+          "op": "or",
+          "args": [
+            {
+              "op": "is_null",
+              "arg": {
+                "var": "row.due_at"
+              }
+            },
+            {
+              "op": "gt",
+              "left": {
+                "var": "row.due_at"
+              },
+              "right": {
+                "var": "row.created_at"
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "organization_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Organization"
+        },
+        "team_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "Team"
+        },
+        "requester_id": {
+          "type": "uuid",
+          "references": "User"
+        },
+        "assignee_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "category_id": {
+          "type": "uuid",
+          "choice_set": "category",
+          "nullable": true
+        },
+        "reference": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z]{2,5}-[0-9]{1,9}"
+          },
+          "unique": true
+        },
+        "subject": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "status": {
+          "type": "TicketStatus",
+          "default": "open"
+        },
+        "priority": {
+          "type": "int",
+          "constraints": {
+            "min": 1,
+            "max": 5
+          },
+          "default": 3
+        },
+        "internal_score": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 100
+          },
+          "nullable": true,
+          "description": "How the desk ranks it. Staff only."
+        },
+        "hours_spent": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0",
+            "max": "9999.99"
+          },
+          "default": "0.00"
+        },
+        "due_at": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "resolved_at": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "reopen_until": {
+          "type": "timestamp",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "messages": {
+          "target": "Message",
+          "foreign_key": "ticket_id"
+        },
+        "attachments": {
+          "target": "Attachment",
+          "foreign_key": "ticket_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.requester_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                },
+                {
+                  "op": "exists",
+                  "root": "row",
+                  "relation": "organization.memberships",
+                  "alias": "m",
+                  "where": {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "organization_id",
+          "team_id",
+          "requester_id",
+          "assignee_id",
+          "category_id",
+          "reference",
+          "subject",
+          "status",
+          "priority",
+          "due_at",
+          "resolved_at",
+          "reopen_until",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "fields": {
+          "internal_score": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "admin"
+                }
+              },
+              {
+                "op": "exists",
+                "root": "row",
+                "relation": "organization.memberships",
+                "alias": "m",
+                "where": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "m.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    },
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "m.member_role"
+                      },
+                      "right": {
+                        "lit": ["agent", "supervisor"]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "hours_spent": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "admin"
+                }
+              },
+              {
+                "op": "exists",
+                "root": "row",
+                "relation": "organization.memberships",
+                "alias": "m",
+                "where": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": {
+                        "var": "m.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    },
+                    {
+                      "op": "in",
+                      "left": {
+                        "var": "m.member_role"
+                      },
+                      "right": {
+                        "lit": ["agent", "supervisor"]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Message": {
+      "fields": {
+        "ticket_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Ticket"
+        },
+        "kind": {
+          "type": "MessageKind"
+        },
+        "body": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 10000
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "ticket.organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.kind"
+                  },
+                  "right": {
+                    "lit": "reply"
+                  }
+                },
+                {
+                  "op": "exists",
+                  "root": "row",
+                  "relation": "ticket",
+                  "alias": "t",
+                  "where": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "t.requester_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      },
+                      {
+                        "op": "exists",
+                        "root": "t",
+                        "relation": "organization.memberships",
+                        "alias": "m",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "m.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        },
+        "open": ["ticket_id", "kind", "body", "created_at", "created_by_id"]
+      }
+    },
+    "Attachment": {
+      "fields": {
+        "ticket_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "Ticket"
+        },
+        "message_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "Message"
+        },
+        "internal": {
+          "type": "bool",
+          "default": false
+        },
+        "label": {
+          "type": "string",
+          "constraints": {
+            "max_len": 120
+          },
+          "nullable": true
+        },
+        "file": {
+          "type": "file",
+          "file": {
+            "accept": ["image/png", "image/jpeg", "application/pdf", "text/plain"],
+            "max_bytes": 2000000
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "admin"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "ticket.organization.memberships",
+              "alias": "m",
+              "where": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "m.user_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "in",
+                    "left": {
+                      "var": "m.member_role"
+                    },
+                    "right": {
+                      "lit": ["agent", "supervisor"]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.internal"
+                  },
+                  "right": {
+                    "lit": false
+                  }
+                },
+                {
+                  "op": "exists",
+                  "root": "row",
+                  "relation": "ticket",
+                  "alias": "t",
+                  "where": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "t.requester_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      },
+                      {
+                        "op": "exists",
+                        "root": "t",
+                        "relation": "organization.memberships",
+                        "alias": "m",
+                        "where": {
+                          "op": "eq",
+                          "left": {
+                            "var": "m.user_id"
+                          },
+                          "right": {
+                            "var": "actor.id"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "ticket_id",
+          "message_id",
+          "internal",
+          "label",
+          "file",
+          "created_at",
+          "created_by_id"
+        ]
+      }
+    }
+  },
+  "views": {
+    "user.list": {
+      "clients": ["web"],
+      "fields": ["id", "name", "email"],
+      "sort_by": ["name"],
+      "from": "User",
+      "params": {
+        "q": {
+          "type": "string",
+          "constraints": {
+            "max_len": 80
+          },
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.q"
+            }
+          },
+          {
+            "op": "contains",
+            "left": {
+              "var": "row.name"
+            },
+            "right": {
+              "var": "param.q"
+            }
+          }
+        ]
+      }
+    },
+    "organization.list": {
+      "clients": ["web", "portal"],
+      "fields": [
+        "id",
+        "version",
+        "name",
+        "slug",
+        "ticket_prefix",
+        "reopen_days",
+        "notify_email",
+        "created_at"
+      ],
+      "sort_by": ["name", "created_at"],
+      "count": true,
+      "from": "Organization",
+      "params": {
+        "q": {
+          "type": "string",
+          "constraints": {
+            "max_len": 80
+          },
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.q"
+            }
+          },
+          {
+            "op": "contains",
+            "left": {
+              "var": "row.name"
+            },
+            "right": {
+              "var": "param.q"
+            }
+          }
+        ]
+      }
+    },
+    "organization.get": {
+      "clients": ["web"],
+      "fields": ["id", "version", "name", "slug", "ticket_prefix", "reopen_days", "notify_email"],
+      "from": "Organization",
+      "params": {
+        "organization_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.organization_id"
+        }
+      },
+      "include": {
+        "memberships": {
+          "fields": ["id", "member_role", "user_id"],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "asc"
+            }
+          ],
+          "limit": 100,
+          "include": {
+            "user": {
+              "fields": ["name", "email"]
+            }
+          }
+        },
+        "teams": {
+          "fields": ["id", "name"],
+          "sort_by": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "membership.list": {
+      "clients": ["web"],
+      "fields": ["id", "organization_id", "user_id", "member_role", "created_at"],
+      "sort_by": ["created_at", "member_role"],
+      "count": true,
+      "from": "Membership",
+      "params": {
+        "organization_id": {
+          "type": "uuid"
+        },
+        "member_role": {
+          "type": "MemberRole",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.organization_id"
+            },
+            "right": {
+              "var": "param.organization_id"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.member_role"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.member_role"
+                },
+                "right": {
+                  "var": "param.member_role"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "user": {
+          "fields": ["name", "email"]
+        }
+      }
+    },
+    "team.list": {
+      "clients": ["web"],
+      "fields": ["id", "organization_id", "name"],
+      "sort_by": ["name"],
+      "from": "Team",
+      "params": {
+        "organization_id": {
+          "type": "uuid",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.organization_id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.organization_id"
+            },
+            "right": {
+              "var": "param.organization_id"
+            }
+          }
+        ]
+      },
+      "include": {
+        "organization": {
+          "fields": ["name"]
+        }
+      }
+    },
+    "sla.list": {
+      "clients": ["web"],
+      "fields": ["id", "name", "priority", "response_minutes"],
+      "sort_by": ["priority"],
+      "from": "SlaPolicy",
+      "params": {
+        "organization_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.organization_id"
+        },
+        "right": {
+          "var": "param.organization_id"
+        }
+      }
+    },
+    "ticket.inbox": {
+      "description": "The tickets of the desk, for staff and for the assistant.",
+      "clients": ["web", "assistant"],
+      "fields": [
+        "id",
+        "version",
+        "reference",
+        "subject",
+        "status",
+        "priority",
+        "internal_score",
+        "hours_spent",
+        "assignee_id",
+        "due_at",
+        "created_at"
+      ],
+      "sort_by": ["priority", "due_at", "created_at", "internal_score", "hours_spent", "subject"],
+      "count": true,
+      "default_limit": 20,
+      "max_limit": 50,
+      "from": "Ticket",
+      "params": {
+        "status": {
+          "type": "TicketStatus",
+          "optional": true
+        },
+        "organization_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "assignee_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "unassigned": {
+          "type": "bool",
+          "default": false
+        },
+        "min_score": {
+          "type": "int",
+          "constraints": {
+            "min": 0,
+            "max": 100
+          },
+          "optional": true
+        },
+        "min_hours": {
+          "type": "decimal",
+          "scale": 2,
+          "optional": true
+        },
+        "q": {
+          "type": "string",
+          "constraints": {
+            "max_len": 80
+          },
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.organization_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.organization_id"
+                },
+                "right": {
+                  "var": "param.organization_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.assignee_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.assignee_id"
+                },
+                "right": {
+                  "var": "param.assignee_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "param.unassigned"
+                },
+                "right": {
+                  "lit": false
+                }
+              },
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.assignee_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.min_score"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "var": "row.internal_score"
+                },
+                "right": {
+                  "var": "param.min_score"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.min_hours"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "var": "row.hours_spent"
+                },
+                "right": {
+                  "var": "param.min_hours"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.q"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.subject"
+                },
+                "right": {
+                  "var": "param.q"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "organization": {
+          "fields": ["name"]
+        },
+        "assignee": {
+          "fields": ["name"]
+        },
+        "category": {
+          "fields": ["label", "color"]
+        }
+      }
+    },
+    "ticket.breached": {
+      "description": "Tickets that are past their due time and not yet resolved.",
+      "clients": ["web"],
+      "fields": ["id", "reference", "subject", "priority", "due_at"],
+      "sort_by": ["due_at"],
+      "count": true,
+      "from": "Ticket",
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "in",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": ["open", "pending"]
+            }
+          },
+          {
+            "op": "lt",
+            "left": {
+              "var": "row.due_at"
+            },
+            "right": {
+              "var": "request.now"
+            }
+          }
+        ]
+      },
+      "include": {
+        "assignee": {
+          "fields": ["name"]
+        }
+      }
+    },
+    "ticket.mine": {
+      "description": "The tickets a customer has asked about.",
+      "clients": ["portal"],
+      "fields": [
+        "id",
+        "version",
+        "reference",
+        "subject",
+        "status",
+        "priority",
+        "reopen_until",
+        "created_at"
+      ],
+      "sort_by": ["created_at", "status"],
+      "count": true,
+      "from": "Ticket",
+      "params": {
+        "status": {
+          "type": "TicketStatus",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.requester_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "organization": {
+          "fields": ["name"]
+        }
+      }
+    },
+    "ticket.get": {
+      "clients": ["web", "portal", "assistant"],
+      "fields": [
+        "id",
+        "version",
+        "organization_id",
+        "reference",
+        "subject",
+        "status",
+        "priority",
+        "internal_score",
+        "hours_spent",
+        "assignee_id",
+        "team_id",
+        "due_at",
+        "resolved_at",
+        "reopen_until",
+        "created_at",
+        "updated_at"
+      ],
+      "from": "Ticket",
+      "params": {
+        "ticket_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.ticket_id"
+        }
+      },
+      "include": {
+        "organization": {
+          "fields": ["name", "reopen_days"]
+        },
+        "requester": {
+          "fields": ["name"]
+        },
+        "assignee": {
+          "fields": ["name"]
+        },
+        "team": {
+          "fields": ["name"]
+        },
+        "category": {
+          "fields": ["key", "label"]
+        },
+        "messages": {
+          "fields": ["id", "kind", "body", "created_at"],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "asc"
+            }
+          ],
+          "limit": 200,
+          "include": {
+            "created_by": {
+              "fields": ["name"]
+            }
+          }
+        },
+        "attachments": {
+          "fields": ["id", "label", "file", "internal"]
+        }
+      }
+    },
+    "message.list": {
+      "clients": ["web", "portal", "assistant"],
+      "fields": ["id", "ticket_id", "kind", "body", "created_at", "created_by_id"],
+      "sort_by": ["created_at", "kind"],
+      "count": true,
+      "from": "Message",
+      "params": {
+        "ticket_id": {
+          "type": "uuid"
+        },
+        "kind": {
+          "type": "MessageKind",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.ticket_id"
+            },
+            "right": {
+              "var": "param.ticket_id"
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.kind"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.kind"
+                },
+                "right": {
+                  "var": "param.kind"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "created_by": {
+          "fields": ["name"]
+        }
+      }
+    },
+    "attachment.list": {
+      "clients": ["web", "portal"],
+      "fields": ["id", "ticket_id", "message_id", "internal", "label", "file", "created_at"],
+      "sort_by": ["created_at"],
+      "from": "Attachment",
+      "params": {
+        "ticket_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.ticket_id"
+        },
+        "right": {
+          "var": "param.ticket_id"
+        }
+      }
+    }
+  },
+  "commands": {},
+  "events": {
+    "TicketOpened": {
+      "payload": {
+        "ticket_id": {
+          "type": "uuid"
+        },
+        "organization_id": {
+          "type": "uuid"
+        },
+        "reference": {
+          "type": "string"
+        }
+      }
+    },
+    "TicketResolved": {
+      "payload": {
+        "ticket_id": {
+          "type": "uuid"
+        },
+        "hours_spent": {
+          "type": "decimal",
+          "scale": 2
+        }
+      }
+    },
+    "MessagePosted": {
+      "payload": {
+        "message_id": {
+          "type": "uuid"
+        },
+        "ticket_id": {
+          "type": "uuid"
+        },
+        "kind": {
+          "type": "MessageKind"
+        }
+      }
+    }
+  },
+  "ports": {
+    "Mail": {
+      "description": "Sends e-mail.",
+      "methods": {
+        "sendMail": {
+          "input": {
+            "to": {
+              "type": "email"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "accepted": {
+              "type": "bool"
+            }
+          }
+        }
+      }
+    }
+  }
+}

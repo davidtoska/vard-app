@@ -1,0 +1,4397 @@
+{
+  "format": "vard/1",
+  "service": {
+    "id": "fieldops",
+    "name": "FieldOps",
+    "version": "1.0.0",
+    "description": "Kommunal infrastruktur, inspeksjoner, arbeidsordrer og fakturering."
+  },
+  "clients": {
+    "web": {
+      "label": "Web Portal",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "mobile": {
+      "label": "Feltapp (Mobil)",
+      "auth": "bearer",
+      "actor_kind": "user"
+    },
+    "admin": {
+      "label": "Admin Console",
+      "auth": "session",
+      "actor_kind": "user"
+    },
+    "public_portal": {
+      "label": "Publikumsportal",
+      "auth": "none",
+      "actor_kind": "anonymous"
+    },
+    "triage_agent": {
+      "label": "AI Triage Agent",
+      "auth": "api_key",
+      "actor_kind": "agent"
+    },
+    "erp_sync": {
+      "label": "ERP Sync",
+      "auth": "bearer",
+      "actor_kind": "service"
+    }
+  },
+  "roles": [
+    "citizen",
+    "technician",
+    "dispatcher",
+    "finance",
+    "admin"
+  ],
+  "types": {
+    "AssetKind": {
+      "description": "Type kommunal infrastruktur.",
+      "values": [
+        "road",
+        "streetlight",
+        "water_main",
+        "bridge",
+        "park"
+      ]
+    },
+    "AssetCondition": {
+      "values": [
+        "excellent",
+        "good",
+        "fair",
+        "poor",
+        "critical"
+      ]
+    },
+    "WorkOrderStatus": {
+      "values": [
+        "reported",
+        "triaged",
+        "assigned",
+        "in_progress",
+        "completed",
+        "cancelled"
+      ]
+    },
+    "Priority": {
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "urgent"
+      ]
+    },
+    "InvoiceStatus": {
+      "values": [
+        "draft",
+        "submitted",
+        "approved",
+        "paid",
+        "rejected"
+      ]
+    }
+  },
+  "choice_sets": {
+    "issue_category": {
+      "description": "Kategorier for innmeldte avvik og arbeidsordrer.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "public_portal",
+        "triage_agent",
+        "erp_sync"
+      ],
+      "managed_by_roles": [
+        "dispatcher",
+        "admin"
+      ]
+    },
+    "equipment_type": {
+      "description": "Utstyr og maskiner som kreves for oppdraget.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "managed_by_roles": [
+        "dispatcher",
+        "admin"
+      ]
+    },
+    "safety_hazard": {
+      "description": "Sikkerhetsrisikoer for feltarbeid.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent"
+      ],
+      "managed_by_roles": [
+        "dispatcher",
+        "admin"
+      ]
+    }
+  },
+  "entities": {
+    "User": {
+      "description": "Ansatte, saksbehandlere, innbyggere og tjenestebrukere.",
+      "track_creator": false,
+      "fields": {
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 120
+          }
+        },
+        "email": {
+          "type": "email",
+          "unique": true
+        },
+        "phone": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "pattern": "[+]?[0-9 -]{7,20}"
+          }
+        },
+        "badge_code": {
+          "type": "string",
+          "nullable": true,
+          "unique": true,
+          "constraints": {
+            "pattern": "[A-Z]{2}-[0-9]{4}"
+          }
+        },
+        "hourly_rate": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.00",
+            "max": "5000.00"
+          }
+        },
+        "avatar": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "max_bytes": 512000
+          },
+          "nullable": true
+        },
+        "is_active": {
+          "type": "bool",
+          "default": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "name",
+          "badge_code",
+          "avatar",
+          "is_active"
+        ],
+        "fields": {
+          "email": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "phone": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "hourly_rate": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "District": {
+      "description": "Geografisk driftsområde. Begrensede soner krever medlemskap.",
+      "fields": {
+        "code": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "[A-Z]{2,4}-[0-9]{2}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "restricted": {
+          "type": "bool",
+          "default": false
+        },
+        "annual_budget": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        }
+      },
+      "relations": {
+        "members": {
+          "target": "DistrictMember",
+          "foreign_key": "district_id"
+        },
+        "assets": {
+          "target": "Asset",
+          "foreign_key": "district_id"
+        },
+        "work_orders": {
+          "target": "WorkOrder",
+          "foreign_key": "district_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.restricted"
+              },
+              "right": {
+                "lit": false
+              }
+            },
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "finance"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "members",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "code",
+          "name",
+          "restricted",
+          "created_at"
+        ],
+        "fields": {
+          "annual_budget": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "DistrictMember": {
+      "description": "Knytter brukere til driftsområder.",
+      "indexes": [
+        {
+          "fields": [
+            "district_id",
+            "user_id"
+          ],
+          "unique": true
+        }
+      ],
+      "fields": {
+        "district_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "District"
+        },
+        "user_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "User"
+        },
+        "can_dispatch": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "dispatcher"
+                ]
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.user_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "district.members",
+              "alias": "peer",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "peer.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "district_id",
+          "user_id",
+          "can_dispatch",
+          "created_at"
+        ]
+      }
+    },
+    "Asset": {
+      "description": "Registrert kommunalt objekt (vei, gatelys, vannledning, bru, park).",
+      "indexes": [
+        {
+          "fields": [
+            "district_id",
+            "kind"
+          ]
+        }
+      ],
+      "fields": {
+        "asset_code": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "[A-Z]{2,6}-[0-9]{4}"
+          }
+        },
+        "district_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "District"
+        },
+        "kind": {
+          "type": "AssetKind"
+        },
+        "condition": {
+          "type": "AssetCondition",
+          "default": "good"
+        },
+        "label": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "latitude": {
+          "type": "float",
+          "constraints": {
+            "min": -90,
+            "max": 90
+          }
+        },
+        "longitude": {
+          "type": "float",
+          "constraints": {
+            "min": -180,
+            "max": 180
+          }
+        },
+        "installed_on": {
+          "type": "date",
+          "nullable": true
+        },
+        "replacement_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "specs": {
+          "type": "json",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "work_orders": {
+          "target": "WorkOrder",
+          "foreign_key": "asset_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "finance"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "district",
+              "alias": "d",
+              "where": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "d.restricted"
+                    },
+                    "right": {
+                      "lit": false
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "root": "d",
+                    "relation": "members",
+                    "alias": "m",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "m.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "asset_code",
+          "district_id",
+          "kind",
+          "condition",
+          "label",
+          "latitude",
+          "longitude",
+          "installed_on",
+          "specs",
+          "created_at"
+        ],
+        "fields": {
+          "replacement_cost": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "WorkOrder": {
+      "description": "Arbeidsordre fra innmelding via AI-triagering til ferdigstilling.",
+      "indexes": [
+        {
+          "fields": [
+            "district_id",
+            "status"
+          ]
+        },
+        {
+          "fields": [
+            "assignee_id",
+            "status"
+          ]
+        },
+        {
+          "fields": [
+            "due_on"
+          ]
+        }
+      ],
+      "invariants": {
+        "completed_has_summary": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "completed"
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.resolution_summary"
+                }
+              }
+            }
+          ]
+        },
+        "assigned_has_assignee": {
+          "op": "or",
+          "args": [
+            {
+              "op": "not",
+              "arg": {
+                "op": "in",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "lit": [
+                    "assigned",
+                    "in_progress"
+                  ]
+                }
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.assignee_id"
+                }
+              }
+            }
+          ]
+        },
+        "cancelled_not_public": {
+          "op": "or",
+          "args": [
+            {
+              "op": "neq",
+              "left": {
+                "var": "row.status"
+              },
+              "right": {
+                "lit": "cancelled"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.is_public"
+              },
+              "right": {
+                "lit": false
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "order_number": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "WO-[0-9]{6}"
+          }
+        },
+        "district_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "District"
+        },
+        "asset_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "Asset"
+        },
+        "category_id": {
+          "type": "uuid",
+          "choice_set": "issue_category",
+          "nullable": true
+        },
+        "equipment_id": {
+          "type": "uuid",
+          "choice_set": "equipment_type",
+          "nullable": true
+        },
+        "hazard_id": {
+          "type": "uuid",
+          "choice_set": "safety_hazard",
+          "nullable": true
+        },
+        "reporter_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "assignee_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 140
+          }
+        },
+        "description": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 2000
+          }
+        },
+        "status": {
+          "type": "WorkOrderStatus",
+          "default": "reported"
+        },
+        "priority": {
+          "type": "Priority",
+          "default": "medium"
+        },
+        "is_public": {
+          "type": "bool",
+          "default": false
+        },
+        "public_from": {
+          "type": "timestamp",
+          "nullable": true
+        },
+        "due_on": {
+          "type": "date",
+          "nullable": true
+        },
+        "estimated_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "actual_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "default": "0.00",
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "resolution_summary": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          }
+        },
+        "internal_notes": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          }
+        },
+        "triage_metadata": {
+          "type": "json",
+          "nullable": true
+        }
+      },
+      "relations": {
+        "photos": {
+          "target": "InspectionPhoto",
+          "foreign_key": "work_order_id"
+        },
+        "time_entries": {
+          "target": "TimeEntry",
+          "foreign_key": "work_order_id"
+        },
+        "invoices": {
+          "target": "Invoice",
+          "foreign_key": "work_order_id"
+        },
+        "comments": {
+          "target": "WorkOrderComment",
+          "foreign_key": "work_order_id"
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "finance"
+                ]
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.reporter_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.assignee_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.is_public"
+                  },
+                  "right": {
+                    "lit": true
+                  }
+                },
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "is_null",
+                      "arg": {
+                        "var": "row.public_from"
+                      }
+                    },
+                    {
+                      "op": "lte",
+                      "left": {
+                        "var": "row.public_from"
+                      },
+                      "right": {
+                        "var": "request.now"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "district.members",
+              "alias": "m",
+              "where": {
+                "op": "eq",
+                "left": {
+                  "var": "m.user_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.kind"
+                  },
+                  "right": {
+                    "lit": "agent"
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.status"
+                  },
+                  "right": {
+                    "lit": "cancelled"
+                  }
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.kind"
+                  },
+                  "right": {
+                    "lit": "agent"
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.is_public"
+                  },
+                  "right": {
+                    "lit": false
+                  }
+                },
+                {
+                  "op": "not",
+                  "arg": {
+                    "op": "in",
+                    "left": {
+                      "var": "row.status"
+                    },
+                    "right": {
+                      "lit": [
+                        "reported",
+                        "triaged"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "order_number",
+          "district_id",
+          "asset_id",
+          "category_id",
+          "equipment_id",
+          "hazard_id",
+          "reporter_id",
+          "assignee_id",
+          "title",
+          "description",
+          "status",
+          "priority",
+          "is_public",
+          "public_from",
+          "due_on",
+          "resolution_summary",
+          "created_at",
+          "updated_at"
+        ],
+        "fields": {
+          "estimated_cost": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "finance",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.assignee_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          },
+          "actual_cost": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "finance",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.assignee_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          },
+          "internal_notes": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "technician",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "citizen"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ]
+          },
+          "triage_metadata": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "dispatcher",
+                    "admin"
+                  ]
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "InspectionPhoto": {
+      "description": "Dokumentasjonsbilder knyttet til en arbeidsordre.",
+      "fields": {
+        "work_order_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "WorkOrder"
+        },
+        "caption": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "is_sensitive": {
+          "type": "bool",
+          "default": false
+        },
+        "image": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "max_bytes": 512000
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "dispatcher"
+                ]
+              }
+            },
+            {
+              "op": "exists",
+              "root": "row",
+              "relation": "work_order",
+              "alias": "w",
+              "where": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "w.reporter_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "var": "w.assignee_id"
+                    },
+                    "right": {
+                      "var": "actor.id"
+                    }
+                  },
+                  {
+                    "op": "exists",
+                    "root": "w",
+                    "relation": "district.members",
+                    "alias": "m",
+                    "where": {
+                      "op": "eq",
+                      "left": {
+                        "var": "m.user_id"
+                      },
+                      "right": {
+                        "var": "actor.id"
+                      }
+                    }
+                  },
+                  {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "w.is_public"
+                        },
+                        "right": {
+                          "lit": true
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "row.is_sensitive"
+                        },
+                        "right": {
+                          "lit": false
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "forbid": []
+        },
+        "open": [
+          "version",
+          "work_order_id",
+          "caption",
+          "is_sensitive",
+          "created_at"
+        ],
+        "fields": {
+          "image": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "admin",
+                    "dispatcher",
+                    "technician"
+                  ]
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.is_sensitive"
+                },
+                "right": {
+                  "lit": false
+                }
+              },
+              {
+                "op": "exists",
+                "root": "row",
+                "relation": "work_order",
+                "alias": "w",
+                "where": {
+                  "op": "eq",
+                  "left": {
+                    "var": "w.reporter_id"
+                  },
+                  "right": {
+                    "var": "actor.id"
+                  }
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "TimeEntry": {
+      "description": "Timeregistrering med eksakt desimalberegning av overtid og beløp.",
+      "invariants": {
+        "positive_amount": {
+          "op": "gte",
+          "left": {
+            "var": "row.billable_amount"
+          },
+          "right": {
+            "lit": "0.00"
+          }
+        }
+      },
+      "fields": {
+        "work_order_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "WorkOrder"
+        },
+        "worker_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "User"
+        },
+        "work_date": {
+          "type": "date"
+        },
+        "hours": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.25",
+            "max": "24.00"
+          }
+        },
+        "overtime_factor": {
+          "type": "decimal",
+          "scale": 4,
+          "default": "1.0000",
+          "constraints": {
+            "min": "1.0000",
+            "max": "3.0000"
+          }
+        },
+        "billable_amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          }
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "row.worker_id"
+              },
+              "right": {
+                "var": "actor.id"
+              }
+            },
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "dispatcher",
+                  "finance",
+                  "admin"
+                ]
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "agent"
+              }
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "work_order_id",
+          "worker_id",
+          "work_date",
+          "hours",
+          "overtime_factor",
+          "note",
+          "created_at"
+        ],
+        "fields": {
+          "billable_amount": {
+            "permit": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.worker_id"
+                },
+                "right": {
+                  "var": "actor.id"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "Invoice": {
+      "description": "Fakturaer knyttet til arbeidsordrer. Hindrer sletting av ordren (on_delete: restrict).",
+      "invariants": {
+        "approved_has_approver": {
+          "op": "or",
+          "args": [
+            {
+              "op": "not",
+              "arg": {
+                "op": "in",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "lit": [
+                    "approved",
+                    "paid"
+                  ]
+                }
+              }
+            },
+            {
+              "op": "not",
+              "arg": {
+                "op": "is_null",
+                "arg": {
+                  "var": "row.approved_by_id"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "fields": {
+        "invoice_number": {
+          "type": "string",
+          "unique": true,
+          "constraints": {
+            "pattern": "INV-[0-9]{6}"
+          }
+        },
+        "work_order_id": {
+          "type": "uuid",
+          "on_delete": "restrict",
+          "references": "WorkOrder"
+        },
+        "status": {
+          "type": "InvoiceStatus",
+          "default": "draft"
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        },
+        "tax_amount": {
+          "type": "decimal",
+          "scale": 2,
+          "default": "0.00",
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "currency": {
+          "type": "string",
+          "default": "NOK",
+          "constraints": {
+            "pattern": "[A-Z]{3}"
+          }
+        },
+        "approved_by_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "receipt_pdf": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "application/pdf"
+            ],
+            "max_bytes": 2048000
+          },
+          "nullable": true
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "dispatcher",
+                  "finance",
+                  "admin"
+                ]
+              }
+            }
+          ],
+          "forbid": [
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": "citizen"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "var": "actor.kind"
+              },
+              "right": {
+                "lit": "agent"
+              }
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "invoice_number",
+          "work_order_id",
+          "status",
+          "currency",
+          "approved_by_id",
+          "receipt_pdf",
+          "created_at"
+        ],
+        "fields": {
+          "amount": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          },
+          "tax_amount": {
+            "permit": [
+              {
+                "op": "in",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": [
+                    "finance",
+                    "admin"
+                  ]
+                }
+              }
+            ],
+            "forbid": []
+          }
+        }
+      }
+    },
+    "WorkOrderComment": {
+      "description": "Kommentarer på en arbeidsordre, enten offentlige eller interne.",
+      "fields": {
+        "work_order_id": {
+          "type": "uuid",
+          "on_delete": "cascade",
+          "references": "WorkOrder"
+        },
+        "author_id": {
+          "type": "uuid",
+          "nullable": true,
+          "on_delete": "set_null",
+          "references": "User"
+        },
+        "body": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 1000
+          }
+        },
+        "is_internal": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "visibility": {
+        "row": {
+          "permit": [
+            {
+              "op": "in",
+              "left": {
+                "var": "actor.role"
+              },
+              "right": {
+                "lit": [
+                  "admin",
+                  "dispatcher",
+                  "technician",
+                  "finance"
+                ]
+              }
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.is_internal"
+                  },
+                  "right": {
+                    "lit": false
+                  }
+                },
+                {
+                  "op": "exists",
+                  "root": "row",
+                  "relation": "work_order",
+                  "alias": "w",
+                  "where": {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "w.is_public"
+                        },
+                        "right": {
+                          "lit": true
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "w.reporter_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "var": "w.assignee_id"
+                        },
+                        "right": {
+                          "var": "actor.id"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "forbid": [
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.role"
+                  },
+                  "right": {
+                    "lit": "citizen"
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.is_internal"
+                  },
+                  "right": {
+                    "lit": true
+                  }
+                }
+              ]
+            },
+            {
+              "op": "and",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "actor.kind"
+                  },
+                  "right": {
+                    "lit": "agent"
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "var": "row.is_internal"
+                  },
+                  "right": {
+                    "lit": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "open": [
+          "version",
+          "work_order_id",
+          "author_id",
+          "body",
+          "is_internal",
+          "created_at"
+        ]
+      }
+    }
+  },
+  "views": {
+    "district.list": {
+      "description": "Driftsområder brukeren har tilgang til, med medlemmer.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent",
+        "erp_sync",
+        "public_portal"
+      ],
+      "fields": [
+        "id",
+        "code",
+        "name",
+        "restricted",
+        "annual_budget",
+        "created_at"
+      ],
+      "sort_by": [
+        "code",
+        "name",
+        "annual_budget",
+        "created_at"
+      ],
+      "count": true,
+      "from": "District",
+      "params": {
+        "search": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.search"
+            }
+          },
+          {
+            "op": "contains",
+            "left": {
+              "var": "row.name"
+            },
+            "right": {
+              "var": "param.search"
+            }
+          }
+        ]
+      },
+      "include": {
+        "members": {
+          "fields": [
+            "id",
+            "can_dispatch"
+          ],
+          "limit": 20,
+          "include": {
+            "user": {
+              "fields": [
+                "id",
+                "name",
+                "badge_code"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "asset.list": {
+      "description": "Registrerte infrastruktur-objekter med tilstand og område.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "asset_code",
+        "district_id",
+        "kind",
+        "condition",
+        "label",
+        "latitude",
+        "longitude",
+        "installed_on",
+        "replacement_cost",
+        "specs"
+      ],
+      "sort_by": [
+        "asset_code",
+        "label",
+        "installed_on",
+        "replacement_cost"
+      ],
+      "count": true,
+      "from": "Asset",
+      "params": {
+        "district_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "kind": {
+          "type": "AssetKind",
+          "array": true,
+          "optional": true
+        },
+        "condition": {
+          "type": "AssetCondition",
+          "optional": true
+        },
+        "search": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.district_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.district_id"
+                },
+                "right": {
+                  "var": "param.district_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.kind"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "row.kind"
+                },
+                "right": {
+                  "var": "param.kind"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.condition"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.condition"
+                },
+                "right": {
+                  "var": "param.condition"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.search"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.label"
+                },
+                "right": {
+                  "var": "param.search"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "district": {
+          "fields": [
+            "code",
+            "name"
+          ]
+        }
+      }
+    },
+    "workOrder.board": {
+      "description": "Arbeidsordre-oversikt med filtrering på statusliste, kostnadsintervall og frist.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "order_number",
+        "district_id",
+        "asset_id",
+        "category_id",
+        "equipment_id",
+        "hazard_id",
+        "assignee_id",
+        "title",
+        "status",
+        "priority",
+        "is_public",
+        "public_from",
+        "due_on",
+        "estimated_cost",
+        "actual_cost",
+        "internal_notes",
+        "triage_metadata",
+        "created_at"
+      ],
+      "sort_by": [
+        "priority",
+        "due_on",
+        "estimated_cost",
+        "actual_cost",
+        "created_at",
+        "order_number"
+      ],
+      "count": true,
+      "default_limit": 20,
+      "max_limit": 100,
+      "from": "WorkOrder",
+      "params": {
+        "district_id": {
+          "type": "uuid",
+          "optional": true
+        },
+        "status": {
+          "type": "WorkOrderStatus",
+          "array": true,
+          "optional": true
+        },
+        "priority": {
+          "type": "Priority",
+          "optional": true
+        },
+        "search": {
+          "type": "string",
+          "optional": true
+        },
+        "min_estimated_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "optional": true
+        },
+        "max_estimated_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "optional": true
+        },
+        "due_before": {
+          "type": "date",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.district_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.district_id"
+                },
+                "right": {
+                  "var": "param.district_id"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.status"
+                }
+              },
+              {
+                "op": "in",
+                "left": {
+                  "var": "row.status"
+                },
+                "right": {
+                  "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.priority"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.priority"
+                },
+                "right": {
+                  "var": "param.priority"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.search"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.title"
+                },
+                "right": {
+                  "var": "param.search"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.min_estimated_cost"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "var": "row.estimated_cost"
+                },
+                "right": {
+                  "var": "param.min_estimated_cost"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.max_estimated_cost"
+                }
+              },
+              {
+                "op": "lte",
+                "left": {
+                  "var": "row.estimated_cost"
+                },
+                "right": {
+                  "var": "param.max_estimated_cost"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.due_before"
+                }
+              },
+              {
+                "op": "lte",
+                "left": {
+                  "var": "row.due_on"
+                },
+                "right": {
+                  "var": "param.due_before"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "district": {
+          "fields": [
+            "code",
+            "name"
+          ]
+        },
+        "asset": {
+          "fields": [
+            "asset_code",
+            "label",
+            "condition"
+          ]
+        },
+        "category": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "equipment": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "hazard": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "assignee": {
+          "fields": [
+            "id",
+            "name",
+            "badge_code"
+          ]
+        },
+        "photos": {
+          "fields": [
+            "id",
+            "caption",
+            "is_sensitive",
+            "image"
+          ],
+          "sort_by": [
+            {
+              "field": "caption",
+              "dir": "asc"
+            }
+          ],
+          "limit": 5
+        },
+        "comments": {
+          "fields": [
+            "id",
+            "body",
+            "is_internal",
+            "created_at"
+          ],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "limit": 5
+        }
+      }
+    },
+    "workOrder.publicFeed": {
+      "description": "Offentlige arbeidsordrer for innbyggere (også uten innlogging).",
+      "clients": [
+        "public_portal",
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "fields": [
+        "id",
+        "order_number",
+        "title",
+        "description",
+        "status",
+        "priority",
+        "due_on",
+        "resolution_summary",
+        "created_at"
+      ],
+      "sort_by": [
+        "created_at",
+        "priority"
+      ],
+      "count": true,
+      "from": "WorkOrder",
+      "params": {
+        "search": {
+          "type": "string",
+          "optional": true
+        },
+        "priority": {
+          "type": "Priority",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.is_public"
+            },
+            "right": {
+              "lit": true
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.search"
+                }
+              },
+              {
+                "op": "contains",
+                "left": {
+                  "var": "row.title"
+                },
+                "right": {
+                  "var": "param.search"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.priority"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.priority"
+                },
+                "right": {
+                  "var": "param.priority"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "include": {
+        "district": {
+          "fields": [
+            "code",
+            "name"
+          ]
+        },
+        "category": {
+          "fields": [
+            "key",
+            "label",
+            "color"
+          ]
+        },
+        "asset": {
+          "fields": [
+            "asset_code",
+            "label"
+          ]
+        }
+      }
+    },
+    "workOrder.detail": {
+      "description": "Komplett detaljvisning av én arbeidsordre med alle relasjoner.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "order_number",
+        "district_id",
+        "asset_id",
+        "category_id",
+        "equipment_id",
+        "hazard_id",
+        "reporter_id",
+        "assignee_id",
+        "title",
+        "description",
+        "status",
+        "priority",
+        "is_public",
+        "public_from",
+        "due_on",
+        "estimated_cost",
+        "actual_cost",
+        "resolution_summary",
+        "internal_notes",
+        "triage_metadata",
+        "created_at",
+        "updated_at"
+      ],
+      "default_limit": 1,
+      "max_limit": 1,
+      "from": "WorkOrder",
+      "params": {
+        "work_order_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.work_order_id"
+        }
+      },
+      "include": {
+        "district": {
+          "fields": [
+            "code",
+            "name",
+            "restricted"
+          ]
+        },
+        "asset": {
+          "fields": [
+            "asset_code",
+            "label",
+            "kind",
+            "condition",
+            "latitude",
+            "longitude"
+          ]
+        },
+        "category": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "equipment": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "hazard": {
+          "fields": [
+            "key",
+            "label",
+            "color",
+            "active"
+          ]
+        },
+        "reporter": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "assignee": {
+          "fields": [
+            "id",
+            "name",
+            "badge_code"
+          ]
+        },
+        "photos": {
+          "fields": [
+            "id",
+            "caption",
+            "is_sensitive",
+            "image",
+            "created_at"
+          ],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "limit": 20
+        },
+        "comments": {
+          "fields": [
+            "id",
+            "body",
+            "is_internal",
+            "created_at"
+          ],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "limit": 50,
+          "include": {
+            "author": {
+              "fields": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "time_entries": {
+          "fields": [
+            "id",
+            "work_date",
+            "hours",
+            "overtime_factor",
+            "billable_amount",
+            "note"
+          ],
+          "sort_by": [
+            {
+              "field": "work_date",
+              "dir": "desc"
+            }
+          ],
+          "limit": 50,
+          "include": {
+            "worker": {
+              "fields": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "invoices": {
+          "fields": [
+            "id",
+            "version",
+            "invoice_number",
+            "status",
+            "amount",
+            "tax_amount",
+            "currency",
+            "receipt_pdf"
+          ],
+          "sort_by": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      }
+    },
+    "workOrder.myQueue": {
+      "description": "Arbeidsordrer tildelt innlogget bruker.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "order_number",
+        "title",
+        "status",
+        "priority",
+        "due_on",
+        "actual_cost"
+      ],
+      "sort_by": [
+        "due_on",
+        "priority"
+      ],
+      "count": true,
+      "from": "WorkOrder",
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.assignee_id"
+        },
+        "right": {
+          "var": "actor.id"
+        }
+      },
+      "include": {
+        "district": {
+          "fields": [
+            "code",
+            "name"
+          ]
+        },
+        "category": {
+          "fields": [
+            "key",
+            "label",
+            "color"
+          ]
+        },
+        "hazard": {
+          "fields": [
+            "key",
+            "label",
+            "color"
+          ]
+        }
+      }
+    },
+    "photo.list": {
+      "description": "Bilder knyttet til synlige arbeidsordrer.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "fields": [
+        "id",
+        "work_order_id",
+        "caption",
+        "is_sensitive",
+        "image",
+        "created_at"
+      ],
+      "sort_by": [
+        "caption",
+        "created_at"
+      ],
+      "count": true,
+      "from": "InspectionPhoto",
+      "params": {
+        "work_order_id": {
+          "type": "uuid",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.work_order_id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.work_order_id"
+            },
+            "right": {
+              "var": "param.work_order_id"
+            }
+          }
+        ]
+      }
+    },
+    "timeEntry.list": {
+      "description": "Registrerte timer med desimalbeløp.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "work_order_id",
+        "worker_id",
+        "work_date",
+        "hours",
+        "overtime_factor",
+        "billable_amount",
+        "note"
+      ],
+      "sort_by": [
+        "work_date",
+        "hours",
+        "billable_amount"
+      ],
+      "count": true,
+      "from": "TimeEntry",
+      "params": {
+        "work_order_id": {
+          "type": "uuid",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.work_order_id"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.work_order_id"
+            },
+            "right": {
+              "var": "param.work_order_id"
+            }
+          }
+        ]
+      },
+      "include": {
+        "worker": {
+          "fields": [
+            "id",
+            "name",
+            "badge_code"
+          ]
+        },
+        "work_order": {
+          "fields": [
+            "order_number",
+            "title",
+            "status"
+          ]
+        }
+      }
+    },
+    "invoice.ledger": {
+      "description": "Fakturaliste med PDF-kvitteringer og feltbegrensede beløp.",
+      "clients": [
+        "web",
+        "admin",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "version",
+        "invoice_number",
+        "work_order_id",
+        "status",
+        "amount",
+        "tax_amount",
+        "currency",
+        "approved_by_id",
+        "receipt_pdf",
+        "created_at"
+      ],
+      "sort_by": [
+        "invoice_number",
+        "amount",
+        "created_at"
+      ],
+      "count": true,
+      "from": "Invoice",
+      "params": {
+        "status": {
+          "type": "InvoiceStatus",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.status"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "var": "param.status"
+            }
+          }
+        ]
+      },
+      "include": {
+        "work_order": {
+          "fields": [
+            "order_number",
+            "title",
+            "status"
+          ]
+        },
+        "approved_by": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      }
+    },
+    "user.directory": {
+      "description": "Brukere i organisasjonen med rollebegrensede kontaktfelt.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "erp_sync"
+      ],
+      "fields": [
+        "id",
+        "name",
+        "email",
+        "phone",
+        "badge_code",
+        "hourly_rate",
+        "is_active"
+      ],
+      "sort_by": [
+        "name",
+        "badge_code",
+        "hourly_rate"
+      ],
+      "count": true,
+      "from": "User",
+      "params": {
+        "search": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "where": {
+        "op": "or",
+        "args": [
+          {
+            "op": "is_null",
+            "arg": {
+              "var": "param.search"
+            }
+          },
+          {
+            "op": "contains",
+            "left": {
+              "var": "row.name"
+            },
+            "right": {
+              "var": "param.search"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "commands": {
+    "district.create": {
+      "description": "Oppretter et nytt driftsområde.",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "code": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z]{2,4}-[0-9]{2}"
+          }
+        },
+        "name": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 80
+          }
+        },
+        "restricted": {
+          "type": "bool",
+          "default": false,
+          "optional": true
+        },
+        "annual_budget": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        }
+      },
+      "output": {
+        "district_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "reads": [],
+      "writes": {
+        "District": {
+          "create": [
+            "code",
+            "name",
+            "restricted",
+            "annual_budget"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "district.addMember": {
+      "description": "Gir en bruker tilgang til et driftsområde.",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "errors": {
+        "MemberAlreadyExists": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "admin",
+                "dispatcher"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "district_id": {
+          "type": "uuid"
+        },
+        "user_id": {
+          "type": "uuid"
+        },
+        "can_dispatch": {
+          "type": "bool",
+          "default": false,
+          "optional": true
+        }
+      },
+      "output": {
+        "member_id": {
+          "type": "uuid"
+        }
+      },
+      "target": {
+        "entity": "District",
+        "by": "district_id"
+      },
+      "reads": [
+        "User",
+        "DistrictMember"
+      ],
+      "writes": {
+        "DistrictMember": {
+          "create": [
+            "district_id",
+            "user_id",
+            "can_dispatch"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "asset.register": {
+      "description": "Registrerer et nytt infrastrukturobjekt i et område.",
+      "clients": [
+        "web",
+        "admin",
+        "erp_sync"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "asset_code": {
+          "type": "string",
+          "constraints": {
+            "pattern": "[A-Z]{2,6}-[0-9]{4}"
+          }
+        },
+        "district_id": {
+          "type": "uuid"
+        },
+        "kind": {
+          "type": "AssetKind"
+        },
+        "condition": {
+          "type": "AssetCondition",
+          "default": "good",
+          "optional": true
+        },
+        "label": {
+          "type": "string",
+          "constraints": {
+            "min_len": 2,
+            "max_len": 120
+          }
+        },
+        "latitude": {
+          "type": "float",
+          "constraints": {
+            "min": -90,
+            "max": 90
+          }
+        },
+        "longitude": {
+          "type": "float",
+          "constraints": {
+            "min": -180,
+            "max": 180
+          }
+        },
+        "installed_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        },
+        "replacement_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.00"
+          }
+        },
+        "specs": {
+          "type": "json",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "asset_id": {
+          "type": "uuid"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "District",
+        "by": "district_id"
+      },
+      "reads": [],
+      "writes": {
+        "Asset": {
+          "create": [
+            "asset_code",
+            "district_id",
+            "kind",
+            "condition",
+            "label",
+            "latitude",
+            "longitude",
+            "installed_on",
+            "replacement_cost",
+            "specs"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "asset.updateCondition": {
+      "description": "Oppdaterer tilstanden på et registrert objekt.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "technician",
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "asset_id": {
+          "type": "uuid"
+        },
+        "condition": {
+          "type": "AssetCondition",
+          "default": "good"
+        }
+      },
+      "output": {
+        "asset_id": {
+          "type": "uuid"
+        },
+        "condition": {
+          "type": "AssetCondition"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "Asset",
+        "by": "asset_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Asset": {
+          "update": [
+            "condition"
+          ]
+        }
+      },
+      "emits": [
+        "AssetConditionUpdated"
+      ]
+    },
+    "workOrder.report": {
+      "description": "Melder inn en ny arbeidsordre (tillatt både innlogget og anonymt).",
+      "clients": [
+        "web",
+        "mobile",
+        "public_portal",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "lit": true
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "district_id": {
+          "type": "uuid"
+        },
+        "asset_id": {
+          "type": "uuid",
+          "nullable": true,
+          "optional": true
+        },
+        "category_id": {
+          "type": "uuid",
+          "choice_set": "issue_category",
+          "nullable": true,
+          "optional": true
+        },
+        "title": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 140
+          }
+        },
+        "description": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 2000
+          }
+        },
+        "priority": {
+          "type": "Priority",
+          "default": "medium",
+          "optional": true
+        },
+        "is_public": {
+          "type": "bool",
+          "default": false,
+          "optional": true
+        },
+        "public_from": {
+          "type": "timestamp",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "order_number": {
+          "type": "string"
+        },
+        "status": {
+          "type": "WorkOrderStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "District",
+        "by": "district_id"
+      },
+      "reads": [
+        "Asset"
+      ],
+      "writes": {
+        "WorkOrder": {
+          "create": [
+            "order_number",
+            "district_id",
+            "asset_id",
+            "category_id",
+            "reporter_id",
+            "title",
+            "description",
+            "priority",
+            "is_public",
+            "public_from"
+          ]
+        }
+      },
+      "emits": [
+        "WorkOrderReported"
+      ]
+    },
+    "workOrder.triage": {
+      "description": "AI-triagering eller manuell vurdering via ordrenummer som unik target.field.",
+      "clients": [
+        "web",
+        "admin",
+        "triage_agent"
+      ],
+      "errors": {
+        "InvalidTransition": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "dispatcher",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.kind"
+            },
+            "right": {
+              "lit": "agent"
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "citizen"
+            }
+          }
+        ]
+      },
+      "idempotency": "optional",
+      "input": {
+        "order_number": {
+          "type": "string",
+          "constraints": {
+            "pattern": "WO-[0-9]{6}"
+          }
+        },
+        "priority": {
+          "type": "Priority",
+          "default": "medium"
+        },
+        "category_id": {
+          "type": "uuid",
+          "choice_set": "issue_category",
+          "nullable": true,
+          "optional": true
+        },
+        "hazard_id": {
+          "type": "uuid",
+          "choice_set": "safety_hazard",
+          "nullable": true,
+          "optional": true
+        },
+        "triage_metadata": {
+          "type": "json",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "WorkOrderStatus"
+        },
+        "priority": {
+          "type": "Priority"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "WorkOrder",
+        "by": "order_number",
+        "field": "order_number",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "WorkOrder": {
+          "update": [
+            "status",
+            "priority",
+            "category_id",
+            "hazard_id",
+            "triage_metadata"
+          ]
+        }
+      },
+      "emits": [
+        "WorkOrderStatusChanged"
+      ]
+    },
+    "workOrder.assign": {
+      "description": "Tildeler en arbeidsordre til en tekniker og varsler via NotificationPort.",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "errors": {
+        "AssigneeInactive": 422,
+        "InvalidTransition": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "assignee_id": {
+          "type": "uuid"
+        },
+        "equipment_id": {
+          "type": "uuid",
+          "choice_set": "equipment_type",
+          "nullable": true,
+          "optional": true
+        },
+        "estimated_cost": {
+          "type": "decimal",
+          "scale": 2,
+          "nullable": true,
+          "constraints": {
+            "min": "0.00"
+          },
+          "optional": true
+        },
+        "due_on": {
+          "type": "date",
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "WorkOrderStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id",
+        "check_version": true
+      },
+      "reads": [
+        "User"
+      ],
+      "writes": {
+        "WorkOrder": {
+          "update": [
+            "assignee_id",
+            "equipment_id",
+            "estimated_cost",
+            "due_on",
+            "status"
+          ]
+        }
+      },
+      "emits": [
+        "WorkOrderAssigned",
+        "WorkOrderStatusChanged"
+      ],
+      "uses_ports": [
+        "NotificationPort"
+      ]
+    },
+    "workOrder.transition": {
+      "description": "Flytter en arbeidsordre videre i livssyklusen.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "errors": {
+        "InvalidTransition": 409,
+        "ResolutionRequired": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "dispatcher",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.assignee_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "WorkOrderStatus",
+          "default": "reported"
+        },
+        "resolution_summary": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          },
+          "optional": true
+        },
+        "internal_notes": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 2000
+          },
+          "optional": true
+        }
+      },
+      "output": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "WorkOrderStatus"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "WorkOrder": {
+          "update": [
+            "status",
+            "resolution_summary",
+            "internal_notes",
+            "is_public"
+          ]
+        }
+      },
+      "emits": [
+        "WorkOrderStatusChanged"
+      ]
+    },
+    "workOrder.escalateHidden": {
+      "description": "Eskalerer en arbeidsordre til urgent selv om innringer ikke kan lese raden.",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "constraints": {
+            "min_len": 3,
+            "max_len": 300
+          }
+        }
+      },
+      "output": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "priority": {
+          "type": "Priority"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id",
+        "check_version": true,
+        "allow_hidden": true
+      },
+      "reads": [],
+      "writes": {
+        "WorkOrder": {
+          "update": [
+            "priority",
+            "internal_notes"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "workOrder.delete": {
+      "description": "Sletter en arbeidsordre (cascade på bilder/kommentarer/timer, restrict på faktura).",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "admin"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id"
+      },
+      "reads": [],
+      "writes": {
+        "WorkOrder": {
+          "delete": true
+        }
+      },
+      "emits": []
+    },
+    "workOrder.addPhoto": {
+      "description": "Legger til et opplastet inspeksjonsbilde på en arbeidsordre.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "technician",
+                "dispatcher",
+                "admin"
+              ]
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "var": "target.reporter_id"
+            },
+            "right": {
+              "var": "actor.id"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "caption": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 200
+          }
+        },
+        "is_sensitive": {
+          "type": "bool",
+          "default": false,
+          "optional": true
+        },
+        "image": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "max_bytes": 512000
+          }
+        }
+      },
+      "output": {
+        "photo_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id"
+      },
+      "reads": [],
+      "writes": {
+        "InspectionPhoto": {
+          "create": [
+            "work_order_id",
+            "caption",
+            "is_sensitive",
+            "image"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "workOrder.addComment": {
+      "description": "Legger til kommentar. Kun ansatte kan markere kommentaren som intern (sjekker input.is_internal).",
+      "clients": [
+        "web",
+        "mobile",
+        "admin",
+        "triage_agent"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "not",
+            "arg": {
+              "op": "is_null",
+              "arg": {
+                "var": "actor.id"
+              }
+            }
+          }
+        ],
+        "forbid": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.role"
+                },
+                "right": {
+                  "lit": "citizen"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "input.is_internal"
+                },
+                "right": {
+                  "lit": true
+                }
+              }
+            ]
+          },
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "var": "actor.kind"
+                },
+                "right": {
+                  "lit": "agent"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "input.is_internal"
+                },
+                "right": {
+                  "lit": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "body": {
+          "type": "string",
+          "constraints": {
+            "min_len": 1,
+            "max_len": 1000
+          }
+        },
+        "is_internal": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "output": {
+        "comment_id": {
+          "type": "uuid"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id"
+      },
+      "reads": [],
+      "writes": {
+        "WorkOrderComment": {
+          "create": [
+            "work_order_id",
+            "author_id",
+            "body",
+            "is_internal"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "timeEntry.log": {
+      "description": "Loggfører timer og oppdaterer faktisk kostnad på ordren i én transaksjon.",
+      "clients": [
+        "web",
+        "mobile",
+        "admin"
+      ],
+      "idempotency": "required",
+      "errors": {
+        "MissingHourlyRate": 422
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "technician",
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "work_date": {
+          "type": "date"
+        },
+        "hours": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.25",
+            "max": "24.00"
+          }
+        },
+        "overtime_factor": {
+          "type": "decimal",
+          "scale": 4,
+          "default": "1.0000",
+          "constraints": {
+            "min": "1.0000",
+            "max": "3.0000"
+          },
+          "optional": true
+        },
+        "note": {
+          "type": "string",
+          "nullable": true,
+          "constraints": {
+            "max_len": 500
+          },
+          "optional": true
+        }
+      },
+      "output": {
+        "time_entry_id": {
+          "type": "uuid"
+        },
+        "billable_amount": {
+          "type": "decimal",
+          "scale": 2
+        },
+        "work_order_actual_cost": {
+          "type": "decimal",
+          "scale": 2
+        }
+      },
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id"
+      },
+      "reads": [
+        "User"
+      ],
+      "writes": {
+        "TimeEntry": {
+          "create": [
+            "work_order_id",
+            "worker_id",
+            "work_date",
+            "hours",
+            "overtime_factor",
+            "billable_amount",
+            "note"
+          ]
+        },
+        "WorkOrder": {
+          "update": [
+            "actual_cost"
+          ]
+        }
+      },
+      "emits": [
+        "TimeLogged"
+      ]
+    },
+    "invoice.create": {
+      "description": "Oppretter faktura på en arbeidsordre, med valgfri PDF-kvittering.",
+      "clients": [
+        "web",
+        "admin",
+        "erp_sync"
+      ],
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "finance",
+                "dispatcher",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "idempotency": "optional",
+      "input": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "invoice_number": {
+          "type": "string",
+          "constraints": {
+            "pattern": "INV-[0-9]{6}"
+          }
+        },
+        "amount": {
+          "type": "decimal",
+          "scale": 2,
+          "constraints": {
+            "min": "0.01"
+          }
+        },
+        "tax_amount": {
+          "type": "decimal",
+          "scale": 2,
+          "default": "0.00",
+          "constraints": {
+            "min": "0.00"
+          },
+          "optional": true
+        },
+        "currency": {
+          "type": "string",
+          "default": "NOK",
+          "constraints": {
+            "pattern": "[A-Z]{3}"
+          },
+          "optional": true
+        },
+        "receipt_pdf": {
+          "type": "file",
+          "file": {
+            "accept": [
+              "application/pdf"
+            ],
+            "max_bytes": 2048000
+          },
+          "nullable": true,
+          "optional": true
+        }
+      },
+      "output": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "errors": {},
+      "target": {
+        "entity": "WorkOrder",
+        "by": "work_order_id"
+      },
+      "reads": [],
+      "writes": {
+        "Invoice": {
+          "create": [
+            "invoice_number",
+            "work_order_id",
+            "amount",
+            "tax_amount",
+            "currency",
+            "receipt_pdf"
+          ]
+        }
+      },
+      "emits": []
+    },
+    "invoice.approve": {
+      "description": "Godkjenner faktura og kaller PaymentPort for utbetaling.",
+      "clients": [
+        "web",
+        "admin"
+      ],
+      "idempotency": "required",
+      "errors": {
+        "InvalidInvoiceState": 409
+      },
+      "access": {
+        "permit": [
+          {
+            "op": "in",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": [
+                "finance",
+                "admin"
+              ]
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "input": {
+        "invoice_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "status": {
+          "type": "InvoiceStatus"
+        },
+        "payout_reference": {
+          "type": "string"
+        },
+        "version": {
+          "type": "int"
+        }
+      },
+      "target": {
+        "entity": "Invoice",
+        "by": "invoice_id",
+        "check_version": true
+      },
+      "reads": [],
+      "writes": {
+        "Invoice": {
+          "update": [
+            "status",
+            "approved_by_id"
+          ]
+        }
+      },
+      "emits": [
+        "InvoiceApproved"
+      ],
+      "uses_ports": [
+        "PaymentPort"
+      ]
+    }
+  },
+  "events": {
+    "WorkOrderReported": {
+      "payload": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "order_number": {
+          "type": "string"
+        },
+        "district_id": {
+          "type": "uuid"
+        }
+      }
+    },
+    "WorkOrderAssigned": {
+      "payload": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "assignee_id": {
+          "type": "uuid"
+        },
+        "due_on": {
+          "type": "date",
+          "nullable": true
+        }
+      }
+    },
+    "WorkOrderStatusChanged": {
+      "payload": {
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "from_status": {
+          "type": "WorkOrderStatus"
+        },
+        "to_status": {
+          "type": "WorkOrderStatus"
+        }
+      }
+    },
+    "TimeLogged": {
+      "payload": {
+        "time_entry_id": {
+          "type": "uuid"
+        },
+        "work_order_id": {
+          "type": "uuid"
+        },
+        "billable_amount": {
+          "type": "decimal",
+          "scale": 2
+        }
+      }
+    },
+    "InvoiceApproved": {
+      "payload": {
+        "invoice_id": {
+          "type": "uuid"
+        },
+        "invoice_number": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      }
+    },
+    "AssetConditionUpdated": {
+      "payload": {
+        "asset_id": {
+          "type": "uuid"
+        },
+        "condition": {
+          "type": "AssetCondition"
+        }
+      }
+    }
+  },
+  "ports": {
+    "NotificationPort": {
+      "description": "Sender varsler til teknikere og saksbehandlere.",
+      "methods": {
+        "sendAlert": {
+          "input": {
+            "recipient_id": {
+              "type": "uuid"
+            },
+            "channel": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "delivered": {
+              "type": "bool"
+            },
+            "message_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "PaymentPort": {
+      "description": "Planlegger utbetalinger til eksternt ERP-system.",
+      "methods": {
+        "schedulePayout": {
+          "input": {
+            "invoice_number": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "decimal",
+              "scale": 2
+            },
+            "currency": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "reference": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "extensions": {
+    "ui": {
+      "theme": "nordic-ops",
+      "default_view": "workOrder.board",
+      "currency_default": "NOK",
+      "status_colors": {
+        "reported": "#64748b",
+        "triaged": "#0284c7",
+        "assigned": "#7c3aed",
+        "in_progress": "#d97706",
+        "completed": "#16a34a",
+        "cancelled": "#dc2626"
+      }
+    }
+  }
+}

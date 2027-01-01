@@ -1,0 +1,1164 @@
+{
+  "format": "vard-ui/1",
+  "interface": {
+    "id": "fieldops_web",
+    "name": "FieldOps",
+    "version": "0.1.0"
+  },
+  "service": {
+    "id": "fieldops",
+    "version": "1.0.0"
+  },
+  "client": "web",
+  "languages": [
+    "en"
+  ],
+  "start": "board",
+  "navigation": [
+    {
+      "screen": "board",
+      "label": "Work orders",
+      "icon": "list"
+    },
+    {
+      "screen": "my_queue",
+      "label": "My queue",
+      "icon": "user"
+    },
+    {
+      "screen": "assets",
+      "label": "Assets",
+      "icon": "settings"
+    },
+    {
+      "screen": "districts",
+      "label": "Districts",
+      "icon": "folder"
+    },
+    {
+      "screen": "invoices",
+      "label": "Invoices",
+      "icon": "file"
+    },
+    {
+      "screen": "people",
+      "label": "People",
+      "icon": "users"
+    },
+    {
+      "screen": "public_feed",
+      "label": "Public feed",
+      "icon": "info"
+    }
+  ],
+  "enums": {
+    "WorkOrderStatus": {
+      "reported": "Reported",
+      "triaged": "Triaged",
+      "assigned": "Assigned",
+      "in_progress": "In progress",
+      "completed": "Completed",
+      "cancelled": "Cancelled"
+    },
+    "Priority": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "InvoiceStatus": {
+      "draft": "Draft",
+      "submitted": "Submitted",
+      "approved": "Approved",
+      "paid": "Paid",
+      "rejected": "Rejected"
+    },
+    "AssetKind": {
+      "road": "Road",
+      "streetlight": "Streetlight",
+      "water_main": "Water main",
+      "bridge": "Bridge",
+      "park": "Park"
+    },
+    "AssetCondition": {
+      "excellent": "Excellent",
+      "good": "Good",
+      "fair": "Fair",
+      "poor": "Poor",
+      "critical": "Critical"
+    }
+  },
+  "screens": {
+    "board": {
+      "title": "Work orders",
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "work_order_board_list",
+            "work_order_report_form"
+          ]
+        },
+        "work_order_board_list": {
+          "type": "list",
+          "view": "workOrder.board",
+          "filters": [
+            "search",
+            "status",
+            "priority",
+            "due_before"
+          ],
+          "density": "compact",
+          "open": {
+            "screen": "work_order",
+            "params": {
+              "work_order_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": "No work orders match.",
+          "columns": [
+            {
+              "field": "order_number",
+              "label": "Order"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "district.name",
+              "label": "District"
+            },
+            {
+              "field": "category.label",
+              "label": "Category"
+            },
+            {
+              "field": "assignee.name",
+              "label": "Assignee"
+            },
+            {
+              "field": "due_on",
+              "label": "Due"
+            },
+            {
+              "field": "estimated_cost",
+              "label": "Estimate"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ]
+        },
+        "work_order_report_form": {
+          "type": "form",
+          "command": "workOrder.report",
+          "title": "Report an issue",
+          "fields": [
+            {
+              "input": "district_id",
+              "label": "District",
+              "options": {
+                "view": "district.list",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "asset_id",
+              "label": "Asset",
+              "options": {
+                "view": "asset.list",
+                "value": "id",
+                "label": "label"
+              }
+            },
+            {
+              "input": "category_id",
+              "label": "Category"
+            },
+            {
+              "input": "title"
+            },
+            {
+              "input": "description"
+            },
+            {
+              "input": "priority"
+            },
+            {
+              "input": "is_public",
+              "label": "Show on the public feed"
+            },
+            {
+              "input": "public_from",
+              "label": "Public from"
+            }
+          ],
+          "submit": "Report",
+          "emphasis": "primary",
+          "after": {
+            "screen": "work_order",
+            "params": {
+              "work_order_id": {
+                "output": "work_order_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "my_queue": {
+      "title": "My queue",
+      "root": "work_order_my_queue_list",
+      "components": {
+        "work_order_my_queue_list": {
+          "type": "list",
+          "view": "workOrder.myQueue",
+          "layout": "cards",
+          "open": {
+            "screen": "work_order",
+            "params": {
+              "work_order_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": "Nothing is assigned to you.",
+          "columns": [
+            {
+              "field": "order_number",
+              "label": "Order"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "district.name",
+              "label": "District"
+            },
+            {
+              "field": "hazard.label",
+              "label": "Hazard"
+            },
+            {
+              "field": "due_on",
+              "label": "Due"
+            }
+          ],
+          "sort": [
+            {
+              "field": "due_on",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "work_order": {
+      "title": "Work order",
+      "params": {
+        "work_order_id": {
+          "type": "uuid"
+        }
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "link",
+            "work_order_detail_detail",
+            "more"
+          ]
+        },
+        "link": {
+          "type": "link",
+          "label": "All work orders",
+          "icon": "back",
+          "to": {
+            "screen": "board"
+          }
+        },
+        "work_order_detail_detail": {
+          "type": "detail",
+          "view": "workOrder.detail",
+          "params": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "fields": [
+            {
+              "field": "order_number",
+              "label": "Order"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "description"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "district.name",
+              "label": "District"
+            },
+            {
+              "field": "asset.label",
+              "label": "Asset"
+            },
+            {
+              "field": "category.label",
+              "label": "Category"
+            },
+            {
+              "field": "hazard.label",
+              "label": "Hazard"
+            },
+            {
+              "field": "equipment.label",
+              "label": "Equipment"
+            },
+            {
+              "field": "reporter.name",
+              "label": "Reported by"
+            },
+            {
+              "field": "assignee.name",
+              "label": "Assignee"
+            },
+            {
+              "field": "due_on",
+              "label": "Due"
+            },
+            {
+              "field": "estimated_cost",
+              "label": "Estimate"
+            },
+            {
+              "field": "actual_cost",
+              "label": "Actual cost"
+            },
+            {
+              "field": "is_public",
+              "label": "Public"
+            },
+            {
+              "field": "resolution_summary"
+            },
+            {
+              "field": "internal_notes"
+            },
+            {
+              "field": "triage_metadata"
+            },
+            {
+              "field": "created_at",
+              "label": "Reported"
+            }
+          ],
+          "actions": [
+            "work_order_triage_form",
+            "work_order_assign_form",
+            "work_order_transition_form",
+            "work_order_escalate_hidden_form",
+            "work_order_delete_action"
+          ],
+          "missing": "This work order does not exist, or you may not see it."
+        },
+        "work_order_triage_form": {
+          "type": "form",
+          "command": "workOrder.triage",
+          "title": "Triage",
+          "fields": [
+            {
+              "input": "priority",
+              "initial": {
+                "field": "priority"
+              }
+            },
+            {
+              "input": "category_id",
+              "label": "Category",
+              "initial": {
+                "field": "category_id"
+              }
+            },
+            {
+              "input": "hazard_id",
+              "label": "Hazard",
+              "initial": {
+                "field": "hazard_id"
+              }
+            },
+            {
+              "input": "triage_metadata",
+              "label": "Notes as JSON"
+            }
+          ],
+          "values": {
+            "order_number": {
+              "field": "order_number"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": "Triage"
+        },
+        "work_order_assign_form": {
+          "type": "form",
+          "command": "workOrder.assign",
+          "title": "Assign",
+          "fields": [
+            {
+              "input": "assignee_id",
+              "label": "Assignee",
+              "options": {
+                "view": "user.directory",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "equipment_id",
+              "label": "Equipment",
+              "initial": {
+                "field": "equipment_id"
+              }
+            },
+            {
+              "input": "estimated_cost",
+              "label": "Estimate",
+              "initial": {
+                "field": "estimated_cost"
+              }
+            },
+            {
+              "input": "due_on",
+              "label": "Due",
+              "initial": {
+                "field": "due_on"
+              }
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": "Assign"
+        },
+        "work_order_transition_form": {
+          "type": "form",
+          "command": "workOrder.transition",
+          "title": "Change status",
+          "fields": [
+            {
+              "input": "status",
+              "initial": {
+                "field": "status"
+              }
+            },
+            {
+              "input": "resolution_summary",
+              "initial": {
+                "field": "resolution_summary"
+              }
+            },
+            {
+              "input": "internal_notes",
+              "initial": {
+                "field": "internal_notes"
+              }
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": "Change"
+        },
+        "work_order_escalate_hidden_form": {
+          "type": "form",
+          "command": "workOrder.escalateHidden",
+          "title": "Escalate",
+          "fields": [
+            {
+              "input": "reason",
+              "help": "Why this order must be handled now."
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": "Escalate"
+        },
+        "work_order_delete_action": {
+          "type": "action",
+          "command": "workOrder.delete",
+          "label": "Delete",
+          "icon": "delete",
+          "values": {
+            "work_order_id": {
+              "field": "id"
+            }
+          },
+          "confirm": "Delete this work order, with its photos, hours and comments?",
+          "emphasis": "danger",
+          "after": "back"
+        },
+        "more": {
+          "type": "group",
+          "layout": "tabs",
+          "children": [
+            "photos",
+            "hours",
+            "comments",
+            "invoice"
+          ]
+        },
+        "photos": {
+          "type": "group",
+          "title": "Photos",
+          "children": [
+            "photo_list_list",
+            "work_order_add_photo_form"
+          ]
+        },
+        "photo_list_list": {
+          "type": "list",
+          "view": "photo.list",
+          "params": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "empty": "No photos yet.",
+          "columns": [
+            {
+              "field": "caption"
+            },
+            {
+              "field": "image",
+              "label": "File"
+            },
+            {
+              "field": "is_sensitive"
+            },
+            {
+              "field": "created_at"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ]
+        },
+        "work_order_add_photo_form": {
+          "type": "form",
+          "command": "workOrder.addPhoto",
+          "title": "Add a photo",
+          "fields": [
+            {
+              "input": "caption"
+            },
+            {
+              "input": "image"
+            },
+            {
+              "input": "is_sensitive",
+              "label": "Sensitive"
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "submit": "Upload"
+        },
+        "hours": {
+          "type": "group",
+          "title": "Hours",
+          "layout": "columns",
+          "children": [
+            "time_entry_list_list",
+            "time_entry_log_form"
+          ]
+        },
+        "time_entry_list_list": {
+          "type": "list",
+          "view": "timeEntry.list",
+          "params": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "empty": "No hours are logged.",
+          "columns": [
+            {
+              "field": "work_date"
+            },
+            {
+              "field": "worker.name",
+              "label": "Worker"
+            },
+            {
+              "field": "hours"
+            },
+            {
+              "field": "overtime_factor"
+            },
+            {
+              "field": "billable_amount",
+              "label": "Billable"
+            },
+            {
+              "field": "note"
+            }
+          ],
+          "sort": [
+            {
+              "field": "work_date",
+              "dir": "desc"
+            }
+          ]
+        },
+        "time_entry_log_form": {
+          "type": "form",
+          "command": "timeEntry.log",
+          "title": "Log hours",
+          "fields": [
+            {
+              "input": "work_date"
+            },
+            {
+              "input": "hours"
+            },
+            {
+              "input": "overtime_factor"
+            },
+            {
+              "input": "note"
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "submit": "Log"
+        },
+        "comments": {
+          "type": "group",
+          "title": "Comments",
+          "children": [
+            "text",
+            "work_order_add_comment_form"
+          ]
+        },
+        "text": {
+          "type": "text",
+          "text": "Comments are stored with the work order. No view of the service lists them.",
+          "tone": "muted"
+        },
+        "work_order_add_comment_form": {
+          "type": "form",
+          "command": "workOrder.addComment",
+          "title": "Add a comment",
+          "fields": [
+            {
+              "input": "body"
+            },
+            {
+              "input": "is_internal",
+              "label": "Only for staff"
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "submit": "Comment"
+        },
+        "invoice": {
+          "type": "group",
+          "title": "Invoice",
+          "children": [
+            "invoice_create_form"
+          ]
+        },
+        "invoice_create_form": {
+          "type": "form",
+          "command": "invoice.create",
+          "title": "New invoice",
+          "fields": [
+            {
+              "input": "invoice_number",
+              "help": "INV- and six digits."
+            },
+            {
+              "input": "amount"
+            },
+            {
+              "input": "tax_amount"
+            },
+            {
+              "input": "currency"
+            },
+            {
+              "input": "receipt_pdf",
+              "label": "Receipt (PDF)"
+            }
+          ],
+          "values": {
+            "work_order_id": {
+              "param": "work_order_id"
+            }
+          },
+          "submit": "Create invoice",
+          "after": {
+            "screen": "invoices"
+          }
+        }
+      }
+    },
+    "assets": {
+      "title": "Assets",
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "asset_list_list",
+            "asset_register_form"
+          ]
+        },
+        "asset_list_list": {
+          "type": "list",
+          "view": "asset.list",
+          "filters": [
+            "search",
+            "kind",
+            "condition"
+          ],
+          "empty": "No assets match.",
+          "columns": [
+            {
+              "field": "asset_code",
+              "label": "Code"
+            },
+            {
+              "field": "label"
+            },
+            {
+              "field": "kind"
+            },
+            {
+              "field": "condition"
+            },
+            {
+              "field": "district.name",
+              "label": "District"
+            },
+            {
+              "field": "installed_on"
+            },
+            {
+              "field": "replacement_cost"
+            }
+          ],
+          "sort": [
+            {
+              "field": "asset_code",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "asset_update_condition_form"
+          ]
+        },
+        "asset_update_condition_form": {
+          "type": "form",
+          "command": "asset.updateCondition",
+          "title": "Condition",
+          "fields": [
+            {
+              "input": "condition",
+              "initial": {
+                "field": "condition"
+              }
+            }
+          ],
+          "values": {
+            "asset_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": "Save"
+        },
+        "asset_register_form": {
+          "type": "form",
+          "command": "asset.register",
+          "title": "Register an asset",
+          "fields": [
+            {
+              "input": "asset_code",
+              "label": "Code",
+              "help": "Two to six letters, - and four digits."
+            },
+            {
+              "input": "district_id",
+              "label": "District",
+              "options": {
+                "view": "district.list",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "kind"
+            },
+            {
+              "input": "condition"
+            },
+            {
+              "input": "label"
+            },
+            {
+              "input": "latitude"
+            },
+            {
+              "input": "longitude"
+            },
+            {
+              "input": "installed_on"
+            },
+            {
+              "input": "replacement_cost"
+            },
+            {
+              "input": "specs",
+              "label": "Specs as JSON"
+            }
+          ],
+          "submit": "Register",
+          "emphasis": "primary"
+        }
+      }
+    },
+    "districts": {
+      "title": "Districts",
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "layout": "columns",
+          "children": [
+            "district_list_list",
+            "district_create_form"
+          ]
+        },
+        "district_list_list": {
+          "type": "list",
+          "view": "district.list",
+          "filters": [
+            "search"
+          ],
+          "columns": [
+            {
+              "field": "code"
+            },
+            {
+              "field": "name"
+            },
+            {
+              "field": "restricted"
+            },
+            {
+              "field": "annual_budget"
+            }
+          ],
+          "sort": [
+            {
+              "field": "code",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "district_add_member_form"
+          ]
+        },
+        "district_add_member_form": {
+          "type": "form",
+          "command": "district.addMember",
+          "title": "Add a member",
+          "fields": [
+            {
+              "input": "user_id",
+              "label": "Person",
+              "options": {
+                "view": "user.directory",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "can_dispatch",
+              "label": "May dispatch"
+            }
+          ],
+          "values": {
+            "district_id": {
+              "field": "id"
+            }
+          },
+          "submit": "Add"
+        },
+        "district_create_form": {
+          "type": "form",
+          "command": "district.create",
+          "title": "New district",
+          "fields": [
+            {
+              "input": "code",
+              "help": "Two to four letters, - and two digits."
+            },
+            {
+              "input": "name"
+            },
+            {
+              "input": "restricted"
+            },
+            {
+              "input": "annual_budget"
+            }
+          ],
+          "submit": "Create",
+          "emphasis": "primary"
+        }
+      }
+    },
+    "invoices": {
+      "title": "Invoices",
+      "root": "invoice_ledger_list",
+      "components": {
+        "invoice_ledger_list": {
+          "type": "list",
+          "view": "invoice.ledger",
+          "filters": [
+            "status"
+          ],
+          "open": {
+            "screen": "work_order",
+            "params": {
+              "work_order_id": {
+                "field": "work_order_id"
+              }
+            }
+          },
+          "empty": "No invoices.",
+          "columns": [
+            {
+              "field": "invoice_number",
+              "label": "Invoice"
+            },
+            {
+              "field": "work_order.order_number",
+              "label": "Order"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "amount"
+            },
+            {
+              "field": "tax_amount",
+              "label": "Tax"
+            },
+            {
+              "field": "currency"
+            },
+            {
+              "field": "approved_by.name",
+              "label": "Approved by"
+            },
+            {
+              "field": "receipt_pdf",
+              "label": "Receipt"
+            },
+            {
+              "field": "created_at"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "row_actions": [
+            "invoice_approve_action"
+          ]
+        },
+        "invoice_approve_action": {
+          "type": "action",
+          "command": "invoice.approve",
+          "label": "Approve",
+          "icon": "check",
+          "values": {
+            "invoice_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "confirm": "Approve this invoice and pay it out?",
+          "emphasis": "primary"
+        }
+      }
+    },
+    "people": {
+      "title": "People",
+      "root": "user_directory_list",
+      "components": {
+        "user_directory_list": {
+          "type": "list",
+          "view": "user.directory",
+          "filters": [
+            "search"
+          ],
+          "density": "compact",
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "email"
+            },
+            {
+              "field": "phone"
+            },
+            {
+              "field": "badge_code"
+            },
+            {
+              "field": "hourly_rate"
+            },
+            {
+              "field": "is_active"
+            }
+          ],
+          "sort": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "public_feed": {
+      "title": "Public feed",
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "text",
+            "work_order_public_feed_list"
+          ]
+        },
+        "text": {
+          "type": "text",
+          "text": "What everyone can see, also without signing in.",
+          "tone": "muted"
+        },
+        "work_order_public_feed_list": {
+          "type": "list",
+          "view": "workOrder.publicFeed",
+          "filters": [
+            "search",
+            "priority"
+          ],
+          "layout": "cards",
+          "columns": [
+            {
+              "field": "order_number",
+              "label": "Order"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "description"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "district.name",
+              "label": "District"
+            },
+            {
+              "field": "resolution_summary"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+# Writing a renderer
+
+A renderer turns a vard-ui/1 document into screens. It can be a generator that writes code for one framework, or a program that reads the document while it runs. [Chapter 3](../spec/3-rendering.md) says what it must do. This page is advice.
+
+## Read both documents
+
+A renderer needs the interface and the service. The interface says what is on a screen. The service says what everything is: the type of each field, the limits of each input, the values of each enum, and which views a command makes out of date.
+
+1. Validate with `validate(interface, service)`, and stop when it is not valid.
+2. Send the browser only what it needs of the service: names and types. Never send policies, `where` conditions or fields that no view returns. They say how the service is protected.
+
+## A component is a function of three things
+
+Every component can be drawn from its own object, the row it may read, and the params of the screen. Nothing else is in scope, so a component can be generated and tested alone.
+
+| Component | Reads from the service |
+|---|---|
+| `list`, `detail` | `viewFields(service, view)` for the type of each column, and the params of the view for filters |
+| `form`, `action` | `commandInput(service, command)` from vard-format for the type and the limits of each input, and `idempotency` |
+| an enum, anywhere | `types` for the values, and `enums` of the interface for the labels |
+
+## Mistakes that are easy to make
+
+- **Showing a text as HTML.** A title or a value from the service can hold `<script>`. Use what the framework has for plain text.
+- **Hiding an error.** A view that answers `403` is in the state "an error", not "no rows".
+- **Losing what the user typed.** A form that failed keeps its fields.
+- **Sending `""` for an empty field.** An empty field is left out, or sent as `null`. See [commands](../spec/3-rendering.md#commands).
+- **Converting a decimal to a float.** A `decimal` is text all the way, as in vard/1.
+- **Deciding access in the renderer.** There is nothing in the documents to decide it with, and that is on purpose.
+
+## Saying that it conforms
+
+There are no tests for renderers yet. Until there are, say which version of the standard the renderer follows, and which parts of chapter 3 it does not.

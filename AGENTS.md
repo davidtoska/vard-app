@@ -4,8 +4,11 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 
 ## Where things are
 
-- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `cli.ts` is `vard-gen`.
+- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is `vard-gen`.
+- `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
+- `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
 - `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js.
+- `vard-ui-format/` and `vard-ui-spec/`: vard-ui/1, a format for user interfaces, and the language for writing it. They are packages of their own, with their own `AGENTS.md`, and will move to repositories of their own. They only read a vard/1 document, and add nothing to it. Nothing in them may import from the rest of this repository, and `node scripts/ui-standalone.ts <folder>` checks that each still passes on its own.
 - `examples/`: apps written with vard-spec. `service.vard.ts` → `vard.json` → `gen/`.
 - `test/conformance`: the two apps of the standard, and the run of its HTTP tests.
 
@@ -26,6 +29,7 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 
 ## Never without a person's approval
 
+- Putting a rule in `gen/meta.ts`: visibility, access, invariants, `where`, or a field that no view returns. The file is sent to browsers.
 - Editing anything under a `gen/` folder, or a `vard.json`, by hand.
 - A change that `vard diff` reports as `review`, in any app.
 - Making a check on the caller, the client or a policy weaker in `runtime/`.

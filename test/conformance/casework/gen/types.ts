@@ -21,6 +21,11 @@ export interface Actor {
   role: Role | null;
   kind: ActorKind;
 }
+/** The caller of a command that no client without sign-in can reach. */
+export interface SignedInActor extends Actor {
+  id: string;
+  role: Role;
+}
 
 export type CaseStatus = "open" | "closed";
 
@@ -154,10 +159,30 @@ export interface Ports {}
 
 // --- Commands ---------------------------------------------------------------
 
+/** Compares a field with a value, in a find. */
+export interface Compare<T> {
+  gt?: T;
+  gte?: T;
+  lt?: T;
+  lte?: T;
+  /** Is not this value. `null`: has a value. */
+  ne?: T | null;
+  in?: T[];
+}
+/** A value means "is equal to", and `null` "has no value". */
+export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
 interface Reads<R> {
   get(id: string): R | null;
-  /** The rows where every given field has the given value, ordered by id. */
-  find(match?: Partial<R>, options?: { limit?: number }): R[];
+  /**
+   * The rows that match every given field. They come in the order of `sort_by` and then by id,
+   * and rows without a value come last. For the highest number: sort descending with limit 1.
+   */
+  find(
+    match?: Match<R>,
+    options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
+  ): R[];
+  /** How many rows match. */
+  count(match?: Match<R>): number;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -216,7 +241,7 @@ export interface CaseAddPhotoOutput {
   photo_id: string;
 }
 export interface CaseAddPhotoContext {
-  actor: Actor;
+  actor: SignedInActor;
   client: ClientName;
   /** The time of the request. Use this, and not the clock. */
   now: string;
@@ -246,7 +271,7 @@ export interface CaseCloseBody {
 }
 export interface CaseCloseOutput {}
 export interface CaseCloseContext {
-  actor: Actor;
+  actor: SignedInActor;
   client: ClientName;
   /** The time of the request. Use this, and not the clock. */
   now: string;
@@ -273,7 +298,7 @@ export interface CaseAddNoteBody {
 }
 export interface CaseAddNoteOutput {}
 export interface CaseAddNoteContext {
-  actor: Actor;
+  actor: SignedInActor;
   client: ClientName;
   /** The time of the request. Use this, and not the clock. */
   now: string;
@@ -299,7 +324,7 @@ export interface CaseDeleteBody {
 }
 export interface CaseDeleteOutput {}
 export interface CaseDeleteContext {
-  actor: Actor;
+  actor: SignedInActor;
   client: ClientName;
   /** The time of the request. Use this, and not the clock. */
   now: string;
@@ -325,7 +350,7 @@ export interface CaseFlagBody {
 }
 export interface CaseFlagOutput {}
 export interface CaseFlagContext {
-  actor: Actor;
+  actor: SignedInActor;
   client: ClientName;
   /** The time of the request. Use this, and not the clock. */
   now: string;
@@ -364,3 +389,39 @@ export interface Handlers {
   "case.flag": CaseFlagHandler;
 }
 export type ChoiceSetName = "case_category";
+export interface ChoiceOption {
+  id: string;
+  key: string;
+  label: string;
+  color: string | null;
+  sort_order: number;
+  active: boolean;
+}
+export interface ChoiceOptionCreate {
+  key: string;
+  label: string;
+  color?: string | null;
+  sort_order?: number;
+}
+export interface ChoiceOptionUpdate {
+  id: string;
+  label?: string;
+  color?: string | null;
+  sort_order?: number;
+  active?: boolean;
+}
+export interface UploadedFile {
+  file: string;
+  filename: string;
+  content_type: string;
+  size: number;
+}
+export interface FileInputs {
+  "case.addPhoto": "image";
+}
+export interface FileFields {
+  "CasePhoto": "image";
+}
+export type ViewName = keyof Views;
+export type CommandName = keyof Commands;
+export type EntityName = keyof Rows;

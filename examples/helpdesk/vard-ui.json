@@ -1,0 +1,1347 @@
+{
+  "format": "vard-ui/1",
+  "interface": {
+    "id": "helpdesk_web",
+    "name": "Helpdesk",
+    "version": "1.0.0",
+    "description": "The desk as staff see it."
+  },
+  "service": {
+    "id": "helpdesk",
+    "version": "1.0.0"
+  },
+  "client": "web",
+  "languages": [
+    "en",
+    "nb"
+  ],
+  "start": "inbox",
+  "navigation": [
+    {
+      "screen": "inbox",
+      "label": {
+        "en": "Inbox",
+        "nb": "Innboks"
+      },
+      "icon": "mail"
+    },
+    {
+      "screen": "breached",
+      "label": {
+        "en": "Overdue",
+        "nb": "Over fristen"
+      },
+      "icon": "warning"
+    },
+    {
+      "screen": "new_ticket",
+      "label": {
+        "en": "New ticket",
+        "nb": "Ny sak"
+      },
+      "icon": "add"
+    },
+    {
+      "screen": "organizations",
+      "label": {
+        "en": "Organizations",
+        "nb": "Organisasjoner"
+      },
+      "icon": "users"
+    }
+  ],
+  "enums": {
+    "TicketStatus": {
+      "open": {
+        "en": "Open",
+        "nb": "Åpen"
+      },
+      "pending": {
+        "en": "Waiting",
+        "nb": "Venter"
+      },
+      "resolved": {
+        "en": "Resolved",
+        "nb": "Løst"
+      },
+      "closed": {
+        "en": "Closed",
+        "nb": "Lukket"
+      }
+    },
+    "MessageKind": {
+      "reply": {
+        "en": "Reply",
+        "nb": "Svar"
+      },
+      "note": {
+        "en": "Internal note",
+        "nb": "Internt notat"
+      }
+    },
+    "MemberRole": {
+      "agent": "Agent",
+      "supervisor": "Supervisor",
+      "customer": {
+        "en": "Customer",
+        "nb": "Kunde"
+      }
+    },
+    "Channel": {
+      "web": "Web",
+      "email": {
+        "en": "E-mail",
+        "nb": "E-post"
+      },
+      "phone": {
+        "en": "Phone",
+        "nb": "Telefon"
+      }
+    }
+  },
+  "screens": {
+    "inbox": {
+      "title": {
+        "en": "Inbox",
+        "nb": "Innboks"
+      },
+      "root": "ticket_inbox_list",
+      "components": {
+        "ticket_inbox_list": {
+          "type": "list",
+          "view": "ticket.inbox",
+          "filters": [
+            "status",
+            "unassigned",
+            "q",
+            "min_score"
+          ],
+          "density": "compact",
+          "open": {
+            "screen": "ticket",
+            "params": {
+              "ticket_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": {
+            "en": "No tickets here.",
+            "nb": "Ingen saker her."
+          },
+          "columns": [
+            {
+              "field": "reference"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "internal_score",
+              "label": {
+                "en": "Score",
+                "nb": "Poeng"
+              }
+            },
+            {
+              "field": "organization.name",
+              "label": {
+                "en": "Organization",
+                "nb": "Organisasjon"
+              }
+            },
+            {
+              "field": "assignee.name",
+              "label": {
+                "en": "Assignee",
+                "nb": "Tildelt"
+              }
+            },
+            {
+              "field": "category.label",
+              "label": {
+                "en": "Category",
+                "nb": "Kategori"
+              }
+            },
+            {
+              "field": "due_at",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "priority",
+              "dir": "asc"
+            },
+            {
+              "field": "due_at",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "ticket_set_status_action"
+          ]
+        },
+        "ticket_set_status_action": {
+          "type": "action",
+          "command": "ticket.setStatus",
+          "label": {
+            "en": "Wait",
+            "nb": "Vent"
+          },
+          "icon": "time",
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            },
+            "status": {
+              "value": "pending"
+            }
+          }
+        }
+      }
+    },
+    "breached": {
+      "title": {
+        "en": "Past their due time",
+        "nb": "Over fristen"
+      },
+      "root": "ticket_breached_list",
+      "components": {
+        "ticket_breached_list": {
+          "type": "list",
+          "view": "ticket.breached",
+          "open": {
+            "screen": "ticket",
+            "params": {
+              "ticket_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": {
+            "en": "Nothing is late.",
+            "nb": "Ingenting er forsinket."
+          },
+          "columns": [
+            {
+              "field": "reference"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "due_at"
+            },
+            {
+              "field": "assignee.name",
+              "label": "Assignee"
+            }
+          ],
+          "sort": [
+            {
+              "field": "due_at",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "new_ticket": {
+      "title": {
+        "en": "New ticket",
+        "nb": "Ny sak"
+      },
+      "root": "ticket_open_form",
+      "components": {
+        "ticket_open_form": {
+          "type": "form",
+          "command": "ticket.open",
+          "fields": [
+            {
+              "input": "organization_id",
+              "label": {
+                "en": "Organization",
+                "nb": "Organisasjon"
+              },
+              "options": {
+                "view": "organization.list",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "title"
+            },
+            {
+              "input": "channel"
+            },
+            {
+              "input": "body",
+              "label": {
+                "en": "What is it about?",
+                "nb": "Hva gjelder det?"
+              }
+            },
+            {
+              "input": "priority"
+            },
+            {
+              "input": "category_id",
+              "label": {
+                "en": "Category",
+                "nb": "Kategori"
+              }
+            },
+            {
+              "input": "due_at",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              },
+              "help": {
+                "en": "Leave it empty to use the policy of the organization.",
+                "nb": "La den stå tom for å bruke organisasjonens regel."
+              }
+            }
+          ],
+          "submit": {
+            "en": "Open ticket",
+            "nb": "Opprett sak"
+          },
+          "emphasis": "primary",
+          "after": {
+            "screen": "ticket",
+            "params": {
+              "ticket_id": {
+                "output": "ticket_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ticket": {
+      "title": {
+        "en": "Ticket",
+        "nb": "Sak"
+      },
+      "params": {
+        "ticket_id": {
+          "type": "uuid"
+        }
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "layout": "tabs",
+          "children": [
+            "group_2",
+            "group_3",
+            "group_4"
+          ]
+        },
+        "group_2": {
+          "type": "group",
+          "title": {
+            "en": "Ticket",
+            "nb": "Sak"
+          },
+          "children": [
+            "ticket_get_detail"
+          ]
+        },
+        "ticket_get_detail": {
+          "type": "detail",
+          "view": "ticket.get",
+          "params": {
+            "ticket_id": {
+              "param": "ticket_id"
+            }
+          },
+          "fields": [
+            {
+              "field": "reference"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "internal_score",
+              "label": {
+                "en": "Score",
+                "nb": "Poeng"
+              }
+            },
+            {
+              "field": "hours_spent",
+              "label": {
+                "en": "Hours",
+                "nb": "Timer"
+              }
+            },
+            {
+              "field": "organization.name",
+              "label": {
+                "en": "Organization",
+                "nb": "Organisasjon"
+              }
+            },
+            {
+              "field": "requester.name",
+              "label": {
+                "en": "Requester",
+                "nb": "Innmelder"
+              }
+            },
+            {
+              "field": "assignee.name",
+              "label": {
+                "en": "Assignee",
+                "nb": "Tildelt"
+              }
+            },
+            {
+              "field": "team.name",
+              "label": "Team"
+            },
+            {
+              "field": "category.label",
+              "label": {
+                "en": "Category",
+                "nb": "Kategori"
+              }
+            },
+            {
+              "field": "due_at",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            },
+            {
+              "field": "resolved_at"
+            },
+            {
+              "field": "reopen_until"
+            },
+            {
+              "field": "created_at"
+            }
+          ],
+          "actions": [
+            "ticket_update_form",
+            "ticket_assign_form",
+            "ticket_log_time_form",
+            "ticket_score_form",
+            "ticket_set_status_action",
+            "ticket_set_status_action_2",
+            "ticket_reopen_action",
+            "ticket_delete_action",
+            "link"
+          ],
+          "missing": {
+            "en": "This ticket is gone.",
+            "nb": "Denne saken finnes ikke."
+          }
+        },
+        "ticket_update_form": {
+          "type": "form",
+          "command": "ticket.update",
+          "title": {
+            "en": "Change",
+            "nb": "Endre"
+          },
+          "fields": [
+            {
+              "input": "title",
+              "initial": {
+                "field": "title"
+              }
+            },
+            {
+              "input": "priority",
+              "initial": {
+                "field": "priority"
+              }
+            },
+            {
+              "input": "due_at",
+              "initial": {
+                "field": "due_at"
+              }
+            },
+            {
+              "input": "category_id"
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          },
+          "submit": {
+            "en": "Save",
+            "nb": "Lagre"
+          }
+        },
+        "ticket_assign_form": {
+          "type": "form",
+          "command": "ticket.assign",
+          "title": {
+            "en": "Assign",
+            "nb": "Tildel"
+          },
+          "fields": [
+            {
+              "input": "assignee_id",
+              "initial": {
+                "field": "assignee_id"
+              },
+              "options": {
+                "view": "user.list",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "team_id",
+              "initial": {
+                "field": "team_id"
+              },
+              "options": {
+                "view": "team.list",
+                "value": "id",
+                "label": "name",
+                "params": {
+                  "organization_id": {
+                    "field": "organization_id"
+                  }
+                }
+              }
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          }
+        },
+        "ticket_log_time_form": {
+          "type": "form",
+          "command": "ticket.logTime",
+          "title": {
+            "en": "Log time",
+            "nb": "Før timer"
+          },
+          "fields": [
+            {
+              "input": "hours",
+              "label": {
+                "en": "Hours",
+                "nb": "Timer"
+              }
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          }
+        },
+        "ticket_score_form": {
+          "type": "form",
+          "command": "ticket.score",
+          "fields": [
+            {
+              "input": "internal_score",
+              "initial": {
+                "field": "internal_score"
+              }
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            }
+          }
+        },
+        "ticket_set_status_action": {
+          "type": "action",
+          "command": "ticket.setStatus",
+          "label": {
+            "en": "Resolve",
+            "nb": "Løs"
+          },
+          "icon": "check",
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            },
+            "status": {
+              "value": "resolved"
+            }
+          },
+          "confirm": {
+            "en": "Resolve this ticket? The requester gets an e-mail.",
+            "nb": "Løse denne saken? Innmelderen får en e-post."
+          },
+          "emphasis": "primary"
+        },
+        "ticket_set_status_action_2": {
+          "type": "action",
+          "command": "ticket.setStatus",
+          "label": {
+            "en": "Close",
+            "nb": "Lukk"
+          },
+          "icon": "lock",
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            },
+            "status": {
+              "value": "closed"
+            }
+          },
+          "confirm": {
+            "en": "Close this ticket? It cannot be opened again.",
+            "nb": "Lukke denne saken? Den kan ikke åpnes igjen."
+          }
+        },
+        "ticket_reopen_action": {
+          "type": "action",
+          "command": "ticket.reopen",
+          "label": {
+            "en": "Reopen",
+            "nb": "Åpne igjen"
+          },
+          "icon": "refresh",
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            }
+          }
+        },
+        "ticket_delete_action": {
+          "type": "action",
+          "command": "ticket.delete",
+          "label": {
+            "en": "Delete",
+            "nb": "Slett"
+          },
+          "icon": "delete",
+          "values": {
+            "ticket_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Delete this ticket with its messages and attachments?",
+            "nb": "Slette denne saken med meldinger og vedlegg?"
+          },
+          "emphasis": "danger",
+          "after": "back"
+        },
+        "link": {
+          "type": "link",
+          "label": {
+            "en": "The organization",
+            "nb": "Organisasjonen"
+          },
+          "icon": "forward",
+          "to": {
+            "screen": "organization",
+            "params": {
+              "organization_id": {
+                "field": "organization_id"
+              }
+            }
+          }
+        },
+        "group_3": {
+          "type": "group",
+          "title": {
+            "en": "Messages",
+            "nb": "Meldinger"
+          },
+          "children": [
+            "message_list_list",
+            "message_post_form"
+          ]
+        },
+        "message_list_list": {
+          "type": "list",
+          "view": "message.list",
+          "params": {
+            "ticket_id": {
+              "param": "ticket_id"
+            }
+          },
+          "filters": [
+            "kind"
+          ],
+          "layout": "cards",
+          "empty": {
+            "en": "No messages yet.",
+            "nb": "Ingen meldinger ennå."
+          },
+          "columns": [
+            {
+              "field": "created_at",
+              "label": {
+                "en": "When",
+                "nb": "Når"
+              }
+            },
+            {
+              "field": "created_by.name",
+              "label": {
+                "en": "From",
+                "nb": "Fra"
+              }
+            },
+            {
+              "field": "kind"
+            },
+            {
+              "field": "body",
+              "label": {
+                "en": "Message",
+                "nb": "Melding"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "asc"
+            }
+          ]
+        },
+        "message_post_form": {
+          "type": "form",
+          "command": "message.post",
+          "title": {
+            "en": "Answer",
+            "nb": "Svar"
+          },
+          "fields": [
+            {
+              "input": "kind"
+            },
+            {
+              "input": "body",
+              "label": {
+                "en": "Message",
+                "nb": "Melding"
+              }
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "param": "ticket_id"
+            }
+          },
+          "submit": {
+            "en": "Send",
+            "nb": "Send"
+          },
+          "emphasis": "primary"
+        },
+        "group_4": {
+          "type": "group",
+          "title": {
+            "en": "Files",
+            "nb": "Filer"
+          },
+          "children": [
+            "attachment_list_list",
+            "attachment_add_form"
+          ]
+        },
+        "attachment_list_list": {
+          "type": "list",
+          "view": "attachment.list",
+          "params": {
+            "ticket_id": {
+              "param": "ticket_id"
+            }
+          },
+          "empty": {
+            "en": "No files.",
+            "nb": "Ingen filer."
+          },
+          "columns": [
+            {
+              "field": "file"
+            },
+            {
+              "field": "label"
+            },
+            {
+              "field": "internal"
+            },
+            {
+              "field": "created_at"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ],
+          "row_actions": [
+            "attachment_remove_action"
+          ]
+        },
+        "attachment_remove_action": {
+          "type": "action",
+          "command": "attachment.remove",
+          "label": {
+            "en": "Remove",
+            "nb": "Fjern"
+          },
+          "icon": "delete",
+          "values": {
+            "attachment_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Remove this file?",
+            "nb": "Fjerne denne filen?"
+          },
+          "emphasis": "danger"
+        },
+        "attachment_add_form": {
+          "type": "form",
+          "command": "attachment.add",
+          "title": {
+            "en": "Add a file",
+            "nb": "Legg til en fil"
+          },
+          "fields": [
+            {
+              "input": "file"
+            },
+            {
+              "input": "label"
+            },
+            {
+              "input": "internal",
+              "help": {
+                "en": "The customer does not see it.",
+                "nb": "Kunden ser den ikke."
+              }
+            }
+          ],
+          "values": {
+            "ticket_id": {
+              "param": "ticket_id"
+            }
+          },
+          "submit": {
+            "en": "Upload",
+            "nb": "Last opp"
+          }
+        }
+      }
+    },
+    "organizations": {
+      "title": {
+        "en": "Organizations",
+        "nb": "Organisasjoner"
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "organization_list_list",
+            "organization_create_form"
+          ]
+        },
+        "organization_list_list": {
+          "type": "list",
+          "view": "organization.list",
+          "filters": [
+            "q"
+          ],
+          "open": {
+            "screen": "organization",
+            "params": {
+              "organization_id": {
+                "field": "id"
+              }
+            }
+          },
+          "empty": {
+            "en": "You are a member of no organization.",
+            "nb": "Du er ikke medlem av noen."
+          },
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "slug"
+            },
+            {
+              "field": "ticket_prefix"
+            },
+            {
+              "field": "reopen_days"
+            },
+            {
+              "field": "notify_email"
+            },
+            {
+              "field": "created_at"
+            }
+          ],
+          "sort": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ]
+        },
+        "organization_create_form": {
+          "type": "form",
+          "command": "organization.create",
+          "title": {
+            "en": "New organization",
+            "nb": "Ny organisasjon"
+          },
+          "fields": [
+            {
+              "input": "name"
+            },
+            {
+              "input": "slug",
+              "help": "a-z, 0-9 and -"
+            },
+            {
+              "input": "ticket_prefix",
+              "help": {
+                "en": "Two to five capital letters.",
+                "nb": "To til fem store bokstaver."
+              }
+            },
+            {
+              "input": "reopen_days"
+            },
+            {
+              "input": "notify_email"
+            }
+          ],
+          "after": {
+            "screen": "organization",
+            "params": {
+              "organization_id": {
+                "output": "organization_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "organization": {
+      "title": {
+        "en": "Organization",
+        "nb": "Organisasjon"
+      },
+      "params": {
+        "organization_id": {
+          "type": "uuid"
+        }
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "layout": "tabs",
+          "children": [
+            "group_2",
+            "group_3",
+            "group_4"
+          ]
+        },
+        "group_2": {
+          "type": "group",
+          "title": {
+            "en": "About",
+            "nb": "Om"
+          },
+          "children": [
+            "organization_get_detail",
+            "organization_tickets"
+          ]
+        },
+        "organization_get_detail": {
+          "type": "detail",
+          "view": "organization.get",
+          "params": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          },
+          "fields": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "slug"
+            },
+            {
+              "field": "ticket_prefix"
+            },
+            {
+              "field": "reopen_days"
+            },
+            {
+              "field": "notify_email"
+            }
+          ],
+          "actions": [
+            "organization_update_form",
+            "organization_delete_action"
+          ]
+        },
+        "organization_update_form": {
+          "type": "form",
+          "command": "organization.update",
+          "fields": [
+            {
+              "input": "name",
+              "initial": {
+                "field": "name"
+              }
+            },
+            {
+              "input": "reopen_days",
+              "initial": {
+                "field": "reopen_days"
+              }
+            },
+            {
+              "input": "notify_email",
+              "initial": {
+                "field": "notify_email"
+              }
+            }
+          ],
+          "values": {
+            "organization_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            }
+          }
+        },
+        "organization_delete_action": {
+          "type": "action",
+          "command": "organization.delete",
+          "label": {
+            "en": "Delete",
+            "nb": "Slett"
+          },
+          "icon": "delete",
+          "values": {
+            "organization_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Delete the organization with every ticket in it?",
+            "nb": "Slette organisasjonen med alle sakene i den?"
+          },
+          "emphasis": "danger",
+          "after": {
+            "screen": "organizations"
+          }
+        },
+        "organization_tickets": {
+          "type": "list",
+          "view": "ticket.inbox",
+          "params": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          },
+          "filters": [
+            "status"
+          ],
+          "open": {
+            "screen": "ticket",
+            "params": {
+              "ticket_id": {
+                "field": "id"
+              }
+            }
+          },
+          "columns": [
+            {
+              "field": "reference"
+            },
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "priority"
+            }
+          ],
+          "sort": [
+            {
+              "field": "created_at",
+              "dir": "desc"
+            }
+          ]
+        },
+        "group_3": {
+          "type": "group",
+          "title": {
+            "en": "Members",
+            "nb": "Medlemmer"
+          },
+          "children": [
+            "membership_list_list",
+            "membership_add_form"
+          ]
+        },
+        "membership_list_list": {
+          "type": "list",
+          "view": "membership.list",
+          "params": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          },
+          "filters": [
+            "member_role"
+          ],
+          "columns": [
+            {
+              "field": "user.name",
+              "label": {
+                "en": "Name",
+                "nb": "Navn"
+              }
+            },
+            {
+              "field": "user.email",
+              "label": {
+                "en": "E-mail",
+                "nb": "E-post"
+              }
+            },
+            {
+              "field": "member_role",
+              "label": {
+                "en": "Role",
+                "nb": "Rolle"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "member_role",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "membership_remove_action"
+          ]
+        },
+        "membership_remove_action": {
+          "type": "action",
+          "command": "membership.remove",
+          "label": {
+            "en": "Remove",
+            "nb": "Fjern"
+          },
+          "values": {
+            "membership_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Remove this member?",
+            "nb": "Fjerne dette medlemmet?"
+          },
+          "emphasis": "danger"
+        },
+        "membership_add_form": {
+          "type": "form",
+          "command": "membership.add",
+          "title": {
+            "en": "Add a member",
+            "nb": "Legg til et medlem"
+          },
+          "fields": [
+            {
+              "input": "user_id",
+              "label": {
+                "en": "User",
+                "nb": "Bruker"
+              },
+              "options": {
+                "view": "user.list",
+                "value": "id",
+                "label": "name"
+              }
+            },
+            {
+              "input": "member_role"
+            }
+          ],
+          "values": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          }
+        },
+        "group_4": {
+          "type": "group",
+          "title": {
+            "en": "Teams and policies",
+            "nb": "Team og regler"
+          },
+          "children": [
+            "team_list_list",
+            "team_create_form",
+            "sla_list_list"
+          ]
+        },
+        "team_list_list": {
+          "type": "list",
+          "view": "team.list",
+          "params": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          },
+          "columns": [
+            {
+              "field": "name"
+            }
+          ],
+          "sort": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "team_delete_action"
+          ]
+        },
+        "team_delete_action": {
+          "type": "action",
+          "command": "team.delete",
+          "label": {
+            "en": "Delete",
+            "nb": "Slett"
+          },
+          "values": {
+            "team_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Delete this team? Its tickets lose their team.",
+            "nb": "Slette dette teamet? Sakene mister teamet sitt."
+          }
+        },
+        "team_create_form": {
+          "type": "form",
+          "command": "team.create",
+          "fields": [
+            {
+              "input": "name"
+            }
+          ],
+          "values": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          }
+        },
+        "sla_list_list": {
+          "type": "list",
+          "view": "sla.list",
+          "params": {
+            "organization_id": {
+              "param": "organization_id"
+            }
+          },
+          "empty": {
+            "en": "No policies.",
+            "nb": "Ingen regler."
+          },
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "response_minutes"
+            }
+          ],
+          "sort": [
+            {
+              "field": "priority",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

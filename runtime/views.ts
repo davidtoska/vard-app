@@ -205,7 +205,10 @@ export function runView(rt: Runtime, caller: Caller, name: string, body: Record<
   if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
     throw invalid([{ field: "limit", message: `Must be from 1 to ${maxLimit}.` }]);
   }
-  if (typeof count !== "boolean" || (count && !view.count)) {
+  if (typeof count !== "boolean") {
+    throw invalid([{ field: "count", message: "Must be true or false." }]);
+  }
+  if (count && !view.count) {
     throw invalid([{ field: "count", message: "This view cannot count." }]);
   }
   const offered: string[] = view.sort_by ?? [];

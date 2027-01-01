@@ -62,6 +62,8 @@ export interface App {
   call(request: Request): Promise<Response>;
   /** For `http.createServer`. */
   handle(req: IncomingMessage, res: ServerResponse): void;
+  /** Maximum accepted request body size in bytes for a route, or `null` if unknown. */
+  bodyLimit(method: string, path: string): number | null;
   runtime: Runtime;
 }
 
@@ -95,8 +97,16 @@ export function createApp(options: AppOptions): App {
     let credentials: Credentials | null;
     if (options.conformance) {
       const header = req.headers["vard-conformance-actor"];
-      credentials = header === undefined ? null : JSON.parse(header);
+      try {
+        credentials = header === undefined ? null : JSON.parse(header);
+      } catch {
+        throw new Problem(401, "Unauthorized", "Unknown caller.");
+      }
     } else credentials = await options.authenticate(req);
+    // What authenticate gives is checked like everything else from outside.
+    if (credentials !== null && !isObject(credentials)) {
+      throw new Problem(401, "Unauthorized", "Unknown caller.");
+    }
     if (credentials === null) {
       const anonymous = clients.find((c) => doc.clients[c]?.auth === "none");
       if (!anonymous) throw new Problem(401, "Unauthorized", "Sign in first.");
@@ -250,8 +260,10 @@ export function createApp(options: AppOptions): App {
     const detected = SIGNATURES.find(([, test]) => test(bytes))?.[0];
     const checked = SIGNATURES.some(([type]) => type === declared) || detected !== undefined;
     const accepted = rule.accept.includes("*/*") || rule.accept.includes(declared);
-    if (bytes.length === 0 || (checked && detected !== declared) || !accepted) {
-      throw new Problem(422, "InvalidFile", `Accepts ${rule.accept.join(", ")}.`);
+    if (bytes.length === 0) throw new Problem(422, "InvalidFile", "The file is empty.");
+    if (!accepted) throw new Problem(422, "InvalidFile", `Accepts ${rule.accept.join(", ")}.`);
+    if (checked && detected !== declared) {
+      throw new Problem(422, "InvalidFile", `The content is not ${declared}.`);
     }
     let filename = "";
     try {
@@ -514,7 +526,15 @@ export function createApp(options: AppOptions): App {
     })();
   }
 
-  return { call, handle, runtime: rt };
+  function bodyLimit(method: string, path: string): number | null {
+    try {
+      return route(method, path).limit;
+    } catch {
+      return null;
+    }
+  }
+
+  return { call, handle, bodyLimit, runtime: rt };
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };

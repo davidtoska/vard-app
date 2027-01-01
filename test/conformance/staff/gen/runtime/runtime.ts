@@ -8,7 +8,7 @@ import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
 
 export interface LogEntry {
   level: "info" | "error";
-  /** `internal_error`, `not_found`, `event_delivery_failed`. */
+  /** `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`. */
   event: string;
   operation?: string;
   /** Why, for the developer. Never sent to the caller. */
@@ -234,11 +234,31 @@ export function insertRow(rt: Runtime, caller: Caller, entity: string, values: R
       );
   }
   const names = Object.keys(row);
-  write(
-    rt,
-    `INSERT INTO ${q(entity)} (${names.map(q).join(", ")}) VALUES (${names.map((_, i) => `:v${i}`).join(", ")})`,
-    Object.fromEntries(names.map((n, i) => [`v${i}`, row[n]])),
-  );
+  try {
+    write(
+      rt,
+      `INSERT INTO ${q(entity)} (${names.map(q).join(", ")}) VALUES (${names.map((_, i) => `:v${i}`).join(", ")})`,
+      Object.fromEntries(names.map((n, i) => [`v${i}`, row[n]])),
+    );
+  } catch (err) {
+    // The most common reason is hard to guess: the caller is signed in, but is not a stored User.
+    const creator = row.created_by_id;
+    if (
+      err instanceof Problem &&
+      err.code === "ReferenceViolation" &&
+      typeof creator === "string" &&
+      !rt.get(`SELECT 1 AS "found" FROM "User" WHERE "id" = :id`, { id: creator })
+    ) {
+      rt.log({
+        level: "error",
+        event: "unknown_actor",
+        operation: `create ${entity}`,
+        reason: `The caller ${creator} is not a row in User, so created_by_id cannot be stored. authenticate must return the id of a stored User.`,
+      });
+      throw new Problem(422, "ReferenceViolation", "The caller is not a stored user.");
+    }
+    throw err;
+  }
   checkInvariants(rt, entity, row.id);
   return presentRow(rt, entity, loadRow(rt, entity, row.id)!);
 }

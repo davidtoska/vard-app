@@ -4,11 +4,23 @@
     "includes": [
       "src/**",
       "runtime/**",
+      "ui-react/**",
+      "vard-ui-format/**",
+      "vard-ui-spec/**",
       "scripts/**",
       "test/**",
       "examples/**",
       "!**/gen",
-      "!**/vard.json"
+      "!**/vard.json",
+      "!**/vard-ui.json",
+      "!**/conformance",
+      "!**/schema",
+      "!**/api.txt",
+      "!vard-ui-spec/examples/tasks/service.ts",
+      "!examples/*/service.ts",
+      "!**/dist",
+      "!**/*.css",
+      "!**/*.md"
     ]
   },
   "formatter": { "indentStyle": "space", "lineWidth": 100 },

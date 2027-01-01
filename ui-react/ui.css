@@ -1,0 +1,463 @@
+/* The look of the components. Everything an application may change is a value below:
+   give the same names other values in a style sheet of your own, loaded after this one. */
+:where(:root) {
+  --vui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --vui-font-code: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --vui-size: 1rem;
+  --vui-bg: #f5f6f8;
+  --vui-surface: #ffffff;
+  --vui-text: #17202a;
+  --vui-muted: #5d6b7a;
+  --vui-border: #d5dce5;
+  --vui-primary: #1f5fbf;
+  --vui-on-primary: #ffffff;
+  --vui-danger: #b3261e;
+  --vui-on-danger: #ffffff;
+  --vui-warning: #8a5a00;
+  --vui-error-bg: #fdecea;
+  --vui-radius: 8px;
+  --vui-space: 1rem;
+  --vui-row: 0.65rem;
+  --vui-row-compact: 0.3rem;
+  --vui-width: 1080px;
+}
+
+.vui-app {
+  min-height: 100vh;
+  background: var(--vui-bg);
+  color: var(--vui-text);
+  font-family: var(--vui-font);
+  font-size: var(--vui-size);
+  line-height: 1.45;
+}
+.vui-app *,
+.vui-app *::before {
+  box-sizing: border-box;
+}
+
+.vui-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vui-space);
+  padding: calc(var(--vui-space) * 0.75) var(--vui-space);
+  background: var(--vui-surface);
+  border-bottom: 1px solid var(--vui-border);
+}
+.vui-name {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+.vui-nav {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: calc(var(--vui-space) * 0.25);
+}
+.vui-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--vui-radius);
+  color: var(--vui-muted);
+  text-decoration: none;
+}
+.vui-nav a[aria-current="page"] {
+  color: var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-primary) 10%, transparent);
+}
+
+.vui-main {
+  max-width: var(--vui-width);
+  margin: 0 auto;
+  padding: calc(var(--vui-space) * 1.5) var(--vui-space);
+}
+.vui-title {
+  margin: 0 0 var(--vui-space);
+  font-size: 1.6em;
+}
+.vui-app h2 {
+  margin: 0 0 calc(var(--vui-space) * 0.5);
+  font-size: 1.15em;
+}
+
+.vui-icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.vui-muted {
+  color: var(--vui-muted);
+}
+.vui-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--vui-primary);
+}
+.vui-text {
+  margin: 0;
+}
+.vui-tone-muted {
+  color: var(--vui-muted);
+}
+.vui-tone-warning {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--vui-warning);
+}
+
+/* group */
+.vui-children {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--vui-space);
+}
+.vui-children > .vui-link,
+.vui-children > .vui-action {
+  align-self: flex-start;
+}
+.vui-columns > .vui-children {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: start;
+}
+.vui-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: var(--vui-space);
+  border-bottom: 1px solid var(--vui-border);
+}
+.vui-tabs button {
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--vui-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.vui-tabs button[aria-selected="true"] {
+  color: var(--vui-primary);
+  border-bottom-color: var(--vui-primary);
+}
+
+/* buttons */
+.vui-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+  cursor: pointer;
+}
+.vui-button.vui-small {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.9em;
+}
+.vui-button.vui-primary {
+  border-color: var(--vui-primary);
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+}
+.vui-button.vui-danger {
+  border-color: var(--vui-danger);
+  background: var(--vui-danger);
+  color: var(--vui-on-danger);
+}
+.vui-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.vui-app :focus-visible {
+  outline: 2px solid var(--vui-primary);
+  outline-offset: 2px;
+}
+
+/* list */
+.vui-list,
+.vui-detail,
+.vui-form {
+  padding: var(--vui-space);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+}
+.vui-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--vui-space) * 0.75);
+  overflow-x: auto;
+}
+.vui-list > p {
+  margin: 0;
+}
+.vui-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vui-space);
+}
+.vui-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vui-table th {
+  color: var(--vui-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+  text-align: left;
+}
+.vui-table th,
+.vui-table td {
+  padding: var(--vui-row) 0.6rem;
+  border-bottom: 1px solid var(--vui-border);
+  vertical-align: middle;
+}
+.vui-table.vui-compact th,
+.vui-table.vui-compact td {
+  padding: var(--vui-row-compact) 0.6rem;
+}
+.vui-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.vui-table a {
+  color: var(--vui-primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.vui-table th {
+  white-space: nowrap;
+}
+.vui-table td.vui-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.vui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+td.vui-actions {
+  display: table-cell;
+}
+
+/* A table as cards: when the document asks for it, and on a narrow screen. */
+.vui-table.vui-cards thead {
+  display: none;
+}
+.vui-table.vui-cards tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: calc(var(--vui-space) * 0.75);
+}
+.vui-table.vui-cards tr {
+  display: block;
+  padding: calc(var(--vui-space) * 0.75);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-table.vui-cards td {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--vui-space);
+  padding: 0.15rem 0;
+  border: 0;
+  text-align: right;
+  white-space: normal;
+}
+.vui-table.vui-cards td[data-label]::before {
+  content: attr(data-label);
+  color: var(--vui-muted);
+  text-align: left;
+}
+@media (max-width: 640px) {
+  .vui-table thead {
+    display: none;
+  }
+  .vui-table tr {
+    display: block;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--vui-border);
+  }
+  .vui-table td,
+  .vui-table.vui-compact td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--vui-space);
+    padding: 0.15rem 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+  .vui-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--vui-muted);
+    text-align: left;
+  }
+}
+
+/* detail */
+.vui-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--vui-space);
+  margin: 0;
+}
+.vui-detail dt {
+  color: var(--vui-muted);
+  font-size: 0.85em;
+}
+.vui-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.vui-detail > .vui-actions {
+  margin-top: var(--vui-space);
+}
+
+/* form */
+.vui-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--vui-space) * 0.75);
+}
+.vui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 28rem;
+}
+.vui-filters .vui-field {
+  width: auto;
+  min-width: 10rem;
+}
+.vui-field > label {
+  font-size: 0.9em;
+  font-weight: 600;
+}
+.vui-field input:not([type="checkbox"], [type="file"]),
+.vui-field select,
+.vui-field textarea {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-field .vui-code {
+  font-family: var(--vui-font-code);
+  font-size: 0.9em;
+}
+.vui-switch {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--vui-primary);
+}
+.vui-many {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+.vui-many-row,
+.vui-check,
+.vui-uploaded,
+.vui-file {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vui-many-row {
+  width: 100%;
+}
+.vui-file {
+  flex-wrap: wrap;
+}
+.vui-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vui-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.vui-field-error {
+  color: var(--vui-danger);
+  font-size: 0.9em;
+}
+.vui-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--vui-danger) 35%, transparent);
+  border-radius: var(--vui-radius);
+  background: var(--vui-error-bg);
+  color: var(--vui-danger);
+}
+ul.vui-error {
+  display: block;
+  padding-left: 1.6rem;
+}
+
+/* action, and a form in a row */
+.vui-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: normal;
+}
+td.vui-actions .vui-confirm {
+  justify-content: flex-end;
+}
+.vui-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vui-fold {
+  display: inline-block;
+  text-align: left;
+  white-space: normal;
+}
+.vui-fold > summary {
+  list-style: none;
+}
+.vui-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.vui-fold[open] > .vui-form {
+  margin-top: 0.5rem;
+}
+/* An open form gets a line of its own, below the buttons beside it. */
+.vui-actions > .vui-fold[open] {
+  display: block;
+  flex-basis: 100%;
+  order: 1;
+}
