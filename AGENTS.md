@@ -24,6 +24,7 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 - After a change in `src/` or `runtime/`: `pnpm gen`, and read the difference in `gen/`.
 - Every one of the 133 HTTP tests must pass. Never change a handler in `test/conformance` to make a test pass: they are described by the standard.
 - A rule of the standard that the HTTP tests do not cover gets a test in `test/runtime.test.ts`.
+- This repository always builds on the newest tag of each of the four libraries on GitHub. When one of them has a new tag, move to it in `package.json` and in the `package.json` that `src/generate.ts` writes for a new app, in the same change, and run `pnpm gen` and `pnpm check`.
 - A mistake in one of the four libraries is reported as an issue in its repository on GitHub, not worked around here.
 - What using the four teaches us is reported the same way, whenever there is something to report: a message that misleads, something the format or the language cannot say, a hole in the docs. The issues are left to gather, and solved together when there are enough of them.
 - How an issue is written is in "Reporting what was in the way" in `node_modules/vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-gen`.
