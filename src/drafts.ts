@@ -2,7 +2,7 @@
 //
 // Both are written once and then belong to the person who makes the app. A draft must compile as
 // it is. What cannot be worked out from the document is left as a line in a comment, never guessed.
-import { commandInput, entityFields } from "vard-format";
+import { commandInput, entityFields, parseValue } from "vard-format";
 import { pascal } from "./types.ts";
 
 type Doc = Record<string, any>;
@@ -19,7 +19,7 @@ const snake = (name: string) =>
 const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 /** What the command declares, as a comment for the one who writes the handler. */
-function declared(command: any): string[] {
+export function declared(command: any): string[] {
   const lines: string[] = [];
   const reads = (command.reads ?? []).filter((e: string) => !command.writes?.[e]);
   if (reads.length) lines.push(`reads ${reads.join(", ")}`);
@@ -42,24 +42,44 @@ interface Stored {
   /** The name of the row that the body made or changed, for each entity. */
   rows: Record<string, string>;
   output: string[];
+  /** What the body does, in a few words. */
+  does: string[];
+  /** Fields the command may write and the body does not, since nothing says where from. */
+  unset: string[];
+}
+
+/** Why the body of a handler cannot be worked out from the document. */
+interface NotStored {
+  why: string;
 }
 
 /**
- * The part of a handler that stores the input. Returns `null` when that cannot be worked out, for
- * example when a field has no input of the same name.
+ * The part of a handler that stores the input, or why it cannot be worked out: for example a
+ * field that must have a value, and has no input of the same name.
  */
-function storesInput(doc: Doc, name: string): Stored | null {
+function storesInput(doc: Doc, name: string): Stored | NotStored {
   const command = doc.commands[name];
   const input = commandInput(doc, name) as Record<string, any>;
   const target = command.target;
   const body: string[] = [];
   const rows: Record<string, string> = {};
+  const does: string[] = [];
+  const unset: string[] = [];
   for (const [entity, w] of Object.entries<any>(command.writes ?? {})) {
     const fields = doc.entities[entity].fields as Record<string, any>;
     const onTarget = target?.entity === entity;
     if (w.update) {
       const from = (w.update as string[]).filter((f) => Object.hasOwn(input, f));
-      if (!onTarget || from.length !== w.update.length) return null;
+      if (!onTarget) {
+        return { why: `it updates ${entity}, which is not the target: nothing says which row` };
+      }
+      if (from.length !== w.update.length) {
+        const missing = (w.update as string[]).filter((f) => !from.includes(f));
+        return {
+          why: `it updates ${entity}.${missing.join(", ")}, and no input has that name: nothing says what the value is`,
+        };
+      }
+      does.push(`updates the ${entity} with the input`);
       rows[entity] = lower(entity);
       body.push(
         `const ${rows[entity]} = ctx.tx.${entity}.update(ctx.target.id, {`,
@@ -68,7 +88,9 @@ function storesInput(doc: Doc, name: string): Stored | null {
       );
     }
     if (w.create) {
-      if (onTarget || rows[entity]) return null;
+      if (onTarget || rows[entity]) {
+        return { why: `it both creates ${entity} and changes one: nothing says which is which` };
+      }
       const values: string[] = [];
       for (const f of w.create as string[]) {
         const def = fields[f];
@@ -76,21 +98,35 @@ function storesInput(doc: Doc, name: string): Stored | null {
         const must = !def.nullable && def.default === undefined;
         // An input that may be missing or null cannot fill a field that must have a value.
         if (given && must && ((given.optional && given.default === undefined) || given.nullable)) {
-          return null;
+          return {
+            why: `${entity}.${f} must have a value, and the input ${f} may be left out or null`,
+          };
         }
         if (given) values.push(`  ${f}: ctx.input.${f},`);
         else if (target && def.references === target.entity) values.push(`  ${f}: ctx.target.id,`);
-        else if (!def.nullable && def.default === undefined) return null;
+        else if (must) {
+          return {
+            why: `${entity}.${f} must have a value, and no input has that name: nothing says what the value is`,
+          };
+        } else unset.push(`${entity}.${f}`);
       }
+      does.push(`creates a ${entity} from the input`);
       rows[entity] = lower(entity);
       body.push(`const ${rows[entity]} = ctx.tx.${entity}.create({`, ...values, "});");
     }
     if (w.delete) {
-      if (!onTarget || w.update) return null;
+      if (!onTarget) {
+        return { why: `it deletes ${entity}, which is not the target: nothing says which row` };
+      }
+      if (w.update) {
+        return { why: `it both updates and deletes ${entity}: nothing says when it does which` };
+      }
+      does.push(`deletes the ${entity}`);
       body.push(`ctx.tx.${entity}.delete(ctx.target.id);`);
     }
   }
-  if (body.length === 0) return null;
+  if (body.length === 0)
+    return { why: "it writes nothing: the document does not say what it does" };
   const output: string[] = [];
   for (const [field, def] of Object.entries<any>(command.output ?? {})) {
     const row = Object.entries(rows).find(
@@ -102,9 +138,11 @@ function storesInput(doc: Doc, name: string): Stored | null {
         Object.hasOwn(entityFields(doc, row[0]), field) && field !== `${snake(row[0])}_id`;
       output.push(`  ${field}: ${row[1]}.${own ? field : "id"},`);
     } else if (Object.hasOwn(input, field)) output.push(`  ${field}: ctx.input.${field},`);
-    else if (!def.optional) return null;
+    else if (!def.optional) {
+      return { why: `nothing says where the output ${field} comes from` };
+    }
   }
-  return { body, rows, output };
+  return { body, rows, output, does, unset };
 }
 
 interface Source {
@@ -190,13 +228,16 @@ export function handlerDraft(doc: Doc, name: string): string {
     "// This file is yours. vard-app wrote it once and never touches it again.",
     "// Who may run the command, the input and the target are already checked when this runs.",
   ];
-  const stored = storesInput(doc, name);
+  const outcome = storesInput(doc, name);
+  const stored = "why" in outcome ? null : outcome;
   const rows = stored?.rows ?? {};
 
   // What the command declares and the document does not say how to do, as lines to finish.
   const before: string[] = [];
   for (const code of Object.keys(command.errors ?? {})) {
-    before.push(`// if (...) ctx.fail(${JSON.stringify(code)}, "...");`);
+    before.push(
+      `// if (...) return ctx.fail(${JSON.stringify(code)}, "The text the user reads.");`,
+    );
   }
   for (const port of (command.uses_ports ?? []) as string[]) {
     for (const [method, def] of Object.entries<any>(doc.ports?.[port]?.methods ?? {})) {
@@ -211,6 +252,9 @@ export function handlerDraft(doc: Doc, name: string): string {
     const emit = emitLines(doc, name, rows, event);
     after.push(...(stored && emit.complete ? emit.lines : comment(emit.lines)));
   }
+  const usesPorts = ((command.uses_ports ?? []) as string[]).length > 0;
+  // A port is awaited, so a handler that calls one is async.
+  const arrow = (ctx: string) => `${usesPorts ? "async " : ""}(${ctx}) => {`;
   const unfinished = [...before, ...after].some((line) => line.startsWith("//"));
   if (unfinished) {
     lines.push(
@@ -228,15 +272,22 @@ export function handlerDraft(doc: Doc, name: string): string {
       const named = /^const (\w+) = (.*)$/.exec(line);
       return named && !used(named[1]!) ? named[2]! : line;
     });
+    if (stored.unset.length) {
+      lines.push(
+        `// The command may also write ${stored.unset.join(", ")}. Nothing says what the value is, so`,
+        "// the draft leaves it out: set it, if the command should.",
+      );
+    }
     lines.push(
-      "// The body below is a draft that stores the input. Check that it is what you want.",
-      `export const handler: ${pascal(name)}Handler = (ctx) => {`,
+      `// The body below is a draft that ${stored.does.join(", and ")}. Check that it is what you want.`,
+      `export const handler: ${pascal(name)}Handler = ${arrow("ctx")}`,
       ...[...before, ...body, ...tail].map((l) => `  ${l}`),
       "};",
     );
   } else {
     lines.push(
-      `export const handler: ${pascal(name)}Handler = (_ctx) => {`,
+      `// There is no draft of the body: ${(outcome as NotStored).why}.`,
+      `export const handler: ${pascal(name)}Handler = ${arrow(unfinished ? "ctx" : "_ctx")}`,
       ...[...before, ...after].map((l) => `  ${l}`),
       `  throw new Error("The handler for ${name} is not written yet.");`,
       "};",
@@ -249,8 +300,93 @@ export function handlerDraft(doc: Doc, name: string): string {
 
 const NO_ID = '"00000000-0000-7000-8000-000000000000"';
 
-/** A value of the type of a field, within its constraints where that is simple. */
-export function sample(doc: Doc, def: Field): string {
+/**
+ * A short text that a pattern takes: the first choice everywhere, and as few repeats as it allows.
+ * Returns `null` for a pattern it does not read. The answer is checked by the one who asks.
+ */
+function textFor(pattern: string): string | null {
+  let at = 0;
+  const choice = (): string => {
+    let first: string | null = null;
+    let part = "";
+    while (at < pattern.length && pattern[at] !== ")") {
+      if (pattern[at] === "|") {
+        first ??= part;
+        part = "";
+        at++;
+        continue;
+      }
+      let atom: string;
+      const ch = pattern[at++]!;
+      if (ch === "(") {
+        atom = choice();
+        if (pattern[at++] !== ")") throw new Error("unclosed");
+      } else if (ch === "[") {
+        const end = pattern.indexOf("]", at + 1);
+        if (end < 0) throw new Error("unclosed");
+        const inside = pattern.slice(at, end);
+        at = end + 1;
+        if (inside.startsWith("^")) throw new Error("negated");
+        atom = inside.startsWith("\\") ? escaped(inside[1]!) : inside[0]!;
+      } else if (ch === "\\") atom = escaped(pattern[at++]!);
+      else if (ch === ".") atom = "x";
+      else atom = ch;
+      // How many times: the fewest, and one where none would do, so that the text is not empty.
+      let times = 1;
+      const next = pattern[at];
+      if (next === "?" || next === "*" || next === "+") at++;
+      else if (next === "{") {
+        const end = pattern.indexOf("}", at);
+        times = Math.max(1, Number.parseInt(pattern.slice(at + 1, end), 10) || 0);
+        at = end + 1;
+      }
+      part += atom.repeat(times);
+    }
+    return first ?? part;
+  };
+  const escaped = (ch: string) => {
+    if (ch === "d") return "1";
+    if (ch === "w") return "a";
+    if (ch === "s") return " ";
+    if (/[pPDWS]/.test(ch)) throw new Error("class");
+    return ch;
+  };
+  try {
+    const text = choice();
+    return at === pattern.length ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A text for a field: within its lengths and its pattern, when one can be found. */
+function sampleText(doc: Doc, def: Field, nth: number): string {
+  const limits = def.constraints ?? {};
+  const fitsField = (text: string) =>
+    parseValue({ ...def, type: def.type, array: false, nullable: false }, text, doc.types).ok;
+  const candidates: string[] = [];
+  const tail = nth > 1 ? String(nth) : "";
+  if (limits.pattern !== undefined) {
+    const made = textFor(limits.pattern);
+    if (made !== null) {
+      let text = made;
+      // Longer by repeating its last character, which a repeat in the pattern most often takes.
+      while (text.length > 0 && text.length < (limits.min_len ?? 0)) text += text.at(-1);
+      candidates.push(text + tail, text);
+    }
+  }
+  let text = `text${tail}`;
+  while (text.length < (limits.min_len ?? 0)) text += "x";
+  if (limits.max_len !== undefined) text = text.slice(0, limits.max_len);
+  candidates.push(text);
+  return candidates.find(fitsField) ?? text;
+}
+
+/**
+ * A value of the type of a field, within its constraints where that is simple. `nth` makes the
+ * value another one, for a field where the same value cannot be stored twice.
+ */
+export function sample(doc: Doc, def: Field, nth = 1): string {
   const limits = def.constraints ?? {};
   const number = () => {
     let n = limits.min ?? 1;
@@ -259,15 +395,11 @@ export function sample(doc: Doc, def: Field): string {
   };
   let value: string;
   switch (def.type) {
-    case "string": {
-      let text = "text";
-      while (text.length < (limits.min_len ?? 0)) text += "x";
-      if (limits.max_len !== undefined) text = text.slice(0, limits.max_len);
-      value = JSON.stringify(text);
+    case "string":
+      value = JSON.stringify(sampleText(doc, def, nth));
       break;
-    }
     case "email":
-      value = '"someone@example.com"';
+      value = JSON.stringify(`someone${nth > 1 ? nth : ""}@example.com`);
       break;
     case "uuid":
       value = NO_ID;
@@ -300,6 +432,19 @@ export function sample(doc: Doc, def: Field): string {
   return def.array ? `[${value}]` : value;
 }
 
+/** Bytes that an upload takes as a file of the type, as a line of a test. */
+function sampleFile(accept: string[]): { bytes: string; name: string; type: string } {
+  const known: Record<string, [string, string]> = {
+    "image/png": ["Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])", "a.png"],
+    "image/jpeg": ["Uint8Array.from([0xff, 0xd8, 0xff, 0xe0])", "a.jpg"],
+    "image/gif": ['new TextEncoder().encode("GIF89a")', "a.gif"],
+    "application/pdf": ['new TextEncoder().encode("%PDF-1.4")', "a.pdf"],
+  };
+  const type = accept.find((t) => known[t]) ?? accept.find((t) => t !== "*/*") ?? "text/plain";
+  const [bytes, name] = known[type] ?? ['new TextEncoder().encode("text")', "a.txt"];
+  return { bytes, name, type };
+}
+
 /** The roles that a condition lets through by name, in the order they are written. */
 function rolesNamed(condition: unknown, found: string[] = []): string[] {
   if (Array.isArray(condition)) for (const inner of condition) rolesNamed(inner, found);
@@ -325,6 +470,14 @@ export function testDraft(doc: Doc, name: string): string {
   const rows = new Map<string, string>();
   const open = new Set<string>();
   const options = new Map<string, string>();
+  // A value that must be unique is another one each time it is made up.
+  const made = new Map<string, number>();
+  const value = (def: Field, place: string) => {
+    const kind = def.type === "email" ? "email" : place;
+    const nth = (made.get(kind) ?? 0) + 1;
+    made.set(kind, nth);
+    return sample(doc, def, nth);
+  };
 
   const option = (set: string) => {
     if (!options.has(set)) {
@@ -335,27 +488,31 @@ export function testDraft(doc: Doc, name: string): string {
     return `${options.get(set)}`;
   };
 
-  /** Stores a row with the fields it must have, and the rows those point to. */
-  const seed = (entity: string): string | null => {
-    if (rows.has(entity)) return rows.get(entity)!;
+  /**
+   * Stores a row with the fields it must have, and the rows those point to. With `another`, a
+   * second row of an entity that already has one.
+   */
+  const seed = (entity: string, another?: string): string | null => {
+    if (!another && rows.has(entity)) return rows.get(entity)!;
     if (open.has(entity) || !doc.entities[entity]) return null;
     open.add(entity);
     const values: string[] = [];
     for (const [field, def] of Object.entries<Field>(doc.entities[entity].fields)) {
-      if (def.nullable || def.default !== undefined || def.type === "file") continue;
-      let value: string | null;
-      if (def.references) value = seed(def.references) && `${seed(def.references)}.id`;
-      else if (def.choice_set) value = option(def.choice_set);
-      else value = sample(doc, def);
-      if (value) values.push(`  ${key(field)}: ${value},`);
+      if (def.nullable || def.default !== undefined) continue;
+      let given: string | null;
+      if (def.type === "file") given = "t.file()";
+      else if (def.references) given = seed(def.references) && `${seed(def.references)}.id`;
+      else if (def.choice_set) given = option(def.choice_set);
+      else given = value(def, `${entity}.${field}`);
+      if (given) values.push(`  ${key(field)}: ${given},`);
     }
     const user = entity === "User" ? null : seed("User");
     if (user && Object.hasOwn(entityFields(doc, entity), "created_by_id")) {
       values.push(`  created_by_id: ${user}.id,`);
     }
     open.delete(entity);
-    const row = lower(entity);
-    rows.set(entity, row);
+    const row = another ?? lower(entity);
+    if (!another) rows.set(entity, row);
     setup.push(
       ...(values.length
         ? [`const ${row} = t.seed(${JSON.stringify(entity)}, {`, ...values, "});"]
@@ -373,20 +530,52 @@ export function testDraft(doc: Doc, name: string): string {
     ? `t.as({ id: ${user}.id, role: ${JSON.stringify(role)}, client: ${JSON.stringify(client)} })`
     : "t.as(null)";
 
+  // The entity an input refers to: the field of the same name on a row the command writes says
+  // it. The input itself is only an id in the document.
+  const refersTo = (field: string): string | null => {
+    const written = [...Object.keys(command.writes ?? {}), ...(target ? [target.entity] : [])];
+    for (const entity of written) {
+      const references = doc.entities[entity]?.fields?.[field]?.references;
+      if (references) return references;
+    }
+    const byName = pascal(field.slice(0, -"_id".length));
+    return doc.entities[byName] ? byName : null;
+  };
+  // A rule that forbids the caller to be the target needs a target that is someone else.
+  const forbidsSelf =
+    target?.entity === "User" &&
+    /"target\.id"/.test(JSON.stringify(command.access?.forbid ?? null)) &&
+    /"actor\.id"/.test(JSON.stringify(command.access?.forbid ?? null));
+  const uploads: string[] = [];
   const body: string[] = [];
   for (const [field, def] of Object.entries(input)) {
-    const targetRow = target ? seed(target.entity) : null;
-    let value: string | null = null;
-    if (target && field === target.by) value = targetRow && `${targetRow}.id`;
+    const targetRow = target
+      ? forbidsSelf
+        ? (rows.get("other User") ?? seed("User", "otherUserRow"))
+        : seed(target.entity)
+      : null;
+    if (forbidsSelf && targetRow) rows.set("other User", targetRow);
+    let given: string | null = null;
+    if (target && field === target.by) given = targetRow && `${targetRow}.id`;
     else if (target?.check_version && field === "expected_version") {
-      value = targetRow && `${targetRow}.version`;
+      given = targetRow && `${targetRow}.version`;
     } else if (def.optional || def.default !== undefined) continue;
-    else if (def.choice_set) value = option(def.choice_set);
-    else if (def.type === "uuid" && !def.array && field.endsWith("_id")) {
-      const row = seed(pascal(field.slice(0, -"_id".length)));
-      value = row && `${row}.id`;
+    else if (def.choice_set) given = option(def.choice_set);
+    else if (def.type === "file" && !def.array) {
+      const file = sampleFile(def.file?.accept ?? []);
+      const variable = `${field.replace(/_(\w)/g, (_, ch: string) => ch.toUpperCase())}File`;
+      uploads.push(
+        `const ${variable} = ok(`,
+        `  await caller.upload(${JSON.stringify(name)}, ${JSON.stringify(field)}, ${file.bytes}, ${JSON.stringify(file.name)}, ${JSON.stringify(file.type)}),`,
+        ");",
+      );
+      given = `${variable}.file`;
+    } else if (def.type === "uuid" && !def.array && field.endsWith("_id")) {
+      const entity = refersTo(field);
+      const row = entity && seed(entity);
+      given = row && `${row}.id`;
     }
-    body.push(`  ${key(field)}: ${value ?? sample(doc, def)},`);
+    body.push(`  ${key(field)}: ${given ?? value(def, `input.${field}`)},`);
   }
 
   const emits: string[] = command.emits ?? [];
@@ -403,8 +592,11 @@ export function testDraft(doc: Doc, name: string): string {
     `// ${name}${command.description ? `: ${command.description}` : ""}`,
     "//",
     "// This file is yours. vard-app wrote it once, with the handler, and never touches it again.",
-    "// It is a draft: the rows, the caller and the input are guesses from the document. While it is",
-    "// marked todo it does not fail the run. Make it right, and remove `todo`.",
+    "// It is a draft: the rows, the caller and the input are guesses from the document. A guess can",
+    "// break a rule that the document has and the draft does not read: an invariant, a rule that",
+    "// forbids, a date that must be in the future. While it is marked todo it does not fail the run.",
+    "// Make it right, and remove `todo`. Or remove the file, and test the command with others: it is",
+    "// not written again.",
     `test(${JSON.stringify(name)}, { todo: "a draft from vard-app" }, async () => {`,
     ...(ports.length
       ? [
@@ -414,6 +606,7 @@ export function testDraft(doc: Doc, name: string): string {
     "  const t = createTestApp();",
     ...setup.map((l) => `  ${l}`),
     `  const caller = ${caller};`,
+    ...uploads.map((l) => `  ${l}`),
     ...(body.length
       ? [
           "  ok(",
@@ -431,7 +624,9 @@ export function testDraft(doc: Doc, name: string): string {
           "  );",
         ]
       : []),
-    "  // Check what the command stored: through a view, as a caller who may see it.",
+    "  // The output of the command is in `.data` of what ok() gives.",
+    "  // Check what the command stored: through a view, as a caller who may see it. Its rows are in",
+    '  // `.items`: ok(await caller.view("...")).items',
     ...(errors.length
       ? [
           "  // Every error the command declares deserves a test. Import `failed` from gen/testing.ts:",

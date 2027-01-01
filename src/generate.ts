@@ -32,6 +32,8 @@ export interface Generated {
    */
   alongside: Record<string, { of: string; text: string }>;
   warnings: string[];
+  /** The warnings that are the generator's own. The rest are those of the two validators. */
+  own: string[];
 }
 
 export class InvalidDocument extends Error {
@@ -99,7 +101,9 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
       ...checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
       ...types.warnings,
       ...(screens?.warnings ?? []),
+      ...(screens?.own ?? []),
     ],
+    own: [...types.warnings, ...(screens?.own ?? [])],
   };
 }
 

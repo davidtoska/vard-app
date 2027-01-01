@@ -5,6 +5,7 @@
 // types of fields and inputs are read from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
+import { hasWordsFor } from "../ui-react/core.ts";
 import { ROOT } from "./self.ts";
 
 type Doc = Record<string, any>;
@@ -323,7 +324,7 @@ export function App({ client, onSignIn }: AppProps) {
 export function generateUi(
   ui: unknown,
   service: Doc,
-): { gen: Record<string, string>; warnings: string[] } {
+): { gen: Record<string, string>; warnings: string[]; own: string[] } {
   // Never show anything from a document that is not valid.
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
@@ -336,5 +337,16 @@ export function generateUi(
     const header = file.endsWith(".css") ? CSS_HEADER : HEADER;
     gen[`gen/ui/lib/${file}`] = header + readFileSync(new URL(file, LIB), "utf8");
   }
-  return { gen, warnings: checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`) };
+  // The words of the renderer itself, such as "Save" and "Loading…", are not in the document.
+  const own = (doc.languages as string[])
+    .filter((language) => !hasWordsFor(language))
+    .map(
+      (language) =>
+        `The screens have no words of their own for "${language}": "Save", "Cancel", "Loading…" and the like are shown in English there. The texts of interface.vard-ui.ts are not touched.`,
+    );
+  return {
+    gen,
+    warnings: checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
+    own,
+  };
 }

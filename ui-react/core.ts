@@ -118,6 +118,11 @@ export type Words = typeof WORDS.en;
 
 const base = (language: string) => language.toLowerCase().split("-")[0]!;
 
+/** Whether the renderer has words of its own for a language, or shows the English ones. */
+export function hasWordsFor(language: string): boolean {
+  return ["en", "nb", "no", "nn"].includes(base(language));
+}
+
 export function wordsFor(language: string): Words {
   const tag = base(language);
   if (tag === "nb" || tag === "no" || tag === "nn") return WORDS.nb;

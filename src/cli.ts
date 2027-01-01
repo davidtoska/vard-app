@@ -4,9 +4,18 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { type Generated, generate, handlerPath, InvalidDocument, startFiles } from "./generate.ts";
+import { schemaDrift } from "../runtime/schema.ts";
+import { declared } from "./drafts.ts";
+import {
+  type Generated,
+  generate,
+  handlerPath,
+  InvalidDocument,
+  startFiles,
+  testPath,
+} from "./generate.ts";
 import { appGuide } from "./guide.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -99,7 +108,141 @@ export function writeApp(out: string, files: Generated): { written: string[]; cr
   return { written: Object.keys(files.gen), created };
 }
 
+/**
+ * Where a handler no longer fits its command: the list at its top, and errors, events and ports
+ * that the command declares and the handler never names. The file is not the generator's, so it
+ * is only told.
+ */
+export function handlerNotes(out: string, doc: Record<string, any>): string[] {
+  const notes: string[] = [];
+  for (const [name, command] of Object.entries<any>(doc.commands)) {
+    const path = handlerPath(name);
+    if (!existsSync(join(out, path))) continue;
+    const lines = readFileSync(join(out, path), "utf8").split(/\r?\n/);
+    const now = declared(command);
+    const listed = lines.flatMap((line) => {
+      const found = /^\/\/ {3}((?:reads|creates|updates|deletes|emits|fails with|calls) .*)$/.exec(
+        line,
+      );
+      return found ? [found[1]!.trimEnd()] : [];
+    });
+    if (listed.length && listed.join("\n") !== now.join("\n")) {
+      notes.push(
+        `${path}: the list at its top is of ${name} as it was. The command now ${now.join("; ") || "declares nothing"}. Check the handler, and change the list.`,
+      );
+    }
+    const code = lines.filter((line) => !line.trimStart().startsWith("//")).join("\n");
+    const unused = (kind: string, names: string[]) => {
+      for (const item of names) {
+        if (!code.includes(item)) {
+          notes.push(`${name} declares the ${kind} ${item}, and ${path} never uses it.`);
+        }
+      }
+    };
+    unused("error", Object.keys(command.errors ?? {}));
+    unused("event", command.emits ?? []);
+    unused("port", command.uses_ports ?? []);
+  }
+  return notes;
+}
+
+/** Test files that are named after a command the document does not have. */
+export function testsWithoutCommand(out: string, commands: string[]): string[] {
+  const used = new Set(commands.map(testPath));
+  return listFiles(join(out, "test"))
+    .filter((f) => /^\w+\.\w+\.test\.ts$/.test(f))
+    .map((f) => `test/${f}`)
+    .filter((f) => !used.has(f));
+}
+
+interface Run {
+  /** The vard.json to generate from. */
+  input: string;
+  /** The vard-ui.json of the screens, when there is one. */
+  ui?: string;
+  out: string;
+  check: boolean;
+  scaffold: boolean;
+  /** The two languages have already printed the warnings of their validators. */
+  afterLanguages?: boolean;
+  /** The screens are written by a later run, so gen/ui is left without a word. */
+  beforeScreens?: boolean;
+}
+
 /** The last step: an application from documents that are already built. */
+function generateFrom(run: Run): number {
+  const { input, out } = run;
+  let doc: Record<string, any>;
+  try {
+    doc = JSON.parse(readFileSync(input, "utf8"));
+  } catch (err: any) {
+    console.error(`Cannot read ${input}: ${err.message}`);
+    return 2;
+  }
+  let ui: unknown;
+  try {
+    if (run.ui) ui = JSON.parse(readFileSync(run.ui, "utf8"));
+  } catch (err: any) {
+    console.error(`Cannot read ${run.ui}: ${err.message}`);
+    return 2;
+  }
+  let files: Generated;
+  try {
+    files = generate(doc, { scaffold: run.scaffold, ui });
+  } catch (err) {
+    if (!(err instanceof InvalidDocument) && !(err instanceof InvalidInterface)) throw err;
+    console.error(err.message);
+    return 1;
+  }
+  // A warning is said once: after the languages, only those that are the generator's own.
+  const warnings = run.afterLanguages ? files.own : files.warnings;
+  if (!run.beforeScreens) for (const warning of warnings) console.error(`warning: ${warning}`);
+  const commands = Object.keys(doc.commands);
+  if (!run.beforeScreens) {
+    for (const path of handlersWithoutCommand(out, commands)) {
+      const name = path.slice("src/handlers/".length, -".ts".length).replace("/", ".");
+      console.error(
+        `warning: ${path} is the handler of ${name}, and the document has no such command. If the command has a new name, move what you need to the handler of that name. Then remove the file.`,
+      );
+    }
+    for (const path of testsWithoutCommand(out, commands)) {
+      const name = path.slice("test/".length, -".test.ts".length);
+      console.error(
+        `warning: ${path} is named after ${name}, and the document has no such command. Move what you need from it, and remove or rename the file.`,
+      );
+    }
+    for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
+  }
+  // Screens that were written from an interface are there, and this run did not get one.
+  const screensLeft =
+    ui === undefined && !run.beforeScreens && existsSync(join(out, "gen/ui/app.tsx"));
+  if (screensLeft && run.check) {
+    console.error(
+      "gen/ui has the screens of an interface, and none was given. Add --ui <vard-ui.json> to check them.",
+    );
+    return 1;
+  }
+  if (screensLeft) {
+    console.error(
+      "warning: gen/ui was left as it is. Add --ui <vard-ui.json> to write the screens again.",
+    );
+  }
+  if (run.check) {
+    const stale = outOfDate(out, files);
+    for (const path of stale) console.error(`not up to date: ${path}`);
+    if (stale.length) console.error('Run "vard-app gen" again.');
+    return stale.length ? 1 : 0;
+  }
+  const { written, created } = writeApp(out, files);
+  if (!run.beforeScreens) {
+    console.log(
+      `Wrote ${written.length} files in ${join(relative(process.cwd(), out) || ".", "gen")}.`,
+    );
+  }
+  for (const path of created) console.log(`  new: ${path}`);
+  return 0;
+}
+
 function generateApp(args: string[]): number {
   let parsed: ReturnType<typeof parse>;
   try {
@@ -118,62 +261,13 @@ function generateApp(args: string[]): number {
     return 2;
   }
   const input = resolve(positionals[0] ?? "vard.json");
-  const out = resolve(values.out ?? dirname(input));
-  let doc: unknown;
-  try {
-    doc = JSON.parse(readFileSync(input, "utf8"));
-  } catch (err: any) {
-    console.error(`Cannot read ${input}: ${err.message}`);
-    return 2;
-  }
-  let ui: unknown;
-  try {
-    if (values.ui) ui = JSON.parse(readFileSync(resolve(values.ui), "utf8"));
-  } catch (err: any) {
-    console.error(`Cannot read ${values.ui}: ${err.message}`);
-    return 2;
-  }
-  let files: Generated;
-  try {
-    files = generate(doc as Record<string, any>, { scaffold: !values["no-scaffold"], ui });
-  } catch (err) {
-    if (!(err instanceof InvalidDocument) && !(err instanceof InvalidInterface)) throw err;
-    console.error(err.message);
-    return 1;
-  }
-  for (const warning of files.warnings) console.error(`warning: ${warning}`);
-  const commands = Object.keys((doc as Record<string, any>).commands);
-  for (const path of handlersWithoutCommand(out, commands)) {
-    const name = path.slice("src/handlers/".length, -".ts".length).replace("/", ".");
-    console.error(
-      `warning: ${path} is the handler of ${name}, and the document has no such command. Move what you need from it to the handler of the command, and remove it.`,
-    );
-  }
-  // Screens that were written from an interface are there, and this run did not get one.
-  const screensLeft = ui === undefined && existsSync(join(out, "gen/ui/app.tsx"));
-  if (screensLeft && values.check) {
-    console.error(
-      "gen/ui has the screens of an interface, and none was given. Add --ui <vard-ui.json> to check them.",
-    );
-    return 1;
-  }
-  if (screensLeft) {
-    console.error(
-      "warning: gen/ui was left as it is. Add --ui <vard-ui.json> to write the screens again.",
-    );
-  }
-  if (values.check) {
-    const stale = outOfDate(out, files);
-    for (const path of stale) console.error(`not up to date: ${path}`);
-    if (stale.length) console.error('Run "vard-app gen" again.');
-    return stale.length ? 1 : 0;
-  }
-  const { written, created } = writeApp(out, files);
-  console.log(
-    `Wrote ${written.length} files in ${join(relative(process.cwd(), out) || ".", "gen")}.`,
-  );
-  for (const path of created) console.log(`  new: ${path}`);
-  return 0;
+  return generateFrom({
+    input,
+    ui: values.ui ? resolve(values.ui) : undefined,
+    out: resolve(values.out ?? dirname(input)),
+    check: Boolean(values.check),
+    scaffold: !values["no-scaffold"],
+  });
 }
 
 const parse = (args: string[]) =>
@@ -200,8 +294,95 @@ function languageCli(name: "vard-spec" | "vard-ui-spec", dir: string): string {
   return join(dirname(entry), "cli.js");
 }
 
+/** The package of one of the two languages, from the packages of the app when it has them. */
+function languageEntry(name: "vard-spec" | "vard-ui-spec", dir: string): string {
+  try {
+    return createRequire(join(dir, "package.json")).resolve(name);
+  } catch {
+    return fileURLToPath(import.meta.resolve(name));
+  }
+}
+
+const readJson = (path: string): Record<string, any> | null => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What changed in the service since the document was last written, of the kinds that must not
+ * pass without a word: what a person should approve, and what stored rows need.
+ */
+async function reportChanges(dir: string, before: Record<string, any>, after: Record<string, any>) {
+  let changes: { level: string; code: string; path: string; message: string }[];
+  try {
+    const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
+    changes = language.diff(before, after);
+  } catch {
+    // The document before is of an older format, or not valid. "vard diff" says why.
+    return;
+  }
+  const said = (level: string) =>
+    changes
+      .filter((c) => c.level === level)
+      .map((c) => `    ${c.code} ${c.path}\n      ${c.message}`);
+  const review = said("review");
+  const data = said("data");
+  if (review.length) {
+    console.error(
+      [
+        "review: someone may see or do more than before. Ask a person to approve this before you go on:",
+        ...review,
+      ].join("\n"),
+    );
+  }
+  if (data.length) {
+    console.error(
+      [
+        "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
+        ...data,
+      ].join("\n"),
+    );
+  }
+}
+
+/** The database the server of the app uses for development, when it does not fit the document. */
+async function reportDatabase(dir: string, doc: Record<string, any>) {
+  const file = resolve(dir, process.env.DATABASE ?? `data/${doc.service?.id}.db`);
+  if (!existsSync(file)) return;
+  // node:sqlite says that it is experimental, which is nothing to the one who runs gen.
+  const emit = process.emitWarning;
+  process.emitWarning = () => {};
+  let drift: string[] = [];
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      drift = schemaDrift(db, doc);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return;
+  } finally {
+    process.emitWarning = emit;
+  }
+  if (drift.length === 0) return;
+  const path = relative(dir, file).replaceAll("\\", "/");
+  console.error(
+    [
+      `warning: the database ${path} was made from an earlier version of the service, and the server will not start on it:`,
+      ...drift.map((d) => `    ${d}`),
+      `  For development: remove ${path}, and it is made again when the server starts.`,
+      "  With rows to keep: see docs/changing-a-service.md of vard-app.",
+    ].join("\n"),
+  );
+}
+
 /** Steps 2, 3, 6 and 7 of the workflow for the app in a folder, in that order. */
-function flow(args: string[], check: boolean): number {
+async function flow(args: string[], check: boolean): Promise<number> {
   if (args.length > 1 || args[0]?.startsWith("-")) {
     console.error(USAGE);
     return 2;
@@ -219,25 +400,57 @@ function flow(args: string[], check: boolean): number {
       cwd: dir,
       stdio: "inherit",
     }).status ?? 1;
+  const document = join(dir, "vard.json");
+  const before = check ? null : readJson(document);
 
   // Step 2: the service becomes vard.json.
   let status = run("vard-spec", "build", "service.vard.ts", "--out", "vard.json");
-  if (status !== 0) return status;
+  if (status !== 0) {
+    if (!check) {
+      console.error(
+        'Nothing was generated. When the message does not say enough, "npx tsc --noEmit" names every place in service.vard.ts that does not fit the language.',
+      );
+    }
+    return status;
+  }
+  const service = readJson(document) ?? {};
+  if (before) await reportChanges(dir, before, service);
   // Step 3: the names of the service, for the client of the browser when it is called web.
-  const service = JSON.parse(readFileSync(join(dir, "vard.json"), "utf8"));
   const client = service.clients?.web ? ["--client", "web"] : [];
   status = run("vard-ui-spec", "types", "vard.json", ...client, "--out", "service.ts");
   if (status !== 0) return status;
+  const hasScreens = existsSync(join(dir, "interface.vard-ui.ts"));
+  const common = { input: document, out: dir, check, scaffold: true, afterLanguages: true };
+  // Step 3: the application. It is written before the screens are built, so that handlers and
+  // tests always have the service as it is now, also when the screens do not fit it yet.
+  if (!check && hasScreens) {
+    status = generateFrom({ ...common, beforeScreens: true });
+    if (status !== 0) return status;
+  }
   // Step 6: the screens become vard-ui.json, checked against the service.
-  const screens: string[] = [];
-  if (existsSync(join(dir, "interface.vard-ui.ts"))) {
+  if (hasScreens) {
     const out = ["--service", "vard.json", "--out", "vard-ui.json"];
     status = run("vard-ui-spec", "build", "interface.vard-ui.ts", ...out);
-    if (status !== 0) return status;
-    screens.push("--ui", join(dir, "vard-ui.json"));
+    if (status !== 0) {
+      if (!check) {
+        console.error(
+          [
+            "",
+            "The service was generated, and the screens were not:",
+            "  vard.json, service.ts and gen/ are of the service as it is now. Handlers and tests can be written and run against it.",
+            "  vard-ui.json and gen/ui are of the screens as they were, until interface.vard-ui.ts fits the service again.",
+            '  "npx tsc --noEmit" names the places in interface.vard-ui.ts that use a name the service no longer has.',
+          ].join("\n"),
+        );
+        await reportDatabase(dir, service);
+      }
+      return status;
+    }
   }
   // Steps 3 and 7: the application, and the screens in gen/ui.
-  return generateApp([join(dir, "vard.json"), ...screens, ...only]);
+  status = generateFrom({ ...common, ui: hasScreens ? join(dir, "vard-ui.json") : undefined });
+  if (status === 0) await reportDatabase(dir, service);
+  return status;
 }
 
 /** What a package.json lacks of the scripts, the packages and the settings an app starts with. */
@@ -308,7 +521,7 @@ function dev(args: string[]): number {
   );
 }
 
-export function main(args: string[]): number {
+export async function main(args: string[]): Promise<number> {
   const [command, ...rest] = args;
   if (command === "new") return newApp(rest);
   if (command === "gen") return flow(rest, false);
