@@ -10,7 +10,12 @@ export function BoardScreen() {
       <Group>
         <List
           view={"workOrder.board"}
-          filters={["search","status","priority","due_before"]}
+          filters={[
+            "search",
+            "status",
+            "priority",
+            "due_before",
+          ]}
           columns={[{"field":"order_number","label":"Order"},{"field":"title"},{"field":"status"},{"field":"priority"},{"field":"district.name","label":"District"},{"field":"category.label","label":"Category"},{"field":"assignee.name","label":"Assignee"},{"field":"due_on","label":"Due"},{"field":"estimated_cost","label":"Estimate"}]}
           sort={[{"field":"created_at","dir":"desc"}]}
           density={"compact"}

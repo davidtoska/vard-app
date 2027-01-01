@@ -402,7 +402,32 @@
               "type": "array",
               "uniqueItems": true,
               "items": {
-                "$ref": "#/$defs/Name"
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Name"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "param"
+                    ],
+                    "properties": {
+                      "param": {
+                        "$ref": "#/$defs/Name"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "options": {
+                        "$ref": "#/$defs/Options"
+                      },
+                      "initial": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    }
+                  }
+                ]
               }
             },
             "columns": {
@@ -474,6 +499,31 @@
             "fields": {
               "$ref": "#/$defs/Shown"
             },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "relation",
+                  "columns"
+                ],
+                "properties": {
+                  "relation": {
+                    "$ref": "#/$defs/Name"
+                  },
+                  "title": {
+                    "$ref": "#/$defs/Text"
+                  },
+                  "columns": {
+                    "$ref": "#/$defs/Shown"
+                  },
+                  "empty": {
+                    "$ref": "#/$defs/Text"
+                  }
+                }
+              }
+            },
             "actions": {
               "$ref": "#/$defs/Ids"
             },
@@ -532,6 +582,9 @@
               "$ref": "#/$defs/Values"
             },
             "submit": {
+              "$ref": "#/$defs/Text"
+            },
+            "confirm": {
               "$ref": "#/$defs/Text"
             },
             "emphasis": {

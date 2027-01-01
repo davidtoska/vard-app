@@ -102,7 +102,9 @@ export function TicketScreen({ params }: { params: { ticket_id: string } }) {
             <List
               view={"message.list"}
               params={{ ticket_id: params.ticket_id }}
-              filters={["kind"]}
+              filters={[
+                "kind",
+              ]}
               columns={[{"field":"created_at","label":{"en":"When","nb":"Når"}},{"field":"created_by.name","label":{"en":"From","nb":"Fra"}},{"field":"kind"},{"field":"body","label":{"en":"Message","nb":"Melding"}}]}
               sort={[{"field":"created_at","dir":"asc"}]}
               layout={"cards"}

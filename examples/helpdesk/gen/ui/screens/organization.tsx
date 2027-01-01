@@ -42,7 +42,9 @@ export function OrganizationScreen({ params }: { params: { organization_id: stri
             <List
               view={"ticket.inbox"}
               params={{ organization_id: params.organization_id }}
-              filters={["status"]}
+              filters={[
+                "status",
+              ]}
               columns={[{"field":"reference"},{"field":"title"},{"field":"status"},{"field":"priority"}]}
               sort={[{"field":"created_at","dir":"desc"}]}
               open={(row) => ({ screen: "ticket", params: { ticket_id: at(row, "id") } })}
@@ -56,7 +58,9 @@ export function OrganizationScreen({ params }: { params: { organization_id: stri
             <List
               view={"membership.list"}
               params={{ organization_id: params.organization_id }}
-              filters={["member_role"]}
+              filters={[
+                "member_role",
+              ]}
               columns={[{"field":"user.name","label":{"en":"Name","nb":"Navn"}},{"field":"user.email","label":{"en":"E-mail","nb":"E-post"}},{"field":"member_role","label":{"en":"Role","nb":"Rolle"}}]}
               sort={[{"field":"member_role","dir":"asc"}]}
               rowActions={(row) => (

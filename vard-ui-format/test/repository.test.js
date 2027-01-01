@@ -19,6 +19,17 @@ const schema = json("schema/vard-ui-1.schema.json");
 const base = json("conformance/validation/base.json");
 const service = json("conformance/validation/service.json");
 
+// The objects inside a component that have keys of their own, with the heading of their table
+// in chapter 2 and the name of their type.
+const component = (type) =>
+  schema.$defs.Component.oneOf.find((option) => option.properties.type.const === type).properties;
+const PARTS = [
+  ["filter", component("list").filters.items.oneOf[1], "\n### filters\n", "Filter"],
+  ["rows", component("detail").rows.items, "\n### rows\n", "Rows"],
+  ["form field", component("form").fields.items, "\n## form\n", "FormField"],
+  ["options", schema.$defs.Options, "\n### options\n", "Options"],
+];
+
 test("every rule is described, implemented and tested", () => {
   const described = firstColumn(read("spec/4-rules.md"), /^\| `([A-Z_]+)` \|/gm);
   const source = read("src/rules.js") + read("src/structure.js") + read("src/index.js");
@@ -49,6 +60,22 @@ test("the service of the cases is valid vard/1, and the base uses every componen
   assert.deepEqual(sorted(used), sorted(library.COMPONENT_TYPES));
 });
 
+test("the base uses every key of a filter and of rows, and a form that asks first", () => {
+  const all = Object.values(base.screens).flatMap((s) => Object.values(s.components));
+  const filters = all.flatMap((c) => c.filters ?? []);
+  assert.ok(filters.some((f) => typeof f === "string"));
+  const keys = (items) => sorted(items.flatMap((item) => Object.keys(item)));
+  assert.deepEqual(
+    keys(filters.filter((f) => typeof f === "object")),
+    sorted(Object.keys(PARTS[0][1].properties)),
+  );
+  assert.deepEqual(
+    keys(all.flatMap((c) => c.rows ?? [])),
+    sorted(Object.keys(PARTS[1][1].properties)),
+  );
+  assert.ok(all.some((c) => c.type === "form" && c.confirm !== undefined));
+});
+
 test("the schema, the validator, the types and the text have the same lists", () => {
   const components = read("spec/2-components.md");
   const types = read("src/index.d.ts");
@@ -70,6 +97,18 @@ test("the schema, the validator, the types and the text have the same lists", ()
       assert.ok(section.includes(`| \`${key}\` |`), `${type}.${key}`);
     }
   }
+  // So is every key of the objects inside a component, and every one of them is in its type.
+  for (const [name, node, heading, type] of PARTS) {
+    assert.equal(node.additionalProperties, false, name);
+    const section = components.split(heading)[1].split(/\n##+ /)[0];
+    const declared = types.split(`export interface ${type} {`)[1].split("\n}")[0];
+    for (const key of Object.keys(node.properties)) {
+      assert.ok(section.includes(`| \`${key}\` |`), `${name}.${key}`);
+      assert.match(declared, new RegExp(`\\n  ${key}\\??: `), `${type}.${key}`);
+    }
+  }
+  // A key that two components share means the same, and has the same form, in both.
+  assert.deepEqual(component("form").confirm, component("action").confirm);
   for (const key of Object.keys(schema.properties)) {
     assert.ok(read("spec/1-format.md").includes(`| \`${key}\` |`), key);
   }
@@ -147,6 +186,21 @@ test("the guide to the package covers all of it, and its examples are right", ()
   assert.ok(
     guide.includes(`// ${Object.keys(library.viewFields(service, "user.list")).join(", ")}\n`),
   );
+  for (const [call, value] of [
+    ['Object.keys(viewFields(service, "project.get"))', library.viewFields(service, "project.get")],
+    [
+      'Object.keys(viewRelations(service, "project.get"))',
+      library.viewRelations(service, "project.get"),
+    ],
+    [
+      'Object.keys(viewRelations(service, "project.get").tasks)',
+      library.viewRelations(service, "project.get").tasks,
+    ],
+  ]) {
+    assert.ok(guide.includes(`${call}; // ${Object.keys(value).join(", ")}\n`), call);
+  }
+  assert.ok(guide.includes('viewRelations(service, "user.list"); // {}\n'));
+  assert.deepEqual(library.viewRelations(service, "user.list"), {});
   assert.equal(library.readableName("assignee.name"), "Assignee name");
   assert.equal(library.readableName("due_on"), "Due on");
   assert.equal(library.textIn({ en: "Tasks", nb: "Oppgaver" }, "de", ["en", "nb"]), "Tasks");
@@ -165,6 +219,45 @@ test("a field behind a reference that may be null is itself nullable", () => {
   assert.equal(fields["assignee.name"].nullable, true);
   assert.equal(fields["project.name"].nullable, undefined);
   assert.equal(fields.attachment.type, "file");
+});
+
+test("the rows of a relation to many have fields of their own, in the form of viewFields", () => {
+  const { tasks, ...others } = library.viewRelations(service, "project.get");
+  assert.deepEqual(others, {});
+  // The fields are those of the entity, as viewFields gives them for a view of that entity.
+  const alone = library.viewFields(service, "task.list");
+  for (const name of ["id", "title", "status", "due_on", "assignee.name", "label.label"]) {
+    assert.deepEqual(tasks[name], alone[name], name);
+  }
+  assert.equal(tasks["assignee.name"].nullable, true);
+  // The rows are not fields of the row, and a relation to one row is not rows.
+  const row = Object.keys(library.viewFields(service, "project.get"));
+  assert.deepEqual(
+    row.filter((name) => name.startsWith("tasks")),
+    [],
+  );
+  assert.deepEqual(library.viewRelations(service, "task.get"), {});
+  // Only a relation of the row itself: rows inside rows, and rows of a related row, are left out.
+  const deeper = applyPatch(service, [
+    {
+      op: "add",
+      path: "/entities/User/relations",
+      value: { tasks: { target: "Task", foreign_key: "assignee_id" } },
+    },
+    {
+      op: "add",
+      path: "/views/project.get/include/tasks/include/assignee/include",
+      value: { tasks: { fields: ["title"] } },
+    },
+    {
+      op: "add",
+      path: "/views/task.get/include/assignee/include",
+      value: { tasks: { fields: ["title"] } },
+    },
+  ]);
+  assert.equal(validateService(deeper).valid, true);
+  assert.deepEqual(library.viewRelations(deeper, "project.get"), { tasks });
+  assert.deepEqual(library.viewRelations(deeper, "task.get"), {});
 });
 
 test("the package exports exactly what its types declare", () => {

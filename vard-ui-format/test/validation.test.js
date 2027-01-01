@@ -75,6 +75,44 @@ test("a name that is close to a known one comes with a suggestion", () => {
   );
 });
 
+test("a path through a relation to many rows is told what it is", () => {
+  const at = "/screens/overview/components/summary/fields/1/field";
+  for (const field of ["tasks", "tasks.title"]) {
+    const [error] = validate(
+      applyPatch(base, [{ op: "replace", path: at, value: field }]),
+      service,
+    ).errors;
+    assert.equal(error.code, "UNKNOWN_FIELD");
+    assert.match(
+      error.message,
+      /"tasks" is a relation to many rows.* A detail shows them with rows\.$/,
+    );
+  }
+});
+
+test("a filter written as a name and as an object with only that name are the same", () => {
+  const at = "/screens/project/components/tasks";
+  const codes = (doc, changed = service) => {
+    const result = validate(doc, changed);
+    return [...result.errors, ...result.warnings].map((d) => d.code);
+  };
+  for (const [param, patch, change, expected] of [
+    ["status", [], [], []],
+    ["title", [], [], ["UNKNOWN_PARAM"]],
+    ["assignee_id", [], [], ["NO_OPTIONS"]],
+    ["project_id", [], [], ["PARAM_TWICE"]],
+    ["project_id", [{ op: "remove", path: `${at}/params` }], [], ["MISSING_PARAM"]],
+  ]) {
+    for (const filter of [param, { param }]) {
+      const doc = applyPatch(base, [
+        ...patch,
+        { op: "replace", path: `${at}/filters`, value: [filter] },
+      ]);
+      assert.deepEqual(codes(doc, applyPatch(service, change)), expected, JSON.stringify(filter));
+    }
+  }
+});
+
 test("the validator changes neither document", () => {
   const [a, b] = [structuredClone(base), structuredClone(service)];
   validate(a, b);

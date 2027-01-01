@@ -88,6 +88,12 @@
           "default": false
         }
       },
+      "relations": {
+        "tasks": {
+          "target": "Task",
+          "foreign_key": "project_id"
+        }
+      },
       "visibility": {
         "row": {
           "permit": [
@@ -224,6 +230,60 @@
         "web"
       ]
     },
+    "project.get": {
+      "fields": [
+        "id",
+        "name",
+        "private"
+      ],
+      "from": "Project",
+      "clients": [
+        "web"
+      ],
+      "params": {
+        "project_id": {
+          "type": "uuid"
+        }
+      },
+      "where": {
+        "op": "eq",
+        "left": {
+          "var": "row.id"
+        },
+        "right": {
+          "var": "param.project_id"
+        }
+      },
+      "include": {
+        "tasks": {
+          "fields": [
+            "id",
+            "title",
+            "status",
+            "due_on"
+          ],
+          "sort_by": [
+            {
+              "field": "due_on",
+              "dir": "asc"
+            }
+          ],
+          "limit": 5,
+          "include": {
+            "assignee": {
+              "fields": [
+                "name"
+              ]
+            },
+            "label": {
+              "fields": [
+                "label"
+              ]
+            }
+          }
+        }
+      }
+    },
     "user.list": {
       "fields": [
         "id",
@@ -263,6 +323,10 @@
         "status": {
           "type": "TaskStatus",
           "optional": true
+        },
+        "assignee_id": {
+          "type": "uuid",
+          "optional": true
         }
       },
       "where": {
@@ -293,6 +357,26 @@
                 },
                 "right": {
                   "var": "param.status"
+                }
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "is_null",
+                "arg": {
+                  "var": "param.assignee_id"
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "var": "row.assignee_id"
+                },
+                "right": {
+                  "var": "param.assignee_id"
                 }
               }
             ]

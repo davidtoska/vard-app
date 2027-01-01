@@ -9,7 +9,9 @@ export function PeopleScreen() {
     >
       <List
         view={"user.directory"}
-        filters={["search"]}
+        filters={[
+          "search",
+        ]}
         columns={[{"field":"name"},{"field":"email"},{"field":"phone"},{"field":"badge_code"},{"field":"hourly_rate"},{"field":"is_active"}]}
         sort={[{"field":"name","dir":"asc"}]}
         density={"compact"}

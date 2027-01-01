@@ -50,7 +50,7 @@ The second screen is opened with a `project_id`. It gives that value to the view
       "type": "list",
       "view": "task.list",
       "params": { "project_id": { "param": "project_id" } },
-      "filters": ["status"],
+      "filters": ["status", { "param": "assignee_id", "label": "Assignee", "options": { "view": "user.list", "value": "id", "label": "name" } }],
       "columns": [{ "field": "title" }, { "field": "status" }, { "field": "assignee.name", "label": "Assignee" }]
     },
     "new_task": {
@@ -63,7 +63,7 @@ The second screen is opened with a `project_id`. It gives that value to the view
 }
 ```
 
-The components are a flat list, and the group names its children by id. The form does not say that `title` is a text of at most 200 characters, or that `due_on` is a date that may be left out. The command says that, and the renderer reads it there.
+The components are a flat list, and the group names its children by id. A filter is a param of the view that the user may set: `status` is only named, and `assignee_id` gets a label and lets the user choose among the rows of `user.list`. The form does not say that `title` is a text of at most 200 characters, or that `due_on` is a date that may be left out. The command says that, and the renderer reads it there.
 
 If the form left out `values`, the validator would answer `MISSING_INPUT`: the command needs `project_id`.
 
@@ -100,7 +100,7 @@ If the form left out `values`, the validator would answer `MISSING_INPUT`: the c
           "type": "list",
           "view": "task.list",
           "params": { "project_id": { "param": "project_id" } },
-          "filters": ["status"],
+          "filters": ["status", { "param": "assignee_id", "label": "Assignee", "options": { "view": "user.list", "value": "id", "label": "name" } }],
           "columns": [{ "field": "title" }, { "field": "status" }, { "field": "assignee.name", "label": "Assignee" }]
         },
         "new_task": {

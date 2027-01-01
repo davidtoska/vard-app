@@ -81,6 +81,23 @@ export interface Options {
   label: string;
 }
 
+/** A param of the view that the user may set, with more than its name. */
+export interface Filter {
+  param: string;
+  label?: Text;
+  options?: Options;
+  /** What the filter starts with: a param of the screen, or a fixed value. */
+  initial?: { param: string } | { value: unknown };
+}
+
+/** The rows of a relation to many that the view of a detail brings along. */
+export interface Rows {
+  relation: string;
+  title?: Text;
+  columns: Shown[];
+  empty?: Text;
+}
+
 export interface FormField {
   input: string;
   label?: Text;
@@ -94,7 +111,7 @@ export type Component =
       type: "list";
       view: string;
       params?: Record<string, Value>;
-      filters?: string[];
+      filters?: (string | Filter)[];
       columns: Shown[];
       sort?: { field: string; dir: "asc" | "desc" }[];
       layout?: "table" | "cards";
@@ -108,6 +125,7 @@ export type Component =
       view: string;
       params?: Record<string, Value>;
       fields: Shown[];
+      rows?: Rows[];
       actions?: string[];
       missing?: Text;
     }
@@ -118,6 +136,7 @@ export type Component =
       fields: FormField[];
       values?: Record<string, Value>;
       submit?: Text;
+      confirm?: Text;
       emphasis?: Emphasis;
       after?: After;
     }
@@ -161,6 +180,14 @@ export const PARAM_TYPES: readonly string[];
 
 /** The fields of one row of a view, by path. Expects a service that vard-format has accepted. */
 export function viewFields(service: VardDocument, view: string): Record<string, FieldLike>;
+/**
+ * For each include of a view that is a relation to many rows of the row itself, by name: the
+ * fields of one of its rows, by path. Expects a service that vard-format has accepted.
+ */
+export function viewRelations(
+  service: VardDocument,
+  view: string,
+): Record<string, Record<string, FieldLike>>;
 /** The label of a field, input or param that has none: `due_on` gives "Due on". */
 export function readableName(name: string): string;
 /** The text in one language: that language, then the first of `languages`. */

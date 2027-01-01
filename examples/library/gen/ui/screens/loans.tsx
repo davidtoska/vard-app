@@ -21,7 +21,10 @@ export function LoansScreen() {
         />
         <List
           view={"loan.list"}
-          filters={["status","due_before"]}
+          filters={[
+            "status",
+            "due_before",
+          ]}
           columns={[{"field":"copy.book.title","label":{"en":"Book","nb":"Bok"}},{"field":"copy.barcode","label":{"en":"Barcode","nb":"Strekkode"}},{"field":"member.card_number","label":{"en":"Card","nb":"Kort"}},{"field":"status"},{"field":"due_on","label":{"en":"Due","nb":"Frist"}},{"field":"renewals"}]}
           sort={[{"field":"due_on","dir":"asc"}]}
           open={(row) => ({ screen: "loan", params: { loan_id: at(row, "id") } })}

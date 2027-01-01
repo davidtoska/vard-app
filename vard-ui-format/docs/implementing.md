@@ -15,7 +15,7 @@ Every component can be drawn from its own object, the row it may read, and the p
 
 | Component | Reads from the service |
 |---|---|
-| `list`, `detail` | `viewFields(service, view)` for the type of each column, and the params of the view for filters |
+| `list`, `detail` | `viewFields(service, view)` for the type of each column, `viewRelations(service, view)` for the columns of `rows`, and the params of the view for filters |
 | `form`, `action` | `commandInput(service, command)` from vard-format for the type and the limits of each input, and `idempotency` |
 | an enum, anywhere | `types` for the values, and `enums` of the interface for the labels |
 
@@ -24,7 +24,10 @@ Every component can be drawn from its own object, the row it may read, and the p
 - **Showing a text as HTML.** A title or a value from the service can hold `<script>`. Use what the framework has for plain text.
 - **Hiding an error.** A view that answers `403` is in the state "an error", not "no rows".
 - **Losing what the user typed.** A form that failed keeps its fields.
-- **Sending `""` for an empty field.** An empty field is left out, or sent as `null`. See [commands](../spec/3-rendering.md#commands).
+- **Sending `""` for an empty field.** An empty field is left out, or sent as `null`. A value that the user took away is sent as `null`, so that it is taken away in the service too. See [commands](../spec/3-rendering.md#commands).
+- **Showing an empty field for an input with a default.** The field starts with the default, whatever its type.
+- **Sending something that is not a number.** `1e3`, `0x10` and `12abc` are errors at the field, and never numbers. See [types](../spec/3-rendering.md#types).
+- **Showing no choices when they could not be read.** That is an error with a way to try again, and not an empty list.
 - **Converting a decimal to a float.** A `decimal` is text all the way, as in vard/1.
 - **Deciding access in the renderer.** There is nothing in the documents to decide it with, and that is on purpose.
 

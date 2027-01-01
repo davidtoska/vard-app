@@ -11,7 +11,9 @@ export function FinesByStatusScreen({ params }: { params: { status: string } }) 
         <List
           view={"fine.list"}
           params={{ status: params.status }}
-          filters={["min_amount"]}
+          filters={[
+            "min_amount",
+          ]}
           columns={[{"field":"member.card_number","label":{"en":"Card","nb":"Kort"}},{"field":"amount","label":{"en":"Amount","nb":"Beløp"}},{"field":"paid","label":{"en":"Paid","nb":"Betalt"}},{"field":"reason","label":{"en":"Reason","nb":"Grunn"}},{"field":"settled_at","label":{"en":"Settled","nb":"Gjort opp"}}]}
           sort={[{"field":"amount","dir":"desc"}]}
           rowActions={(row) => (

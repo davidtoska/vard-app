@@ -80,6 +80,9 @@ const WORDS = {
     invalidValue: "This is not a valid value.",
     language: "Language",
     menu: "Menu",
+    open: "Open",
+    actions: "Actions",
+    needed: "A value is needed.",
   },
   nb: {
     waiting: "Laster…",
@@ -106,6 +109,9 @@ const WORDS = {
     invalidValue: "Dette er ikke en gyldig verdi.",
     language: "Språk",
     menu: "Meny",
+    open: "Åpne",
+    actions: "Handlinger",
+    needed: "Her trengs en verdi.",
   },
 };
 
@@ -170,6 +176,46 @@ export function viewField(
   }
   const field = node.fields[last];
   return field ? { field, entity: node.entity } : undefined;
+}
+
+/** The rows of a relation to many that a view brings along, as the fields of a view of their own. */
+export function relationMeta(view: ViewMeta | undefined, relation: string): ViewMeta | undefined {
+  if (!view?.include || !Object.hasOwn(view.include, relation)) return undefined;
+  const inner = view.include[relation]!;
+  if (inner.kind !== "many") return undefined;
+  return { entity: inner.entity ?? "", params: {}, fields: inner.fields, include: inner.include };
+}
+
+/** Whether a value is shown as nothing: `null`, an empty text and an empty list. */
+export function isNothing(value: unknown): boolean {
+  return (
+    value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)
+  );
+}
+
+/**
+ * The label of an option that the view brought along with the row: the option of `label_id` is
+ * in the row as `label`. `null` when the view did not bring it.
+ */
+export function broughtLabel(row: unknown, path: string): string | null {
+  if (!path.endsWith("_id") || Array.isArray(at(row, path))) return null;
+  const label = at(row, `${path.slice(0, -3)}.label`);
+  return typeof label === "string" ? label : null;
+}
+
+/**
+ * The label of the option of a field with a choice set: the one the view brought along, or the
+ * one among `options`, the options of the set. An option that neither has is shown as its id.
+ */
+export function optionLabel(
+  row: unknown,
+  path: string,
+  options: readonly { id: string; label: string }[] | null,
+): string {
+  const value = at(row, path);
+  if (isNothing(value)) return "";
+  const one = (id: unknown) => options?.find((o) => o.id === id)?.label ?? String(id);
+  return broughtLabel(row, path) ?? (Array.isArray(value) ? value.map(one).join(", ") : one(value));
 }
 
 export interface Format {
@@ -272,7 +318,10 @@ export function toState(value: unknown, field: FieldMeta): unknown {
   return String(value);
 }
 
-export type Sent = { value: unknown } | { empty: true } | { error: "invalidJson" | "invalidValue" };
+/** What the user typed is not a value of the type. */
+export type Mistake = "invalidJson" | "invalidValue";
+
+export type Sent = { value: unknown } | { empty: true } | { error: Mistake };
 
 /** The value to send for what an input holds. An empty input has no value. */
 export function fromState(state: unknown, field: FieldMeta): Sent {
@@ -302,11 +351,13 @@ export function fromState(state: unknown, field: FieldMeta): Sent {
       return ok ? { value: number } : { error: "invalidValue" };
     }
     case "decimal": {
-      // Sent as text with its scale. Anything else is sent as typed, and the service answers.
+      // Sent as text with its scale. More digits than the scale are sent as typed, and the
+      // service answers. Anything that is not written with digits is never sent.
       const plain = text.trim().replace(",", ".");
       const match = /^(-?\d+)(?:\.(\d+))?$/.exec(plain);
+      if (!match) return { error: "invalidValue" };
       const scale = field.scale ?? 0;
-      if (!match || (match[2]?.length ?? 0) > scale) return { value: plain };
+      if ((match[2]?.length ?? 0) > scale) return { value: plain };
       return { value: scale ? `${match[1]}.${(match[2] ?? "").padEnd(scale, "0")}` : match[1] };
     }
     case "timestamp": {
@@ -336,26 +387,336 @@ export function blocked(
   );
 }
 
+/** What a field of a form started with: the value of the service, and what the input then held. */
+export interface First {
+  value: unknown;
+  state: unknown;
+  /** Whether the value came from `initial`, and not from the default of the input. */
+  initial: boolean;
+}
+
 /**
- * The body of a command. A field the user left empty is left out when the input may be left out,
- * and is sent as `null` otherwise.
+ * What a field of a form starts with: its `initial` when it has the key, also when the value
+ * turned out to be `null`, and otherwise the default of the input.
+ */
+export function firstOf(field: FieldMeta, given: { initial?: unknown }): First {
+  const initial = Object.hasOwn(given, "initial");
+  const value = (initial ? given.initial : field.default) ?? null;
+  return { value, state: toState(value, field), initial };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A time that nobody changed is sent back exactly as it was, whatever form it had. */
+function untouched(state: unknown, field: FieldMeta, first: First | undefined): boolean {
+  return (
+    field.type === "timestamp" &&
+    first !== undefined &&
+    !isNothing(first.value) &&
+    same(state, first.state)
+  );
+}
+
+/**
+ * The body of a command. A value from `initial` that the user emptied is sent as `null` when the
+ * input may be `null`. Otherwise a field the user left empty is left out when the input may be
+ * left out, and is sent as `null` when it may not.
  */
 export function commandBody(
   inputs: Record<string, FieldMeta>,
   values: Record<string, unknown> = {},
   states: Record<string, unknown> = {},
-): { body: Row; errors: Record<string, "invalidJson" | "invalidValue"> } {
+  first: Record<string, First> = {},
+): { body: Row; errors: Record<string, Mistake> } {
   const body: Row = {};
-  const errors: Record<string, "invalidJson" | "invalidValue"> = {};
+  const errors: Record<string, Mistake> = {};
   for (const [name, value] of Object.entries(values)) body[name] = value ?? null;
   for (const [name, state] of Object.entries(states)) {
     const field = inputs[name] ?? { type: "string" };
+    const from = Object.hasOwn(first, name) ? first[name] : undefined;
+    if (untouched(state, field, from)) {
+      body[name] = from!.value;
+      continue;
+    }
     const sent = fromState(state, field);
     if ("error" in sent) errors[name] = sent.error;
     else if ("value" in sent) body[name] = sent.value;
-    else if (!field.optional && field.default === undefined) body[name] = null;
+    else if (field.nullable && from?.initial && "value" in fromState(from.state, field)) {
+      body[name] = null;
+    } else if (!field.optional && field.default === undefined) body[name] = null;
   }
   return { body, errors };
+}
+
+// --- Filters ------------------------------------------------------------------------------------
+
+/** Rows of a view to choose from: `value` is sent, and `label` is shown. */
+export interface Options {
+  view: string;
+  params?: Record<string, unknown>;
+  value: string;
+  label: string;
+}
+
+/** A filter of a list: a param of the view, and what the document says about it. */
+export interface Filter {
+  param: string;
+  label?: Text;
+  options?: Options;
+  /** The value the filter starts with. */
+  initial?: unknown;
+}
+
+/**
+ * The param of a filter as an input. A param that the view needs cannot be emptied. Any other
+ * can, and is then not sent: the service fills in the default of the param itself.
+ */
+export function filterField(
+  view: ViewMeta | undefined,
+  param: string,
+): { field: FieldMeta; needed: boolean } {
+  const meta: FieldMeta =
+    view && Object.hasOwn(view.params, param) ? view.params[param]! : { type: "string" };
+  const needed = !meta.optional && meta.default === undefined;
+  return { field: { ...meta, default: undefined, optional: false, nullable: !needed }, needed };
+}
+
+/** What each filter starts with. A filter without `initial` starts empty. */
+export function filterFirst(
+  view: ViewMeta | undefined,
+  filters: readonly Filter[],
+): Record<string, First> {
+  const first: Record<string, First> = {};
+  for (const filter of filters) {
+    const { field } = filterField(view, filter.param);
+    const value = filter.initial ?? null;
+    first[filter.param] = { value, state: toState(value, field), initial: value !== null };
+  }
+  return first;
+}
+
+/**
+ * The request of a list: the values of the component, the filters that are set, and the order.
+ * A filter that is empty is not sent. With an error, the view must not be asked: what the user
+ * typed is not a value, or a param the view needs is empty.
+ */
+export function listRequest(
+  view: ViewMeta | undefined,
+  given: {
+    params?: Record<string, unknown>;
+    filters: readonly Filter[];
+    sort?: readonly { field: string; dir: "asc" | "desc" }[];
+  },
+  states: Record<string, unknown>,
+  first: Record<string, First> = {},
+): { request: { params: Row; sort_by?: unknown }; errors: Record<string, Mistake | "needed"> } {
+  const params: Row = { ...given.params };
+  const errors: Record<string, Mistake | "needed"> = {};
+  for (const { param } of given.filters) {
+    const { field, needed } = filterField(view, param);
+    const from = Object.hasOwn(first, param) ? first[param] : undefined;
+    const state = states[param];
+    if (untouched(state, field, from)) {
+      params[param] = from!.value;
+      continue;
+    }
+    const sent = fromState(state, field);
+    if ("error" in sent) errors[param] = sent.error;
+    else if ("value" in sent && !isNothing(sent.value)) params[param] = sent.value;
+    else if (needed) errors[param] = "needed";
+  }
+  return { request: { params, ...(given.sort ? { sort_by: given.sort } : {}) }, errors };
+}
+
+// --- Views --------------------------------------------------------------------------------------
+
+/** What a component knows of its view: the state, the rows, and the requests that run. */
+export interface Loaded {
+  /** A view is waiting, has rows, has no rows, or failed. */
+  state: "waiting" | "rows" | "empty" | "error";
+  rows: Row[];
+  cursor: string | null;
+  error: unknown;
+  /** The view is asked again, and the rows shown are from the answer before. */
+  asking: boolean;
+  loadingMore: boolean;
+  /** The next page could not be read. The rows stay. */
+  moreError: unknown;
+}
+
+export const WAITING: Loaded = {
+  state: "waiting",
+  rows: [],
+  cursor: null,
+  error: null,
+  asking: false,
+  loadingMore: false,
+  moreError: null,
+};
+
+export type RowsEvent =
+  | { type: "ask" }
+  | { type: "answer"; rows: Row[]; cursor: string | null }
+  | { type: "failed"; error: unknown }
+  | { type: "more" }
+  | { type: "page"; rows: Row[]; cursor: string | null }
+  | { type: "pageFailed"; error: unknown };
+
+/** What a view is after something happened. */
+export function rowsStep(now: Loaded, event: RowsEvent): Loaded {
+  switch (event.type) {
+    case "ask":
+      // The rows that are shown stay until the answer is there. An error does not.
+      if (now.state === "rows" || now.state === "empty") {
+        return { ...now, asking: true, loadingMore: false, moreError: null };
+      }
+      return WAITING;
+    case "answer": {
+      const state = event.rows.length ? "rows" : "empty";
+      return { ...WAITING, state, rows: event.rows, cursor: event.cursor };
+    }
+    case "failed":
+      return { ...WAITING, state: "error", error: event.error ?? new Error("failed") };
+    case "more":
+      return { ...now, loadingMore: true, moreError: null };
+    case "page":
+      return {
+        ...now,
+        rows: [...now.rows, ...event.rows],
+        cursor: event.cursor,
+        loadingMore: false,
+      };
+    case "pageFailed":
+      return { ...now, loadingMore: false, moreError: event.error ?? new Error("failed") };
+  }
+}
+
+/** What has been read once for a screen, such as the rows to choose from. */
+export interface Read<T> {
+  data: T | null;
+  error: unknown;
+  loading: boolean;
+}
+
+const NOT_READ: Read<never> = { data: null, error: null, loading: true };
+
+interface Entry {
+  read: Read<unknown>;
+  version: number;
+  run: number;
+  listeners: Set<() => void>;
+}
+
+/**
+ * What several components of a screen read together: each thing is asked for once, however many
+ * of them show it. A new `version` asks again, and what was read stays until the answer is there.
+ */
+export class Reads {
+  private entries = new Map<string, Entry>();
+
+  private entry(key: string): Entry {
+    let entry = this.entries.get(key);
+    if (!entry) {
+      entry = { read: NOT_READ, version: Number.NaN, run: 0, listeners: new Set() };
+      this.entries.set(key, entry);
+    }
+    return entry;
+  }
+
+  get<T>(key: string): Read<T> {
+    return (this.entries.get(key)?.read ?? NOT_READ) as Read<T>;
+  }
+
+  subscribe(key: string, listener: () => void): () => void {
+    const { listeners } = this.entry(key);
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }
+
+  /** Reads what `key` names, unless it has been read, or is being read, for this version. */
+  need(key: string, load: () => Promise<unknown>, version = 0): void {
+    const entry = this.entry(key);
+    if (entry.version === version) return;
+    entry.version = version;
+    this.load(entry, load);
+  }
+
+  /** Reads once more, after an error. */
+  again(key: string, load: () => Promise<unknown>): void {
+    this.load(this.entry(key), load);
+  }
+
+  private load(entry: Entry, load: () => Promise<unknown>): void {
+    const run = ++entry.run;
+    const set = (read: Read<unknown>) => {
+      if (run !== entry.run) return;
+      entry.read = read;
+      for (const listener of [...entry.listeners]) listener();
+    };
+    set({ data: entry.read.data, error: null, loading: true });
+    Promise.resolve()
+      .then(load)
+      .then(
+        (data) => set({ data, error: null, loading: false }),
+        (error) => set({ data: null, error: error ?? new Error("failed"), loading: false }),
+      );
+  }
+}
+
+// --- Commands -----------------------------------------------------------------------------------
+
+/** A key that is not used before. Outside https a browser has no `randomUUID`. */
+export function newKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Sends the requests of one command: one at a time. The idempotency key is new each time the user
+ * asks, and the same when the request is tried again.
+ */
+export class Sender<T> {
+  private last: { body: Row; key?: string } | null = null;
+  private running = false;
+  private request: (body: Row, key?: string) => Promise<T>;
+  private key: () => string | undefined;
+
+  constructor(request: (body: Row, key?: string) => Promise<T>, key: () => string | undefined) {
+    this.request = request;
+    this.key = key;
+  }
+
+  /** Sends a new request. Gives `null`, and sends nothing, while another one runs. */
+  send(body: Row): Promise<T> | null {
+    if (this.running) return null;
+    this.last = { body, key: this.key() };
+    return this.again();
+  }
+
+  /** Sends the last request once more. */
+  again(): Promise<T> | null {
+    const last = this.last;
+    if (!last || this.running) return null;
+    this.running = true;
+    return Promise.resolve()
+      .then(() => this.request(last.body, last.key))
+      .finally(() => {
+        this.running = false;
+      });
+  }
+}
+
+// --- Tabs ---------------------------------------------------------------------------------------
+
+/** The tab a key leads to from the tab at `index`, or `null` when the key is not for the tabs. */
+export function tabKey(key: string, index: number, count: number): number | null {
+  if (count === 0) return null;
+  if (key === "ArrowRight") return (index + 1) % count;
+  if (key === "ArrowLeft") return (index - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
 }
 
 // --- Addresses ----------------------------------------------------------------------------------

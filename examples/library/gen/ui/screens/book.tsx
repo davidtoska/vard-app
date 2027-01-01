@@ -61,7 +61,9 @@ export function BookScreen({ params }: { params: { book_id: string } }) {
             <List
               view={"copy.list"}
               params={{ book_id: params.book_id }}
-              filters={["status"]}
+              filters={[
+                "status",
+              ]}
               columns={[{"field":"barcode"},{"field":"status"},{"field":"branch.name","label":{"en":"Branch","nb":"Filial"}},{"field":"shelf_note","label":{"en":"Shelf note","nb":"Hyllenotat"}}]}
               sort={[{"field":"barcode","dir":"asc"}]}
               density={"compact"}

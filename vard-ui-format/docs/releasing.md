@@ -12,15 +12,15 @@ The version is not tied to the version of [vard-format](https://github.com/david
 4. Tag that commit, and push the tag:
 
    ```sh
-   git tag -a v0.1.0 -m "vard-ui-format 0.1.0"
-   git push origin v0.1.0
+   git tag -a v0.2.0 -m "vard-ui-format 0.2.0"
+   git push origin v0.2.0
    ```
 
 5. Release and tag the same version of vard-ui-spec right away, as described [there](https://github.com/davidtoska/vard-ui-spec/blob/main/docs/releasing.md).
 6. To publish on npm, do it from the tag, so that npm and GitHub have the same files. vard-format must be on npm first, and `package.json` must name its version instead of a tag on GitHub:
 
    ```sh
-   git checkout v0.1.0
+   git checkout v0.2.0
    npm publish
    ```
 

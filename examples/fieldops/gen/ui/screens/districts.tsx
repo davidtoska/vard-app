@@ -12,7 +12,9 @@ export function DistrictsScreen() {
       >
         <List
           view={"district.list"}
-          filters={["search"]}
+          filters={[
+            "search",
+          ]}
           columns={[{"field":"code"},{"field":"name"},{"field":"restricted"},{"field":"annual_budget"}]}
           sort={[{"field":"code","dir":"asc"}]}
           rowActions={(row) => (

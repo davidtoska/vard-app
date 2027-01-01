@@ -12,7 +12,10 @@ export function MembersScreen() {
       >
         <List
           view={"member.list"}
-          filters={["card_number","blocked"]}
+          filters={[
+            "card_number",
+            "blocked",
+          ]}
           columns={[{"field":"card_number","label":{"en":"Card","nb":"Kort"}},{"field":"user.name","label":{"en":"Name","nb":"Navn"}},{"field":"user.email","label":{"en":"E-mail","nb":"E-post"}},{"field":"joined_on","label":{"en":"Joined","nb":"Innmeldt"}},{"field":"blocked","label":{"en":"Blocked","nb":"Sperret"}}]}
           sort={[{"field":"card_number","dir":"asc"}]}
           open={(row) => ({ screen: "member", params: { member_id: at(row, "id") } })}

@@ -4,7 +4,7 @@
 // Only names and types are read from the service. An interface has no rules about access, so
 // nothing here can open what the server keeps closed.
 import { commandInput, parseValue, SCALAR_TYPES } from "vard-format";
-import { PARAM_TYPES, viewFields } from "./derive.js";
+import { PARAM_TYPES, relatedRows, relationToMany, viewFields } from "./derive.js";
 import { didYouMean, pointer } from "./structure.js";
 
 const has = (object, key) => Object.hasOwn(object ?? {}, key);
@@ -161,6 +161,33 @@ export function checkRules(ui, service) {
     }
 
     /**
+     * A field of a row, or an error that says what the row has. `row` is what a view returns, or
+     * the rows of a relation to many: its fields, and the entity and the include they come from.
+     */
+    const fieldOf = (row, name, at) => {
+      if (has(row.fields, name)) return row.fields[name];
+      const many = relationToMany(service, row.entity, row.node, name);
+      if (many === null) {
+        err(
+          "UNKNOWN_FIELD",
+          at,
+          `${row.subject} does not return "${name}". ${among(name, Object.keys(row.fields))}`,
+        );
+      } else {
+        const what =
+          many === name
+            ? `"${name}" is a relation to many rows, and not a field of the row.`
+            : `"${name}" is not a field of the row: "${many}" is a relation to many rows.`;
+        const how =
+          row.top && !many.includes(".")
+            ? "A detail shows them with rows."
+            : "Only a relation of the row of a detail can be shown, with rows.";
+        err("UNKNOWN_FIELD", at, `${what} ${how}`);
+      }
+      return null;
+    };
+
+    /**
      * Checks one value where `row` and `output` can be read, and that it fits `target`, the
      * field it is given to.
      */
@@ -185,15 +212,8 @@ export function checkRules(ui, service) {
           );
           return;
         }
-        if (!has(row, v.field)) {
-          err(
-            "UNKNOWN_FIELD",
-            at,
-            `The view does not return "${v.field}". ${among(v.field, Object.keys(row))}`,
-          );
-          return;
-        }
-        source = row[v.field];
+        source = fieldOf(row, v.field, at);
+        if (!source) return;
       } else if (has(v, "output")) {
         if (!output) {
           err("OUTPUT_NEEDED", at, "Only after, which follows a command, can read its output.");
@@ -231,6 +251,21 @@ export function checkRules(ui, service) {
       }
     };
 
+    /** The rows a field or a filter lets the user choose among: `value` must fit `target`. */
+    const options = (o, at, value, target, what) => {
+      const found = view(o, at, value);
+      if (!found) return;
+      fieldOf(found, o.label, pointer(at, "label"));
+      const id = fieldOf(found, o.value, pointer(at, "value"));
+      if (id && (id.type !== target.type || target.type === "file")) {
+        err(
+          "WRONG_TYPE",
+          pointer(at, "value"),
+          `This is ${typeName(id)}, and ${what} is ${target.type}.`,
+        );
+      }
+    };
+
     /** A view that the client may use, with its params bound. Gives the fields of a row. */
     const view = (c, at, value) => {
       if (!has(service.views, c.view)) {
@@ -255,7 +290,9 @@ export function checkRules(ui, service) {
       }
       const wanted = def.params ?? {};
       const bound = c.params ?? {};
-      const filters = c.filters ?? [];
+      // A filter is the name of a param, or an object with `param`.
+      const filters = (c.filters ?? []).map((f) => (typeof f === "string" ? { param: f } : f));
+      const filtered = filters.map((f) => f.param);
       for (const name of Object.keys(bound)) {
         const where = pointer(pointer(at, "params"), name);
         if (!has(wanted, name)) {
@@ -266,44 +303,83 @@ export function checkRules(ui, service) {
           );
         } else value(bound[name], where, wanted[name], `the param "${name}"`);
       }
-      for (const [i, name] of filters.entries()) {
-        const where = pointer(pointer(at, "filters"), i);
+      for (const [i, f] of filters.entries()) {
+        const item = pointer(pointer(at, "filters"), i);
+        const where = typeof c.filters[i] === "string" ? item : pointer(item, "param");
+        const name = f.param;
+        text(f.label, pointer(item, "label"));
         if (!has(wanted, name)) {
           err(
             "UNKNOWN_PARAM",
             where,
             `The view has no param "${name}". ${among(name, Object.keys(wanted))}`,
           );
-        } else if (has(bound, name)) {
+          continue;
+        }
+        if (has(bound, name)) {
           err("PARAM_TWICE", where, `"${name}" already has a value in params.`);
-        } else if (needed(wanted[name])) {
+          continue;
+        }
+        if (filtered.indexOf(name) !== i) {
+          err("PARAM_TWICE", where, `"${name}" is already a filter of this list.`);
+          continue;
+        }
+        const target = wanted[name];
+        const what = `the param "${name}"`;
+        if (needed(target) && !f.initial) {
           err(
             "MISSING_PARAM",
+            item,
+            `The view needs "${name}", and a filter can be left empty. Give it a value in params, or give the filter initial.`,
+          );
+          if (!f.options) continue;
+        }
+        // A filter is there before any row or command, so it starts with a param or a fixed value.
+        if (has(f.initial, "field")) {
+          err(
+            "ROW_NEEDED",
+            pointer(item, "initial"),
+            "A filter has no row to read. It starts with a param of the screen, or a fixed value.",
+          );
+        } else if (has(f.initial, "output")) {
+          err(
+            "OUTPUT_NEEDED",
+            pointer(item, "initial"),
+            "A filter follows no command. It starts with a param of the screen, or a fixed value.",
+          );
+        } else if (f.initial)
+          valueIn(null, null)(f.initial, pointer(item, "initial"), target, what);
+        if (f.options)
+          options(f.options, pointer(item, "options"), valueIn(null, null), target, what);
+        else if (target.type === "uuid" && !target.choice_set) {
+          warn(
+            "NO_OPTIONS",
             where,
-            `The view needs "${name}", and a filter can be left empty. Give it a value in params.`,
+            `The user has to type the UUID of "${name}". ${
+              typeof c.filters[i] === "string"
+                ? "Write the filter as an object with param and options."
+                : "Give the filter options."
+            }`,
           );
         }
       }
       for (const [name, param] of Object.entries(wanted)) {
-        if (needed(param) && !has(bound, name) && !filters.includes(name)) {
-          err(
-            "MISSING_PARAM",
-            at,
-            `The view needs the param "${name}". Give it a value in params.`,
-          );
+        if (needed(param) && !has(bound, name) && !filtered.includes(name)) {
+          const how =
+            c.type === "list"
+              ? "Give it a value in params, or make it a filter with initial."
+              : "Give it a value in params.";
+          err("MISSING_PARAM", at, `The view needs the param "${name}". ${how}`);
         }
       }
-      return { def, fields: viewFields(service, c.view) };
-    };
-
-    const fieldOf = (fields, name, at) => {
-      if (has(fields, name)) return fields[name];
-      err(
-        "UNKNOWN_FIELD",
-        at,
-        `The view does not return "${name}". ${among(name, Object.keys(fields))}`,
-      );
-      return null;
+      return {
+        def,
+        fields: viewFields(service, c.view),
+        entity: def.from,
+        node: def,
+        subject: "The view",
+        top: true,
+      };
     };
 
     /** A form or an action: every input the command needs is asked for, or given a value. */
@@ -355,21 +431,8 @@ export function checkRules(ui, service) {
         const target = input[f.input];
         const what = `the input "${f.input}"`;
         if (f.initial) value(f.initial, pointer(where, "initial"), target, what);
-        if (f.options) {
-          const from = pointer(where, "options");
-          const found = view(f.options, from, value);
-          if (found) {
-            fieldOf(found.fields, f.options.label, pointer(from, "label"));
-            const id = fieldOf(found.fields, f.options.value, pointer(from, "value"));
-            if (id && (id.type !== target.type || target.type === "file")) {
-              err(
-                "WRONG_TYPE",
-                pointer(from, "value"),
-                `This is ${typeName(id)}, and ${what} is ${target.type}.`,
-              );
-            }
-          }
-        } else if (target.choice_set) {
+        if (f.options) options(f.options, pointer(where, "options"), value, target, what);
+        else if (target.choice_set) {
           if (!forClient(service.choice_sets[target.choice_set])) {
             err(
               "NOT_FOR_CLIENT",
@@ -408,6 +471,41 @@ export function checkRules(ui, service) {
         go(c.after, pointer(at, "after"), valueIn(row, def.output ?? {}));
     };
 
+    /** The tables of a detail: each shows the rows of one relation to many of the row. */
+    const rows = (c, at, found) => {
+      const related = relatedRows(service, c.view);
+      const named = (c.rows ?? []).map((r) => r.relation);
+      for (const [i, r] of (c.rows ?? []).entries()) {
+        const where = pointer(pointer(at, "rows"), i);
+        text(r.title, pointer(where, "title"));
+        text(r.empty, pointer(where, "empty"));
+        for (const [j, column] of r.columns.entries()) {
+          text(column.label, pointer(pointer(pointer(where, "columns"), j), "label"));
+        }
+        const name = r.relation;
+        if (!has(related, name)) {
+          const names = Object.keys(related);
+          const message = has(found.def.include, name)
+            ? `"${name}" gives at most one row, and its fields are fields of the row. rows is for an include of a relation to many rows, and the view has ${names.length ? `these: ${names.join(", ")}` : "none"}.`
+            : `The view has no include of a relation to many rows named "${name}". ${among(name, names)}`;
+          err("UNKNOWN_RELATION", pointer(where, "relation"), message);
+          continue;
+        }
+        if (named.indexOf(name) !== i) {
+          err(
+            "RELATION_TWICE",
+            pointer(where, "relation"),
+            `"${name}" is already shown in rows of this detail. A relation is named once.`,
+          );
+          continue;
+        }
+        const row = { ...related[name], subject: `The relation "${name}"`, top: false };
+        for (const [j, column] of r.columns.entries()) {
+          fieldOf(row, column.field, pointer(pointer(pointer(where, "columns"), j), "field"));
+        }
+      }
+    };
+
     // Each component is used in one place. The row it may read comes from the list that names
     // it in row_actions, or from the detail that names it in actions.
     const used = new Set();
@@ -441,8 +539,9 @@ export function checkRules(ui, service) {
         for (const [i, item] of c[shown].entries()) {
           const where = pointer(pointer(at, shown), i);
           text(item.label, pointer(where, "label"));
-          fieldOf(found.fields, item.field, pointer(where, "field"));
+          fieldOf(found, item.field, pointer(where, "field"));
         }
+        if (c.type === "detail") rows(c, at, found);
         const sortable = found.def.sort_by ?? [];
         for (const [i, s] of (c.sort ?? []).entries()) {
           if (!sortable.includes(s.field)) {
@@ -453,7 +552,7 @@ export function checkRules(ui, service) {
             );
           }
         }
-        if (c.open) go(c.open, pointer(at, "open"), valueIn(found.fields, null));
+        if (c.open) go(c.open, pointer(at, "open"), valueIn(found, null));
         const key = c.type === "list" ? "row_actions" : "actions";
         for (const [i, child] of (c[key] ?? []).entries()) {
           const where = pointer(pointer(at, key), i);
@@ -464,7 +563,7 @@ export function checkRules(ui, service) {
               where,
               `Only a form, an action or a link can be in ${key}, not a ${kind}.`,
             );
-          } else use(child, where, found.fields);
+          } else use(child, where, found);
         }
       } else if (c.type === "form" || c.type === "action") command(c, at, row);
       else if (c.type === "group") {

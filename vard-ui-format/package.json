@@ -1,6 +1,6 @@
 {
   "name": "vard-ui-format",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The vard-ui/1 format for user interfaces of vard/1 services: the standard, its JSON Schema, a validator and tests for validators.",
   "license": "MIT",
   "author": "David Toska",
@@ -43,6 +43,6 @@
     "lock": "node schema/lock.js"
   },
   "dependencies": {
-    "vard-format": "github:davidtoska/vard-format#v0.2.0"
+    "vard-format": "github:davidtoska/vard-format#v0.3.0"
   }
 }

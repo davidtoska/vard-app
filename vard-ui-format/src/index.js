@@ -2,7 +2,7 @@ import { validate as validateService } from "vard-format";
 import { checkRules } from "./rules.js";
 import { checkStructure } from "./structure.js";
 
-export { PARAM_TYPES, readableName, textIn, viewFields } from "./derive.js";
+export { PARAM_TYPES, readableName, textIn, viewFields, viewRelations } from "./derive.js";
 export { COMPONENT_TYPES, FORMAT, ICONS } from "./structure.js";
 
 /**

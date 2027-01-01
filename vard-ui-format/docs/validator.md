@@ -31,14 +31,19 @@ These functions expect documents that `validate` has accepted.
 | Function | Gives |
 |---|---|
 | `viewFields(service, view)` | The fields of one row of a view, by path, with their types. `assignee.name` is a field of a row that an include brings along, and is `nullable` when the reference is |
+| `viewRelations(service, view)` | For each include of a view that is a relation to many rows of the row itself, by name: the fields of one of its rows, by path, as `viewFields` gives them. These are what [`rows`](../spec/2-components.md#rows) of a detail can show |
 | `readableName(name)` | The label of something that has none: `due_on` gives `Due on` |
 | `textIn(text, language, languages)` | A text in one language, or in the first when it lacks that one |
 
 ```js
-import { readableName, textIn, viewFields } from "vard-ui-format";
+import { readableName, textIn, viewFields, viewRelations } from "vard-ui-format";
 import service from "vard-ui-format/conformance/validation/service.json" with { type: "json" };
 
 Object.keys(viewFields(service, "user.list")); // id, name
+Object.keys(viewFields(service, "project.get")); // id, name, private
+Object.keys(viewRelations(service, "project.get")); // tasks
+Object.keys(viewRelations(service, "project.get").tasks); // id, title, status, due_on, assignee.name, label.label
+viewRelations(service, "user.list"); // {}
 readableName("assignee.name"); // "Assignee name"
 textIn({ en: "Tasks", nb: "Oppgaver" }, "de", ["en", "nb"]); // "Tasks"
 ```

@@ -6,8 +6,8 @@ It builds on two packages, installed from GitHub at the same version:
 
 | Package | Used for |
 |---|---|
-| [vard-format](https://github.com/davidtoska/vard-format) `v0.2.0` | The standard: the validator, what follows from a document, and the HTTP tests |
-| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.2.0` | Writing the document in TypeScript, and the `vard` command |
+| [vard-format](https://github.com/davidtoska/vard-format) `v0.3.0` | The standard: the validator, what follows from a document, and the HTTP tests |
+| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.3.0` | Writing the document in TypeScript, and the `vard` command |
 
 > **Status: an experiment.** The two packages above are being frozen. This repository is where things are tried. The generated Hono + SQLite apps pass all 133 HTTP tests of vard-format 0.2.0, see [what that covers](#conformance).
 

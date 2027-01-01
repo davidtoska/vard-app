@@ -31,6 +31,9 @@ const pascal = (name: string) =>
     .join("");
 const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : js(name));
 
+/** What is code in a line of a screen: a text of the document is always inside quotes. */
+const code = (line: string) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+
 /** The name of the component of a screen: `project_list` gives `ProjectListScreen`. */
 export const screenComponent = (screen: string) => `${pascal(screen)}Screen`;
 
@@ -83,8 +86,30 @@ class ScreenWriter {
   }
 
   private expr(text: string): string {
-    if (text.includes("at(")) this.used.add("at");
+    if (code(text).includes("at(")) this.used.add("at");
     return text;
+  }
+
+  /** Rows to choose from, for a field of a form and for a filter. */
+  private options(options: Doc): string {
+    const { view, params, value, label } = options;
+    const given = params ? `, params: ${this.expr(record(params))}` : "";
+    return `options: { view: ${js(view)}${given}, value: ${js(value)}, label: ${js(label)} }`;
+  }
+
+  /** A filter: the name of the param, or an object when the document says more about it. */
+  private filter(filter: string | Doc): string {
+    if (typeof filter === "string") return js(filter);
+    const parts = [`param: ${js(filter.param)}`];
+    if (filter.label !== undefined) parts.push(`label: ${js(filter.label)}`);
+    if (filter.options) parts.push(this.options(filter.options));
+    if (filter.initial !== undefined) parts.push(`initial: ${valueExpr(filter.initial)}`);
+    return `{ ${parts.join(", ")} }`;
+  }
+
+  /** A list with an item on each line. */
+  private lines(items: string[], pad: string): string {
+    return ["[", ...items.map((item) => `${pad}    ${item},`), `${pad}  ]`].join("\n");
   }
 
   /** Components that can read a row: a function from the row to their elements. */
@@ -99,13 +124,7 @@ class ScreenWriter {
     if (field.label !== undefined) parts.push(`label: ${js(field.label)}`);
     if (field.help !== undefined) parts.push(`help: ${js(field.help)}`);
     if (field.initial !== undefined) parts.push(`initial: ${this.expr(valueExpr(field.initial))}`);
-    if (field.options) {
-      const { view, params, value, label } = field.options;
-      const given = params ? `, params: ${this.expr(record(params))}` : "";
-      parts.push(
-        `options: { view: ${js(view)}${given}, value: ${js(value)}, label: ${js(label)} }`,
-      );
-    }
+    if (field.options) parts.push(this.options(field.options));
     return `{ ${parts.join(", ")} }`;
   }
 
@@ -120,7 +139,12 @@ class ScreenWriter {
           {
             view: js(c.view),
             params: values(c.params),
-            filters: text(c.filters),
+            filters:
+              c.filters &&
+              this.lines(
+                (c.filters as (string | Doc)[]).map((f) => this.filter(f)),
+                pad,
+              ),
             columns: js(c.columns),
             sort: text(c.sort),
             layout: text(c.layout),
@@ -139,6 +163,12 @@ class ScreenWriter {
             view: js(c.view),
             params: values(c.params),
             fields: js(c.fields),
+            rows:
+              c.rows &&
+              this.lines(
+                (c.rows as Doc[]).map((table) => js(table)),
+                pad,
+              ),
             actions: this.withRow(c.actions, pad),
             missing: text(c.missing),
           },
@@ -146,15 +176,18 @@ class ScreenWriter {
           pad,
         );
       case "form": {
-        const fields = (c.fields as Doc[]).map((f) => `${pad}    ${this.field(f)},`);
         return element(
           this.use("Form"),
           {
             command: js(c.command),
             title: text(c.title),
-            fields: ["[", ...fields, `${pad}  ]`].join("\n"),
+            fields: this.lines(
+              (c.fields as Doc[]).map((f) => this.field(f)),
+              pad,
+            ),
             values: values(c.values),
             submit: text(c.submit),
+            confirm: text(c.confirm),
             emphasis: text(c.emphasis),
             after: c.after === undefined ? undefined : this.expr(afterExpr(c.after)),
           },
@@ -224,7 +257,7 @@ function screenFile(name: string, screen: Doc): string {
   const imports = [...writer.used, "Screen"].sort((a, b) => a.localeCompare(b));
   const params = Object.entries<Doc>(screen.params ?? {});
   const types = params.map(([param, def]) => `${key(param)}: ${PARAM_TYPES[def.type] ?? "string"}`);
-  const uses = body.some((line) => line.includes("params."));
+  const uses = body.some((line) => code(line).includes("params."));
   const props = uses ? `{ params }: { params: { ${types.join("; ")} } }` : "";
   return `${HEADER}import { ${imports.join(", ")} } from "../lib/components.tsx";
 

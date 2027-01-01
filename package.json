@@ -26,7 +26,7 @@
   "dependencies": {
     "@hono/node-server": "^2.2.0",
     "hono": "^5.0.6",
-    "vard-format": "github:davidtoska/vard-format#v0.2.0",
+    "vard-format": "github:davidtoska/vard-format#v0.3.0",
     "vard-ui-format": "workspace:*"
   },
   "devDependencies": {
@@ -38,7 +38,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
-    "vard-spec": "github:davidtoska/vard-spec#v0.2.0",
+    "vard-spec": "github:davidtoska/vard-spec#v0.3.0",
     "vard-ui-spec": "workspace:*",
     "vite": "^8.4.6"
   }

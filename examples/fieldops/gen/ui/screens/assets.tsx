@@ -10,7 +10,11 @@ export function AssetsScreen() {
       <Group>
         <List
           view={"asset.list"}
-          filters={["search","kind","condition"]}
+          filters={[
+            "search",
+            "kind",
+            "condition",
+          ]}
           columns={[{"field":"asset_code","label":"Code"},{"field":"label"},{"field":"kind"},{"field":"condition"},{"field":"district.name","label":"District"},{"field":"installed_on"},{"field":"replacement_cost"}]}
           sort={[{"field":"asset_code","dir":"asc"}]}
           rowActions={(row) => (

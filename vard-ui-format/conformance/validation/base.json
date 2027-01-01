@@ -24,7 +24,59 @@
           "columns": [{ "field": "name" }, { "field": "private", "label": "Private" }],
           "sort": [{ "field": "name", "dir": "asc" }],
           "open": { "screen": "project", "params": { "project_id": { "field": "id" } } },
+          "row_actions": ["overview"],
           "empty": "No projects yet."
+        },
+        "overview": {
+          "type": "link",
+          "label": "Overview",
+          "to": { "screen": "overview", "params": { "project_id": { "field": "id" } } }
+        }
+      }
+    },
+    "overview": {
+      "title": "Overview",
+      "params": { "project_id": { "type": "uuid" } },
+      "root": "page",
+      "components": {
+        "page": { "type": "group", "children": ["summary", "tasks"] },
+        "summary": {
+          "type": "detail",
+          "view": "project.get",
+          "params": { "project_id": { "param": "project_id" } },
+          "fields": [{ "field": "name" }, { "field": "private" }],
+          "rows": [
+            {
+              "relation": "tasks",
+              "title": "Due first",
+              "columns": [
+                { "field": "title" },
+                { "field": "status" },
+                { "field": "due_on", "label": "Due" },
+                { "field": "assignee.name", "label": "Assignee" },
+                { "field": "label.label", "label": "Label" }
+              ],
+              "empty": "No tasks yet."
+            }
+          ]
+        },
+        "tasks": {
+          "type": "list",
+          "view": "task.list",
+          "params": { "project_id": { "param": "project_id" } },
+          "filters": [
+            { "param": "status", "initial": { "value": "todo" } },
+            {
+              "param": "assignee_id",
+              "label": "Assignee",
+              "options": { "view": "user.list", "value": "id", "label": "name" }
+            }
+          ],
+          "columns": [
+            { "field": "status" },
+            { "field": "due_on", "label": "Due" },
+            { "field": "assignee.name", "label": "Assignee" }
+          ]
         }
       }
     },
@@ -143,7 +195,8 @@
           "type": "form",
           "command": "task.attach",
           "fields": [{ "input": "attachment" }],
-          "values": { "task_id": { "param": "task_id" } }
+          "values": { "task_id": { "param": "task_id" } },
+          "confirm": "Upload this file? It replaces the one that is there."
         }
       }
     }

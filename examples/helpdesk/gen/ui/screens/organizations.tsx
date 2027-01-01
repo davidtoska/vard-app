@@ -10,7 +10,9 @@ export function OrganizationsScreen() {
       <Group>
         <List
           view={"organization.list"}
-          filters={["q"]}
+          filters={[
+            "q",
+          ]}
           columns={[{"field":"name"},{"field":"slug"},{"field":"ticket_prefix"},{"field":"reopen_days"},{"field":"notify_email"},{"field":"created_at"}]}
           sort={[{"field":"name","dir":"asc"}]}
           open={(row) => ({ screen: "organization", params: { organization_id: at(row, "id") } })}

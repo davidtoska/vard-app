@@ -289,6 +289,310 @@
     ]
   },
   {
+    "name": "a filter that is only its param",
+    "expect": null,
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0",
+        "value": {
+          "param": "status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter with a label in two languages",
+    "expect": null,
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0",
+        "value": {
+          "param": "status",
+          "label": {
+            "en": "Status",
+            "nb": "Tilstand"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "filters as names and as objects in the same list",
+    "expect": null,
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/tasks/filters/-",
+        "value": {
+          "param": "assignee_id",
+          "options": {
+            "view": "user.list",
+            "value": "id",
+            "label": "name"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a needed param as a filter that starts with a param of the screen",
+    "expect": null,
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/tasks/params"
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "project_id",
+          "label": "Project",
+          "options": {
+            "view": "project.list",
+            "value": "id",
+            "label": "name"
+          },
+          "initial": {
+            "param": "project_id"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a needed param as a filter that starts with a fixed value",
+    "expect": null,
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/tasks/params"
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "project_id",
+          "options": {
+            "view": "project.list",
+            "value": "id",
+            "label": "name"
+          },
+          "initial": {
+            "value": "0b8f5c3e-6a1d-4f6e-9a57-3c2d1e4f5a6b"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "options of a filter from a view with params",
+    "expect": null,
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options",
+        "value": {
+          "view": "task.list",
+          "params": {
+            "project_id": {
+              "param": "project_id"
+            }
+          },
+          "value": "assignee_id",
+          "label": "title"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a UUID filter on a param with a choice set",
+    "expect": null,
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/tasks/filters/-",
+        "value": "label_id"
+      }
+    ],
+    "service": [
+      {
+        "op": "add",
+        "path": "/views/task.list/params/label_id",
+        "value": {
+          "type": "uuid",
+          "choice_set": "label",
+          "optional": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "a form that asks first",
+    "expect": null,
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/new_task/confirm",
+        "value": {
+          "en": "Add this task?",
+          "nb": "Legge til oppgaven?"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a detail without rows",
+    "expect": null,
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/summary/rows"
+      }
+    ]
+  },
+  {
+    "name": "rows with only a relation and columns",
+    "expect": null,
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/summary/rows/0/title"
+      },
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/summary/rows/0/empty"
+      }
+    ]
+  },
+  {
+    "name": "a title of rows in two languages",
+    "expect": null,
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/title",
+        "value": {
+          "en": "Due first",
+          "nb": "Først til frist"
+        }
+      }
+    ]
+  },
+  {
+    "name": "rows in a detail with actions",
+    "expect": null,
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/actions",
+        "value": [
+          "to_project"
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/to_project",
+        "value": {
+          "type": "link",
+          "label": "The project",
+          "to": {
+            "screen": "project",
+            "params": {
+              "project_id": {
+                "field": "id"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "two relations in the rows of a detail",
+    "expect": null,
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/rows/-",
+        "value": {
+          "relation": "finished",
+          "title": "Done",
+          "columns": [
+            {
+              "field": "title"
+            }
+          ]
+        }
+      }
+    ],
+    "service": [
+      {
+        "op": "add",
+        "path": "/entities/Project/relations/finished",
+        "value": {
+          "target": "Task",
+          "foreign_key": "project_id"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/views/project.get/include/finished",
+        "value": {
+          "fields": [
+            "id",
+            "title"
+          ],
+          "where": {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "done"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "rows that the service adds to a view",
+    "expect": null,
+    "patch": [],
+    "service": [
+      {
+        "op": "add",
+        "path": "/entities/Project/relations/finished",
+        "value": {
+          "target": "Task",
+          "foreign_key": "project_id"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/views/project.get/include/finished",
+        "value": {
+          "fields": [
+            "id",
+            "title"
+          ],
+          "where": {
+            "op": "eq",
+            "left": {
+              "var": "row.status"
+            },
+            "right": {
+              "lit": "done"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
     "name": "a later format",
     "expect": {
       "severity": "error",
@@ -710,6 +1014,147 @@
     ]
   },
   {
+    "name": "a filter without a param",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/tasks/filters/0"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0",
+        "value": {
+          "label": "Status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter that is a number",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/project/components/tasks/filters/0"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/project/components/tasks/filters/0",
+        "value": 1
+      }
+    ]
+  },
+  {
+    "name": "a filter with a param that is not a name",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/tasks/filters/0/param"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/param",
+        "value": "Status"
+      }
+    ]
+  },
+  {
+    "name": "a first value of a filter from two places",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "param": "project_id",
+          "value": "todo"
+        }
+      }
+    ]
+  },
+  {
+    "name": "rows without columns",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/summary/rows/0"
+    },
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/summary/rows/0/columns"
+      }
+    ]
+  },
+  {
+    "name": "rows with no columns",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/summary/rows/0/columns"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/columns",
+        "value": []
+      }
+    ]
+  },
+  {
+    "name": "rows as the name of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/summary/rows/0"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows",
+        "value": [
+          "tasks"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a path as the relation of rows",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/overview/components/summary/rows/0/relation"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/relation",
+        "value": "tasks.assignee"
+      }
+    ]
+  },
+  {
+    "name": "an empty text to agree to in a form",
+    "expect": {
+      "severity": "error",
+      "code": "SCHEMA",
+      "path": "/screens/task/components/attach/confirm"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/task/components/attach/confirm",
+        "value": ""
+      }
+    ]
+  },
+  {
     "name": "CSS on a component",
     "expect": {
       "severity": "error",
@@ -821,6 +1266,117 @@
         "op": "add",
         "path": "/screens/project/components/new_task/fields/0/max_len",
         "value": 80
+      }
+    ]
+  },
+  {
+    "name": "a filter written as a form field",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/overview/components/tasks/filters/0/input"
+    },
+    "more": true,
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0",
+        "value": {
+          "input": "status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a type on a filter",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/overview/components/tasks/filters/0/type"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/0/type",
+        "value": "TaskStatus"
+      }
+    ]
+  },
+  {
+    "name": "rows on a list",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/project/components/tasks/rows"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/tasks/rows",
+        "value": [
+          {
+            "relation": "tasks",
+            "columns": [
+              {
+                "field": "title"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "actions on the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/overview/components/summary/rows/0/row_actions"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/rows/0/row_actions",
+        "value": [
+          "finish"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an order for the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/overview/components/summary/rows/0/sort"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/rows/0/sort",
+        "value": [
+          {
+            "field": "title",
+            "dir": "asc"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "filters on the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_KEY",
+      "path": "/screens/overview/components/summary/rows/0/filters"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/rows/0/filters",
+        "value": [
+          "status"
+        ]
       }
     ]
   },
@@ -943,6 +1499,21 @@
       {
         "op": "remove",
         "path": "/views/project.list"
+      }
+    ]
+  },
+  {
+    "name": "options of a filter from a view the service does not have",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_VIEW",
+      "path": "/screens/overview/components/tasks/filters/1/options/view"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options/view",
+        "value": "user.all"
       }
     ]
   },
@@ -1164,6 +1735,259 @@
     ]
   },
   {
+    "name": "the label of an option of a filter",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/tasks/filters/1/options/label"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options/label",
+        "value": "email"
+      }
+    ]
+  },
+  {
+    "name": "a column that the rows of a relation do not have",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/rows/0/columns/0/field"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/columns/0/field",
+        "value": "cost"
+      }
+    ]
+  },
+  {
+    "name": "a field of the row itself among the columns of its rows",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/rows/0/columns/0/field"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/columns/0/field",
+        "value": "private"
+      }
+    ]
+  },
+  {
+    "name": "a relation to many rows as a field of a detail",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/fields/1/field"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/fields/1/field",
+        "value": "tasks"
+      }
+    ]
+  },
+  {
+    "name": "a field of the rows of a relation as a field of a detail",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/fields/1/field"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/fields/1/field",
+        "value": "tasks.title"
+      }
+    ]
+  },
+  {
+    "name": "a value from a field of the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/to_task/to/params/task_id"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/actions",
+        "value": [
+          "to_task"
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/to_task",
+        "value": {
+          "type": "link",
+          "label": "Open",
+          "to": {
+            "screen": "task",
+            "params": {
+              "task_id": {
+                "field": "tasks.id"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "rows inside the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/rows/0/columns/3/field"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/columns/3/field",
+        "value": "assignee.tasks.title"
+      }
+    ],
+    "service": [
+      {
+        "op": "add",
+        "path": "/entities/User/relations",
+        "value": {
+          "tasks": {
+            "target": "Task",
+            "foreign_key": "assignee_id"
+          }
+        }
+      },
+      {
+        "op": "add",
+        "path": "/views/project.get/include/tasks/include/assignee/include",
+        "value": {
+          "tasks": {
+            "fields": [
+              "title"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a field that the service takes out of the rows of a relation",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/rows/0/columns/2/field"
+    },
+    "patch": [],
+    "service": [
+      {
+        "op": "remove",
+        "path": "/views/project.get/include/tasks/fields/3"
+      }
+    ]
+  },
+  {
+    "name": "a related row that the rows of a relation no longer bring along",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_FIELD",
+      "path": "/screens/overview/components/summary/rows/0/columns/4/field"
+    },
+    "patch": [],
+    "service": [
+      {
+        "op": "remove",
+        "path": "/views/project.get/include/tasks/include/label"
+      }
+    ]
+  },
+  {
+    "name": "rows of a relation the view does not bring along",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_RELATION",
+      "path": "/screens/overview/components/summary/rows/0/relation"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/relation",
+        "value": "comments"
+      }
+    ]
+  },
+  {
+    "name": "rows of a relation to one row",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_RELATION",
+      "path": "/screens/task/components/task/rows/0/relation"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/task/components/task/rows",
+        "value": [
+          {
+            "relation": "assignee",
+            "columns": [
+              {
+                "field": "name"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "the same relation twice in the rows of a detail",
+    "expect": {
+      "severity": "error",
+      "code": "RELATION_TWICE",
+      "path": "/screens/overview/components/summary/rows/1/relation"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/summary/rows/-",
+        "value": {
+          "relation": "tasks",
+          "title": "Again",
+          "columns": [
+            {
+              "field": "title"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "rows that the service stops bringing along",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_RELATION",
+      "path": "/screens/overview/components/summary/rows/0/relation"
+    },
+    "patch": [],
+    "service": [
+      {
+        "op": "remove",
+        "path": "/views/project.get/include"
+      }
+    ]
+  },
+  {
     "name": "an order the view does not offer",
     "expect": {
       "severity": "error",
@@ -1279,6 +2103,38 @@
     ]
   },
   {
+    "name": "a filter object on a param the view does not have",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_PARAM",
+      "path": "/screens/overview/components/tasks/filters/0/param"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/param",
+        "value": "state"
+      }
+    ]
+  },
+  {
+    "name": "a filter that starts with a param the screen does not have",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_PARAM",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "param": "status"
+        }
+      }
+    ]
+  },
+  {
     "name": "a view without the param it needs",
     "expect": {
       "severity": "error",
@@ -1383,6 +2239,70 @@
     ]
   },
   {
+    "name": "a needed param as a filter object without a first value",
+    "expect": {
+      "severity": "error",
+      "code": "MISSING_PARAM",
+      "path": "/screens/overview/components/tasks/filters/2"
+    },
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/tasks/params"
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "project_id",
+          "label": "Project",
+          "options": {
+            "view": "project.list",
+            "value": "id",
+            "label": "name"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "options of a filter from a view without the param it needs",
+    "expect": {
+      "severity": "error",
+      "code": "MISSING_PARAM",
+      "path": "/screens/overview/components/tasks/filters/1/options"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options",
+        "value": {
+          "view": "task.list",
+          "value": "assignee_id",
+          "label": "title"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter on a param that the service starts to need",
+    "expect": {
+      "severity": "error",
+      "code": "MISSING_PARAM",
+      "path": "/screens/project/components/tasks/filters/0"
+    },
+    "patch": [],
+    "service": [
+      {
+        "op": "replace",
+        "path": "/views/task.list/params/status",
+        "value": {
+          "type": "TaskStatus"
+        }
+      }
+    ]
+  },
+  {
     "name": "a param with a value and as a filter",
     "expect": {
       "severity": "error",
@@ -1395,6 +2315,66 @@
         "path": "/screens/project/components/tasks/params/status",
         "value": {
           "value": "todo"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a param named by two filters",
+    "expect": {
+      "severity": "error",
+      "code": "PARAM_TWICE",
+      "path": "/screens/project/components/tasks/filters/1/param"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/tasks/filters/-",
+        "value": {
+          "param": "status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "two filter objects on the same param",
+    "expect": {
+      "severity": "error",
+      "code": "PARAM_TWICE",
+      "path": "/screens/overview/components/tasks/filters/2/param"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "status",
+          "label": "Status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter object on a param with a value",
+    "expect": {
+      "severity": "error",
+      "code": "PARAM_TWICE",
+      "path": "/screens/overview/components/tasks/filters/2/param"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "project_id",
+          "options": {
+            "view": "project.list",
+            "value": "id",
+            "label": "name"
+          },
+          "initial": {
+            "param": "project_id"
+          }
         }
       }
     ]
@@ -1584,6 +2564,23 @@
     ]
   },
   {
+    "name": "a filter that starts with the output of a command",
+    "expect": {
+      "severity": "error",
+      "code": "OUTPUT_NEEDED",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "output": "task_id"
+        }
+      }
+    ]
+  },
+  {
     "name": "a field where there is no row",
     "expect": {
       "severity": "error",
@@ -1613,6 +2610,47 @@
         "path": "/screens/task/components/task/params/task_id",
         "value": {
           "field": "id"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter that starts with a field of a row",
+    "expect": {
+      "severity": "error",
+      "code": "ROW_NEEDED",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "field": "status"
+        }
+      }
+    ]
+  },
+  {
+    "name": "options of a filter with a param from a field",
+    "expect": {
+      "severity": "error",
+      "code": "ROW_NEEDED",
+      "path": "/screens/overview/components/tasks/filters/1/options/params/project_id"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options",
+        "value": {
+          "view": "task.list",
+          "params": {
+            "project_id": {
+              "field": "id"
+            }
+          },
+          "value": "assignee_id",
+          "label": "title"
         }
       }
     ]
@@ -1834,6 +2872,38 @@
     ]
   },
   {
+    "name": "a filter that starts with a param of another type",
+    "expect": {
+      "severity": "error",
+      "code": "WRONG_TYPE",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "param": "project_id"
+        }
+      }
+    ]
+  },
+  {
+    "name": "options of a filter whose value has another type than the param",
+    "expect": {
+      "severity": "error",
+      "code": "WRONG_TYPE",
+      "path": "/screens/overview/components/tasks/filters/1/options/value"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options/value",
+        "value": "name"
+      }
+    ]
+  },
+  {
     "name": "a value that the enum does not have",
     "expect": {
       "severity": "error",
@@ -1918,6 +2988,40 @@
         "path": "/screens/project/components/tasks/open/params/task_id",
         "value": {
           "value": "first"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter that starts with a value the enum does not have",
+    "expect": {
+      "severity": "error",
+      "code": "WRONG_VALUE",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "value": "later"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a filter that starts with null",
+    "expect": {
+      "severity": "error",
+      "code": "WRONG_VALUE",
+      "path": "/screens/overview/components/tasks/filters/0/initial"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/0/initial",
+        "value": {
+          "value": null
         }
       }
     ]
@@ -2237,6 +3341,44 @@
     ]
   },
   {
+    "name": "a label of a filter in a language that is not listed",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_LANGUAGE",
+      "path": "/screens/overview/components/tasks/filters/1/label/de"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/label",
+        "value": {
+          "en": "Assignee",
+          "nb": "Ansvarlig",
+          "de": "Zuständig"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a label of a column of rows in a language that is not listed",
+    "expect": {
+      "severity": "error",
+      "code": "UNKNOWN_LANGUAGE",
+      "path": "/screens/overview/components/summary/rows/0/columns/2/label/de"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/columns/2/label",
+        "value": {
+          "en": "Due",
+          "nb": "Frist",
+          "de": "Fällig"
+        }
+      }
+    ]
+  },
+  {
     "name": "a text without the first language",
     "expect": {
       "severity": "error",
@@ -2271,6 +3413,40 @@
     ]
   },
   {
+    "name": "a title of rows without the first language",
+    "expect": {
+      "severity": "error",
+      "code": "MISSING_TEXT",
+      "path": "/screens/overview/components/summary/rows/0/title"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/title",
+        "value": {
+          "nb": "Først til frist"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a text to agree to in a form without the first language",
+    "expect": {
+      "severity": "error",
+      "code": "MISSING_TEXT",
+      "path": "/screens/task/components/attach/confirm"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/task/components/attach/confirm",
+        "value": {
+          "nb": "Laste opp denne filen?"
+        }
+      }
+    ]
+  },
+  {
     "name": "a text without one of the other languages",
     "expect": {
       "severity": "warning",
@@ -2283,6 +3459,23 @@
         "path": "/screens/project/components/back/label",
         "value": {
           "en": "All projects"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a text for no rows of a relation without one of the other languages",
+    "expect": {
+      "severity": "warning",
+      "code": "MISSING_TRANSLATION",
+      "path": "/screens/overview/components/summary/rows/0/empty"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/summary/rows/0/empty",
+        "value": {
+          "en": "No tasks yet."
         }
       }
     ]
@@ -2344,6 +3537,59 @@
     ]
   },
   {
+    "name": "a UUID filter that the user must type",
+    "expect": {
+      "severity": "warning",
+      "code": "NO_OPTIONS",
+      "path": "/screens/project/components/tasks/filters/1"
+    },
+    "patch": [
+      {
+        "op": "add",
+        "path": "/screens/project/components/tasks/filters/-",
+        "value": "assignee_id"
+      }
+    ]
+  },
+  {
+    "name": "a UUID filter object without options",
+    "expect": {
+      "severity": "warning",
+      "code": "NO_OPTIONS",
+      "path": "/screens/overview/components/tasks/filters/1/param"
+    },
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/tasks/filters/1/options"
+      }
+    ]
+  },
+  {
+    "name": "a needed UUID filter that starts with a value, without options",
+    "expect": {
+      "severity": "warning",
+      "code": "NO_OPTIONS",
+      "path": "/screens/overview/components/tasks/filters/2/param"
+    },
+    "patch": [
+      {
+        "op": "remove",
+        "path": "/screens/overview/components/tasks/params"
+      },
+      {
+        "op": "add",
+        "path": "/screens/overview/components/tasks/filters/-",
+        "value": {
+          "param": "project_id",
+          "initial": {
+            "param": "project_id"
+          }
+        }
+      }
+    ]
+  },
+  {
     "name": "options of a choice set that the client cannot list",
     "expect": {
       "severity": "error",
@@ -2358,6 +3604,25 @@
         "value": [
           "assistant"
         ]
+      }
+    ]
+  },
+  {
+    "name": "options of a filter from a view for another client",
+    "expect": {
+      "severity": "error",
+      "code": "NOT_FOR_CLIENT",
+      "path": "/screens/overview/components/tasks/filters/1/options/view"
+    },
+    "patch": [
+      {
+        "op": "replace",
+        "path": "/screens/overview/components/tasks/filters/1/options",
+        "value": {
+          "view": "task.export",
+          "value": "id",
+          "label": "title"
+        }
       }
     ]
   }

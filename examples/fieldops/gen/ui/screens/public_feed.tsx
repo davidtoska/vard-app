@@ -14,7 +14,10 @@ export function PublicFeedScreen() {
         />
         <List
           view={"workOrder.publicFeed"}
-          filters={["search","priority"]}
+          filters={[
+            "search",
+            "priority",
+          ]}
           columns={[{"field":"order_number","label":"Order"},{"field":"title"},{"field":"description"},{"field":"status"},{"field":"priority"},{"field":"district.name","label":"District"},{"field":"resolution_summary"}]}
           sort={[{"field":"created_at","dir":"desc"}]}
           layout={"cards"}

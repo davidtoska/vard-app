@@ -10,7 +10,9 @@ export function ClinicsScreen() {
       <Group>
         <List
           view={"clinic.list"}
-          filters={["city"]}
+          filters={[
+            "city",
+          ]}
           columns={[{"field":"code","label":{"en":"Code","nb":"Kode"}},{"field":"name","label":{"en":"Name","nb":"Navn"}},{"field":"city","label":{"en":"City","nb":"By"}},{"field":"opens_at","label":{"en":"Opens","nb":"Åpner"}},{"field":"closes_at","label":{"en":"Closes","nb":"Stenger"}}]}
           sort={[{"field":"name","dir":"asc"}]}
           open={(row) => ({ screen: "clinic", params: { clinic_id: at(row, "id") } })}

@@ -10,7 +10,10 @@ export function PatientsScreen() {
       <Group>
         <List
           view={"patient.list"}
-          filters={["search","species"]}
+          filters={[
+            "search",
+            "species",
+          ]}
           columns={[{"field":"name","label":{"en":"Name","nb":"Navn"}},{"field":"species","label":{"en":"Species","nb":"Art"}},{"field":"breed","label":{"en":"Breed","nb":"Rase"}},{"field":"born_on","label":{"en":"Born","nb":"Født"}},{"field":"weight_kg","label":{"en":"Weight (kg)","nb":"Vekt (kg)"}},{"field":"chip_number","label":{"en":"Chip","nb":"Chip"}},{"field":"owner.name","label":{"en":"Owner","nb":"Eier"}},{"field":"owner.email","label":{"en":"Email","nb":"E-post"}},{"field":"owner.phone","label":{"en":"Phone","nb":"Telefon"}}]}
           sort={[{"field":"name","dir":"asc"}]}
           open={(row) => ({ screen: "patient", params: { patient_id: at(row, "id") } })}

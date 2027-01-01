@@ -21,7 +21,7 @@ function rowFields(service, entity, node, prefix, nullable, out) {
   }
   for (const [name, inner] of Object.entries(node.include ?? {})) {
     const relation = relations[name];
-    // A relation to many rows is a list of its own, and not a field of the row.
+    // The rows of a relation to many are not fields of the row. See viewRelations.
     if (relation.kind === "many") continue;
     const absent = nullable || fields[relation.foreign_key].nullable === true;
     if (relation.kind === "choice") {
@@ -41,6 +41,52 @@ function rowFields(service, entity, node, prefix, nullable, out) {
 export function viewFields(service, view) {
   const def = service.views[view];
   return rowFields(service, def.from, def, "", false, {});
+}
+
+/**
+ * The includes of a view that are relations to many rows of the row itself, by name: the entity
+ * of the rows, the include, and the fields of one of the rows by path.
+ */
+export function relatedRows(service, view) {
+  const def = service.views[view];
+  const relations = entityRelations(service, def.from);
+  const out = {};
+  for (const [name, node] of Object.entries(def.include ?? {})) {
+    const relation = relations[name];
+    if (relation.kind !== "many") continue;
+    const fields = rowFields(service, relation.target, node, "", false, {});
+    out[name] = { entity: relation.target, node, fields };
+  }
+  return out;
+}
+
+/**
+ * For each include of a view that is a relation to many rows of the row itself, by name: the
+ * fields of one of its rows, by path, in the form of `viewFields`.
+ */
+export function viewRelations(service, view) {
+  return Object.fromEntries(
+    Object.entries(relatedRows(service, view)).map(([name, rows]) => [name, rows.fields]),
+  );
+}
+
+/**
+ * The first part of `path` that is a relation to many rows, such as `comments` of
+ * `comments.body`, or null when the path does not go through one. `node` is a view or an
+ * include, and `entity` the entity of its rows.
+ */
+export function relationToMany(service, entity, node, path) {
+  const parts = path.split(".");
+  for (const [i, name] of parts.entries()) {
+    const relations = entityRelations(service, entity);
+    if (!Object.hasOwn(node.include ?? {}, name) || !Object.hasOwn(relations, name)) return null;
+    const relation = relations[name];
+    if (relation.kind === "many") return parts.slice(0, i + 1).join(".");
+    if (relation.kind === "choice") return null;
+    entity = relation.target;
+    node = node.include[name];
+  }
+  return null;
 }
 
 /** The label of a field, input or param that has none: `due_on` gives "Due on". */

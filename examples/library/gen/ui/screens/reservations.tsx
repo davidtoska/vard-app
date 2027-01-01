@@ -9,7 +9,9 @@ export function ReservationsScreen() {
     >
       <List
         view={"reservation.list"}
-        filters={["status"]}
+        filters={[
+          "status",
+        ]}
         columns={[{"field":"book.title","label":{"en":"Book","nb":"Bok"}},{"field":"branch.name","label":{"en":"Pick up at","nb":"Hentes på"}},{"field":"member.card_number","label":{"en":"Card","nb":"Kort"}},{"field":"status"},{"field":"reserved_at","label":{"en":"Reserved","nb":"Reservert"}}]}
         sort={[{"field":"reserved_at","dir":"desc"}]}
         rowActions={(row) => (

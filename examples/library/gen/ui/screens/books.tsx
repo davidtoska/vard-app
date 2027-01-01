@@ -14,7 +14,12 @@ export function BooksScreen() {
         />
         <List
           view={"book.catalogue"}
-          filters={["q","author","genre_id","published_after"]}
+          filters={[
+            "q",
+            "author",
+            "genre_id",
+            "published_after",
+          ]}
           columns={[{"field":"title","label":{"en":"Title","nb":"Tittel"}},{"field":"author","label":{"en":"Author","nb":"Forfatter"}},{"field":"genre.label","label":{"en":"Genre","nb":"Sjanger"}},{"field":"published_on","label":{"en":"Published","nb":"Utgitt"}},{"field":"cover","label":{"en":"Cover","nb":"Omslag"}}]}
           sort={[{"field":"title","dir":"asc"},{"field":"published_on","dir":"desc"}]}
           layout={"cards"}

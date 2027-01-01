@@ -16,14 +16,21 @@ import {
   errorCode,
   type Format,
   type Go,
+  type Loaded,
+  newKey,
   offered,
   pickLanguage,
+  type Read,
+  Reads,
   type Row,
   readAddress,
+  rowsStep,
+  Sender,
   type ServiceMeta,
   type Text,
   textIn,
   type Uploaded,
+  WAITING,
   wordsFor,
 } from "./core.ts";
 
@@ -32,6 +39,8 @@ export interface UiClient {
   view(
     name: string,
     body?: object,
+    /** A client that takes a signal stops the request when the screen is left. */
+    request?: { signal?: AbortSignal },
   ): Promise<{ items: object[]; page_info: { has_more: boolean; next_cursor: string | null } }>;
   command(
     name: string,
@@ -77,6 +86,10 @@ interface Shared extends Format {
   subscribe(view: string, listener: () => void): () => void;
   /** Asks again for the views a command made out of date. Without names: every view. */
   refresh(views?: readonly string[]): void;
+  /** How many times a view has been made out of date. */
+  version(view: string): number;
+  /** What the components of this screen read together. It is new for each screen. */
+  reads: Reads;
   onSignIn?: () => void;
 }
 
@@ -92,6 +105,8 @@ const onHash = (listener: () => void) => {
   window.addEventListener("hashchange", listener);
   return () => window.removeEventListener("hashchange", listener);
 };
+const wanted = (): readonly string[] =>
+  typeof navigator === "undefined" ? [] : (navigator.languages ?? []);
 
 export interface ProviderProps {
   client: UiClient;
@@ -104,8 +119,12 @@ export interface ProviderProps {
 }
 
 export function Provider({ client, meta, ui, screens, onSignIn, children }: ProviderProps) {
-  const [language, setLanguage] = useState(() => pickLanguage(ui.languages, navigator.languages));
-  const hash = useSyncExternalStore(onHash, () => window.location.hash);
+  const [language, setLanguage] = useState(() => pickLanguage(ui.languages, wanted()));
+  const hash = useSyncExternalStore(
+    onHash,
+    () => window.location.hash,
+    () => "",
+  );
   const here = useMemo(
     () => readAddress(hash, screens) ?? { screen: ui.start },
     [hash, screens, ui],
@@ -134,11 +153,23 @@ export function Provider({ client, meta, ui, screens, onSignIn, children }: Prov
     all.get(view)!.add(listener);
     return () => void all.get(view)?.delete(listener);
   }, []);
+  const versions = useRef({ all: 0, views: new Map<string, number>() });
   const refresh = useCallback((views?: readonly string[]) => {
-    for (const view of views ?? listeners.current.keys()) {
+    const counted = versions.current;
+    if (!views) counted.all++;
+    for (const view of views ?? []) counted.views.set(view, (counted.views.get(view) ?? 0) + 1);
+    // A view that is named twice is asked once.
+    for (const view of new Set(views ?? listeners.current.keys())) {
       for (const listener of [...(listeners.current.get(view) ?? [])]) listener();
     }
   }, []);
+  const version = useCallback(
+    (view: string) => versions.current.all + (versions.current.views.get(view) ?? 0),
+    [],
+  );
+  // What a screen has read is gone with the screen, and with the one who was signed in.
+  const place = address(here);
+  const reads = useMemo(() => new Reads(), [client, place]);
 
   const shared = useMemo<Shared>(() => {
     const words = wordsFor(language);
@@ -162,9 +193,11 @@ export function Provider({ client, meta, ui, screens, onSignIn, children }: Prov
       back,
       subscribe,
       refresh,
+      version,
+      reads,
       onSignIn,
     };
-  }, [client, meta, ui, language, here, go, back, subscribe, refresh, onSignIn]);
+  }, [client, meta, ui, language, here, go, back, subscribe, refresh, version, reads, onSignIn]);
 
   return <Context.Provider value={shared}>{children}</Context.Provider>;
 }
@@ -173,86 +206,70 @@ export function Provider({ client, meta, ui, screens, onSignIn, children }: Prov
 
 export interface Rows {
   /** A view is waiting, has rows, has no rows, or failed. */
-  state: "waiting" | "rows" | "empty" | "error";
+  state: Loaded["state"];
   rows: Row[];
   error: unknown;
+  /** The view is asked again. The rows shown are from the answer before. */
+  asking: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  /** The next page could not be read. The rows stay, and `more` tries again. */
+  moreError: unknown;
   more(): void;
   retry(): void;
 }
 
-interface Loaded {
-  state: Rows["state"];
-  rows: Row[];
-  cursor: string | null;
-  error: unknown;
-  loadingMore: boolean;
-}
-
-const WAITING: Loaded = {
-  state: "waiting",
-  rows: [],
-  cursor: null,
-  error: null,
-  loadingMore: false,
-};
-
 /**
  * The rows of a view. Asks again when the request changes and when a command made the view out of
- * date. With `all`, every page is read, for a list the user chooses from.
+ * date, and keeps the rows it has until the answer is there. With `skip`, nothing is asked.
  */
-export function useRows(view: string, request: object, all = false): Rows {
+export function useRows(view: string, request: object, skip = false): Rows {
   const { client, subscribe } = useUi();
   const key = JSON.stringify(request);
   const [loaded, setLoaded] = useState<Loaded>(WAITING);
   const [again, setAgain] = useState(0);
-  const run = useRef(0);
+  // The request that may still answer: a new one, or leaving the screen, stops the one before.
+  const run = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const id = ++run.current;
-    // A component without a view asks for nothing.
-    if (view === "") return;
-    const current = () => id === run.current;
-    const load = async () => {
-      const rows: Row[] = [];
-      let cursor: string | null = null;
-      do {
-        const body: object = cursor ? { ...JSON.parse(key), cursor } : JSON.parse(key);
-        const page = await client.view(view, body);
-        rows.push(...(page.items as Row[]));
-        cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
-      } while (all && cursor && current());
-      return { rows, cursor };
+    if (skip) return;
+    const control = new AbortController();
+    run.current = control;
+    const { signal } = control;
+    setLoaded((now) => rowsStep(now, { type: "ask" }));
+    // Asked a moment later: React shows a component twice while developing, and takes the first
+    // one away at once. That one has then asked for nothing.
+    const start = async () => {
+      await Promise.resolve();
+      if (signal.aborted) return;
+      try {
+        const page = await client.view(view, JSON.parse(key), { signal });
+        if (signal.aborted) return;
+        const cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
+        setLoaded((now) => rowsStep(now, { type: "answer", rows: page.items as Row[], cursor }));
+      } catch (error) {
+        if (!signal.aborted) setLoaded((now) => rowsStep(now, { type: "failed", error }));
+      }
     };
-    load().then(
-      ({ rows, cursor }) => {
-        if (!current()) return;
-        const state = rows.length ? "rows" : "empty";
-        setLoaded({ state, rows, cursor, error: null, loadingMore: false });
-      },
-      (error) => current() && setLoaded({ ...WAITING, state: "error", error }),
-    );
-  }, [client, view, key, all, again]);
+    void start();
+    return () => control.abort();
+  }, [client, view, key, skip, again]);
 
   useEffect(() => subscribe(view, () => setAgain((n) => n + 1)), [view, subscribe]);
 
   const more = () => {
     const { cursor } = loaded;
-    if (!cursor || loaded.loadingMore) return;
-    const id = run.current;
-    setLoaded((now) => ({ ...now, loadingMore: true }));
-    client.view(view, { ...JSON.parse(key), cursor }).then(
+    const signal = run.current?.signal;
+    if (!cursor || loaded.loadingMore || loaded.asking || !signal || signal.aborted) return;
+    setLoaded((now) => rowsStep(now, { type: "more" }));
+    client.view(view, { ...JSON.parse(key), cursor }, { signal }).then(
       (page) => {
-        if (id !== run.current) return;
-        setLoaded((now) => ({
-          ...now,
-          rows: [...now.rows, ...(page.items as Row[])],
-          cursor: page.page_info.has_more ? page.page_info.next_cursor : null,
-          loadingMore: false,
-        }));
+        if (signal.aborted) return;
+        const next = page.page_info.has_more ? page.page_info.next_cursor : null;
+        const rows = page.items as Row[];
+        setLoaded((now) => rowsStep(now, { type: "page", rows, cursor: next }));
       },
-      (error) => id === run.current && setLoaded({ ...WAITING, state: "error", error }),
+      (error) => signal.aborted || setLoaded((now) => rowsStep(now, { type: "pageFailed", error })),
     );
   };
 
@@ -260,14 +277,88 @@ export function useRows(view: string, request: object, all = false): Rows {
     state: loaded.state,
     rows: loaded.rows,
     error: loaded.error,
+    asking: loaded.asking,
     hasMore: loaded.cursor !== null,
     loadingMore: loaded.loadingMore,
+    moreError: loaded.moreError,
     more,
-    retry: () => {
-      setLoaded(WAITING);
-      setAgain((n) => n + 1);
-    },
+    retry: () => setAgain((n) => n + 1),
   };
+}
+
+// --- What a screen reads once -------------------------------------------------------------------
+
+const NOT_ASKED: Read<never> = { data: null, error: null, loading: false };
+const nothing = () => () => {};
+
+/**
+ * Something that several components of the screen show, read once for all of them. With the name
+ * of a view, it is read again when a command made the view out of date. Without a key, nothing.
+ */
+function useRead<T>(
+  key: string | null,
+  load: () => Promise<T>,
+  view = "",
+): Read<T> & { retry(): void } {
+  const { reads, subscribe, version } = useUi();
+  const [, changed] = useState(0);
+  useEffect(
+    () => (view ? subscribe(view, () => changed((n) => n + 1)) : undefined),
+    [view, subscribe],
+  );
+  const count = view ? version(view) : 0;
+  const latest = useRef(load);
+  latest.current = load;
+  useEffect(() => {
+    if (key !== null) reads.need(key, () => latest.current(), count);
+  }, [reads, key, count]);
+  const listen = useCallback(
+    (listener: () => void) => (key === null ? nothing() : reads.subscribe(key, listener)),
+    [reads, key],
+  );
+  const get = () => (key === null ? NOT_ASKED : reads.get<T>(key));
+  const read = useSyncExternalStore(listen, get, get);
+  return { ...read, retry: () => key !== null && reads.again(key, () => latest.current()) };
+}
+
+export interface Option {
+  id: string;
+  label: string;
+  active: boolean;
+}
+
+/** The options of a choice set that the caller may see. Without a set, nothing is asked. */
+export function useOptions(set: string | undefined): Read<Option[]> & { retry(): void } {
+  const { client } = useUi();
+  return useRead(set === undefined ? null : `options ${set}`, async () => {
+    const { items } = await client.options.list(set!);
+    return items;
+  });
+}
+
+/**
+ * Every row of a view, for a list the user chooses from: all the pages are read, so that every
+ * row can be reached. Without a view, nothing is asked.
+ */
+export function useAllRows(
+  view: string | undefined,
+  params: object = {},
+): Read<Row[]> & { retry(): void } {
+  const { client } = useUi();
+  const body = JSON.stringify({ params });
+  const key = view === undefined ? null : `view ${view} ${body}`;
+  const load = async () => {
+    const rows: Row[] = [];
+    let cursor: string | null = null;
+    do {
+      const request: object = cursor ? { ...JSON.parse(body), cursor } : JSON.parse(body);
+      const page = await client.view(view!, request);
+      rows.push(...(page.items as Row[]));
+      cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
+    } while (cursor);
+    return rows;
+  };
+  return useRead(key, load, view);
 }
 
 // --- Commands -----------------------------------------------------------------------------------
@@ -285,24 +376,44 @@ export interface Running {
   clear(): void;
 }
 
+type Result = { data: object; invalidates: string[] };
+
 /** Runs a command: one request at a time, then the views it made out of date, then `after`. */
 export function useCommand(command: string, after: After = "stay", onStay?: () => void): Running {
   const { client, meta, go, back, refresh } = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const last = useRef<{ body: Row; key?: string } | null>(null);
-  const running = useRef(false);
+  const idempotency = meta.commands[command]?.idempotency;
+  const keyed = idempotency === "optional" || idempotency === "required";
+  // While the request runs, the user cannot send it again.
+  const sender = useMemo(
+    () =>
+      new Sender<Result>(
+        (body, key) => client.command(command, body, { idempotencyKey: key }),
+        () => (keyed ? newKey() : undefined),
+      ),
+    [client, command, keyed],
+  );
+  // A command that answers after its screen was left does not move the user.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const then = useRef({ after, onStay });
+  then.current = { after, onStay };
 
-  const attempt = async (): Promise<boolean> => {
-    const request = last.current;
-    // While the request runs, the user cannot send it again.
-    if (!request || running.current) return false;
-    running.current = true;
+  const follow = async (request: Promise<Result> | null): Promise<boolean> => {
+    if (!request) return false;
     setBusy(true);
     setError(null);
     try {
-      const result = await client.command(command, request.body, { idempotencyKey: request.key });
+      const result = await request;
       refresh(result.invalidates);
+      if (!shown.current) return true;
+      const { after, onStay } = then.current;
       if (after === "back") back();
       else if (after === "stay") onStay?.();
       else {
@@ -311,25 +422,25 @@ export function useCommand(command: string, after: After = "stay", onStay?: () =
       }
       return true;
     } catch (failure) {
-      setError(failure);
+      setError(failure ?? new Error("failed"));
       if (errorCode(failure) === "VersionConflict") refresh();
       return false;
     } finally {
-      running.current = false;
       setBusy(false);
     }
   };
 
-  const send = (body: Row) => {
-    const idempotency = meta.commands[command]?.idempotency;
-    const keyed = idempotency === "optional" || idempotency === "required";
-    // The key is new each time the user asks, and the same when the request is tried again.
-    last.current = { body, key: keyed ? crypto.randomUUID() : undefined };
-    return attempt();
+  return {
+    busy,
+    error,
+    send: (body) => follow(sender.send(body)),
+    retry: () => follow(sender.again()),
+    clear: () => setError(null),
   };
-
-  return { busy, error, send, retry: attempt, clear: () => setError(null) };
 }
 
 /** The id of a row as a key for React, and the place in the list when it has none. */
-export const rowKey = (row: Row, index: number) => String(at(row, "id") ?? index);
+export const rowKey = (row: Row, index: number) => {
+  const id = at(row, "id");
+  return typeof id === "string" || typeof id === "number" ? `id ${id}` : `at ${index}`;
+};

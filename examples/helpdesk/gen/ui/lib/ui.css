@@ -79,9 +79,31 @@
   margin: 0 0 var(--vui-space);
   font-size: 1.6em;
 }
+.vui-main:focus {
+  outline: none;
+}
 .vui-app h2 {
   margin: 0 0 calc(var(--vui-space) * 0.5);
   font-size: 1.15em;
+}
+.vui-app h3 {
+  margin: 0 0 calc(var(--vui-space) * 0.5);
+  font-size: 1em;
+}
+/* For a screen reader only. */
+.vui-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.vui-waiting {
+  margin: 0;
+}
+[aria-busy="true"] > tbody {
+  opacity: 0.6;
 }
 
 .vui-icon {
@@ -243,6 +265,9 @@
 .vui-table th {
   white-space: nowrap;
 }
+.vui-table td > .vui-open:not(:first-child) {
+  margin-left: 0.5rem;
+}
 .vui-table td.vui-actions {
   text-align: right;
   white-space: nowrap;
@@ -254,6 +279,9 @@
 }
 td.vui-actions {
   display: table-cell;
+}
+td.vui-actions > * + * {
+  margin-left: 0.4rem;
 }
 
 /* A table as cards: when the document asks for it, and on a narrow screen. */
@@ -326,8 +354,12 @@ td.vui-actions {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.vui-detail > .vui-actions {
+.vui-detail > .vui-actions,
+.vui-related {
   margin-top: var(--vui-space);
+}
+.vui-related > p {
+  margin: 0;
 }
 
 /* form */
@@ -348,9 +380,13 @@ td.vui-actions {
   width: auto;
   min-width: 10rem;
 }
-.vui-field > label {
+.vui-field > label,
+.vui-field > .vui-label {
   font-size: 0.9em;
   font-weight: 600;
+}
+.vui-field [aria-invalid="true"]:is(input, select, textarea) {
+  border-color: var(--vui-danger);
 }
 .vui-field input:not([type="checkbox"], [type="file"]),
 .vui-field select,
@@ -405,8 +441,16 @@ td.vui-actions {
   cursor: pointer;
 }
 .vui-field-error {
+  display: flex;
+  flex-direction: column;
   color: var(--vui-danger);
   font-size: 0.9em;
+}
+.vui-field-error.vui-failure {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 .vui-error {
   display: flex;
@@ -433,14 +477,26 @@ ul.vui-error {
   gap: 0.4rem;
   white-space: normal;
 }
-td.vui-actions .vui-confirm {
-  justify-content: flex-end;
-}
+/* The question of an action or a form with confirm: above everything else, in the middle. */
 .vui-confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: calc(var(--vui-space) * 1.25);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.vui-confirm::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.vui-confirm > p {
+  margin: 0 0 var(--vui-space);
+}
+.vui-confirm > .vui-actions {
+  justify-content: flex-end;
 }
 .vui-fold {
   display: inline-block;

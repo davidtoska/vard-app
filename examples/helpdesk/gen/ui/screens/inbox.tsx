@@ -9,7 +9,12 @@ export function InboxScreen() {
     >
       <List
         view={"ticket.inbox"}
-        filters={["status","unassigned","q","min_score"]}
+        filters={[
+          "status",
+          "unassigned",
+          "q",
+          "min_score",
+        ]}
         columns={[{"field":"reference"},{"field":"title"},{"field":"status"},{"field":"priority"},{"field":"internal_score","label":{"en":"Score","nb":"Poeng"}},{"field":"organization.name","label":{"en":"Organization","nb":"Organisasjon"}},{"field":"assignee.name","label":{"en":"Assignee","nb":"Tildelt"}},{"field":"category.label","label":{"en":"Category","nb":"Kategori"}},{"field":"due_at","label":{"en":"Due","nb":"Frist"}}]}
         sort={[{"field":"priority","dir":"asc"},{"field":"due_at","dir":"asc"}]}
         density={"compact"}

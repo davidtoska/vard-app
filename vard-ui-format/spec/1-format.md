@@ -106,7 +106,7 @@ A value says where something comes from. It is an object with exactly one key:
 | `{ "output": "task_id" }` | A field of the output of a command | In the `after` of that command |
 | `{ "value": "done" }` | A fixed JSON value | Everywhere |
 
-A field is named by its path in the row of a view: `title`, or `assignee.name` for a field of a row that an `include` brings along. A relation to many rows is not a field.
+A field is named by its path in the row of a view: `title`, or `assignee.name` for a field of a row that an `include` brings along. The rows of a relation to many rows are not fields of the row. A detail shows them with [`rows`](2-components.md#rows).
 
 Every value is given to something with a type: a param of a view, an input of a command or a param of a screen.
 

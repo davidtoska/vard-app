@@ -9,7 +9,9 @@ export function InvoicesScreen() {
     >
       <List
         view={"invoice.ledger"}
-        filters={["status"]}
+        filters={[
+          "status",
+        ]}
         columns={[{"field":"invoice_number","label":"Invoice"},{"field":"work_order.order_number","label":"Order"},{"field":"status"},{"field":"amount"},{"field":"tax_amount","label":"Tax"},{"field":"currency"},{"field":"approved_by.name","label":"Approved by"},{"field":"receipt_pdf","label":"Receipt"},{"field":"created_at"}]}
         sort={[{"field":"created_at","dir":"desc"}]}
         open={(row) => ({ screen: "work_order", params: { work_order_id: at(row, "work_order_id") } })}

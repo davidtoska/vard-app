@@ -80,8 +80,15 @@ function check(node, value, path, out) {
       return report(`"type" must be one of: ${types.join(", ")}.${hint}`);
     }
     // Otherwise the closest alternative is reported: the one with the fewest errors.
-    // Of alternatives with different types, only those with the type of the value are tried.
-    const same = node.oneOf.filter((option) => option.type === typeOf(value));
+    // Of alternatives with different types, only those with the type of the value are tried, and
+    // a value of none of the types is told which ones there are.
+    const kindOf = (option) =>
+      option.$ref ? DEFS[option.$ref.slice("#/$defs/".length)].type : option.type;
+    const same = node.oneOf.filter((option) => kindOf(option) === typeOf(value));
+    const wanted = node.oneOf.map(kindOf);
+    if (same.length === 0 && wanted.every(Boolean)) {
+      return report(`Must be ${[...new Set(wanted)].join(" or ")}, not ${typeOf(value)}.`);
+    }
     const results = (same.length ? same : node.oneOf).map((option) => {
       const errors = [];
       check(option, value, path, errors);

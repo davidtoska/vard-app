@@ -56,7 +56,9 @@ export function MemberScreen({ params }: { params: { member_id: string } }) {
             <List
               view={"fine.list"}
               params={{ member_id: params.member_id }}
-              filters={["status"]}
+              filters={[
+                "status",
+              ]}
               columns={[{"field":"amount"},{"field":"paid"},{"field":"status"},{"field":"reason"}]}
               sort={[{"field":"created_at","dir":"desc"}]}
               rowActions={(row) => (

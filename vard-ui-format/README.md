@@ -6,7 +6,7 @@ A vard-ui/1 document describes the screens of an application: what they show, in
 
 > **The goal is to freeze this format.** At 1.0.0 the format, the test files and what the JavaScript package exports are locked. See [versions](spec/5-versioning.md).
 >
-> Status: 0.1.0, a draft. It always has the same version as vard-ui-spec, and both are frozen together. See the [changelog](CHANGELOG.md) for what is open.
+> Status: 0.2.0, a draft. It always has the same version as vard-ui-spec, and both are frozen together. See the [changelog](CHANGELOG.md) for what is open.
 
 | | Service | Interface |
 |---|---|---|
@@ -56,12 +56,12 @@ A vard-ui/1 document describes the screens of an application: what they show, in
 | [5. Versions](spec/5-versioning.md) | What may change, and when it is frozen |
 | [The JavaScript package](docs/validator.md) | The validator, and what a renderer needs |
 | [Writing a renderer](docs/implementing.md) | Advice |
-| [Tests for validators](conformance/README.md) | 137 cases, for a validator in any language |
+| [Tests for validators](conformance/README.md) | 204 cases, for a validator in any language |
 
 ## Use
 
 ```sh
-npm install --save-exact github:davidtoska/vard-ui-format#v0.1.0
+npm install --save-exact github:davidtoska/vard-ui-format#v0.2.0
 ```
 
 Before 1.0.0 any version can change the format, so keep to an exact one.

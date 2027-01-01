@@ -29,11 +29,13 @@ The structure is checked first. The other rules are only checked when it is righ
 
 | Code | Meaning |
 |---|---|
-| `UNKNOWN_FIELD` | The view does not return the field |
+| `UNKNOWN_FIELD` | The view does not return the field, or the rows of the relation do not have it |
+| `UNKNOWN_RELATION` | `rows` names something that is not an include of a relation to many rows of the view |
 | `UNKNOWN_SORT` | The field is not in the `sort_by` of the view |
 | `UNKNOWN_PARAM` | The view or the screen has no such param |
-| `MISSING_PARAM` | A param that is needed has no value |
-| `PARAM_TWICE` | A param is both a filter and given a value |
+| `MISSING_PARAM` | A param that is needed has no value, or is a filter without `initial` |
+| `RELATION_TWICE` | A relation is named more than once in the `rows` of a detail |
+| `PARAM_TWICE` | A param is both a filter and given a value, or is named by two filters |
 
 ## Commands
 
@@ -48,7 +50,7 @@ The structure is checked first. The other rules are only checked when it is righ
 
 | Code | Meaning |
 |---|---|
-| `ROW_NEEDED` | A value reads a field where there is no [row](2-components.md#the-row) |
+| `ROW_NEEDED` | A value reads a field where there is no [row](2-components.md#the-row), such as the `initial` of a filter |
 | `OUTPUT_NEEDED` | A value reads an output outside `after` |
 | `WRONG_TYPE` | A value has another type than what it is given to, or is given to a file |
 | `WRONG_VALUE` | A fixed value is not valid for what it is given to |
@@ -80,7 +82,7 @@ The structure is checked first. The other rules are only checked when it is righ
 |---|---|
 | `SERVICE_VERSION` | The service has another version than the interface was written for |
 | `MISSING_TRANSLATION` | A text lacks one of the other languages |
-| `NO_OPTIONS` | The user must type a UUID in a form |
+| `NO_OPTIONS` | The user must type a UUID, in a form or in a filter |
 | `UNUSED_COMPONENT` | Nothing shows the component |
 | `UNREACHABLE_SCREEN` | Nothing leads to the screen |
 

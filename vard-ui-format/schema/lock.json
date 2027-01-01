@@ -1,10 +1,10 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "files": {
-    "schema/vard-ui-1.schema.json": "6d5c827b11033e63f69c0832ce2d115df6e18dcc6911751e4c10c8c47532cdd1",
-    "src/index.d.ts": "39724141011294ffbf25538a574021608b9c9b787b6efeafd9a5f6acf6e89ebe",
-    "conformance/validation/service.json": "7e09dbfc632fe62856dab9cbe38c2cd3a0c3875a5598ced282b04b0cedb0cf9c",
-    "conformance/validation/base.json": "37d16371183e68df348bebbdd56364c5ddd7de1ffbbd572c7c87470671c6bba7",
-    "conformance/validation/cases.json": "7bcc74f7438eb6eef24d1fd35937dbe4b97a39dbbd1e233614bce298e4f0773c"
+    "schema/vard-ui-1.schema.json": "0ea8e6167efdc42d9e71490f9e4c4b9d08ed5ff6da3641aff8269493dcfcca68",
+    "src/index.d.ts": "0332ef3bad5cd54e1dd33d303f66d50e8a566e3baf65a8e5dcfeacf835a57031",
+    "conformance/validation/service.json": "64a697e626e010dbe39c7028b0e9d93cdcaabad041eed2c68bc5ab6016898359",
+    "conformance/validation/base.json": "38ced3d751104b25f0404cbc3cdb281b8b90758dad345d1736eb0ec78f1fea3f",
+    "conformance/validation/cases.json": "a33e1a4b39923c3cce444d313236f1fd1252b84b3eb9c1cfe3fca0225996196f"
   }
 }

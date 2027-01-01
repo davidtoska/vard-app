@@ -15,7 +15,9 @@ export function ClinicScreen({ params }: { params: { clinic_id: string } }) {
             <List
               view={"appointment.calendar"}
               params={{ clinic_id: params.clinic_id, from: "2020-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" }}
-              filters={["status"]}
+              filters={[
+                "status",
+              ]}
               columns={[{"field":"starts_at","label":{"en":"Starts","nb":"Starter"}},{"field":"duration_minutes","label":{"en":"Minutes","nb":"Minutter"}},{"field":"status","label":{"en":"Status","nb":"Status"}},{"field":"patient.name","label":{"en":"Patient","nb":"Pasient"}},{"field":"patient.species","label":{"en":"Species","nb":"Art"}},{"field":"patient.allergies","label":{"en":"Allergies","nb":"Allergier"}},{"field":"patient.owner.name","label":{"en":"Owner","nb":"Eier"}},{"field":"patient.owner.phone","label":{"en":"Phone","nb":"Telefon"}},{"field":"vet.name","label":{"en":"Vet","nb":"Veterinær"}},{"field":"complaint","label":{"en":"Complaint","nb":"Årsak"}},{"field":"internal_note","label":{"en":"Internal note","nb":"Internt notat"}}]}
               sort={[{"field":"starts_at","dir":"desc"}]}
               density={"compact"}
@@ -64,7 +66,9 @@ export function ClinicScreen({ params }: { params: { clinic_id: string } }) {
             <List
               view={"slot.free"}
               params={{ clinic_id: params.clinic_id }}
-              filters={["before"]}
+              filters={[
+                "before",
+              ]}
               columns={[{"field":"starts_at","label":{"en":"Starts","nb":"Starter"}},{"field":"duration_minutes","label":{"en":"Minutes","nb":"Minutter"}},{"field":"vet.name","label":{"en":"Vet","nb":"Veterinær"}}]}
               sort={[{"field":"starts_at","dir":"asc"}]}
               rowActions={(row) => (
@@ -99,7 +103,10 @@ export function ClinicScreen({ params }: { params: { clinic_id: string } }) {
             <List
               view={"inventory.list"}
               params={{ clinic_id: params.clinic_id }}
-              filters={["search","low_only"]}
+              filters={[
+                "search",
+                "low_only",
+              ]}
               columns={[{"field":"sku","label":"SKU"},{"field":"name","label":{"en":"Name","nb":"Navn"}},{"field":"unit_price","label":{"en":"Unit price","nb":"Enhetspris"}},{"field":"stock","label":{"en":"In stock","nb":"På lager"}},{"field":"reorder_level","label":{"en":"Reorder at","nb":"Bestill ved"}},{"field":"controlled","label":{"en":"Controlled","nb":"Reseptpliktig"}}]}
               sort={[{"field":"name","dir":"asc"}]}
               rowActions={(row) => (
@@ -140,7 +147,10 @@ export function ClinicScreen({ params }: { params: { clinic_id: string } }) {
             <List
               view={"invoice.list"}
               params={{ clinic_id: params.clinic_id }}
-              filters={["status","due_before"]}
+              filters={[
+                "status",
+                "due_before",
+              ]}
               columns={[{"field":"number","label":{"en":"Number","nb":"Nummer"}},{"field":"status","label":{"en":"Status","nb":"Status"}},{"field":"customer.name","label":{"en":"Customer","nb":"Kunde"}},{"field":"customer.email","label":{"en":"Email","nb":"E-post"}},{"field":"total","label":{"en":"Total","nb":"Sum"}},{"field":"paid","label":{"en":"Paid","nb":"Betalt"}},{"field":"due_on","label":{"en":"Due","nb":"Forfall"}},{"field":"created_at","label":{"en":"Created","nb":"Opprettet"}}]}
               sort={[{"field":"created_at","dir":"desc"}]}
               open={(row) => ({ screen: "invoice", params: { invoice_id: at(row, "id"), clinic_id: params.clinic_id } })}

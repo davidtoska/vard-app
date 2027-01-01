@@ -6,20 +6,24 @@ import {
   createContext,
   type FormEvent,
   isValidElement,
+  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   useContext,
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   type After,
   Provider,
   type ProviderProps,
+  type Running,
   rowKey,
   useCommand,
+  useOptions,
   useRows,
   useUi,
 } from "./context.tsx";
@@ -27,31 +31,45 @@ import {
   address,
   at,
   blocked,
+  broughtLabel,
   commandBody,
   errorCode,
-  errorText,
   type FieldMeta,
+  type Filter,
+  type First,
   fieldErrors,
+  filterField,
+  filterFirst,
+  firstOf,
   formatValue,
-  fromState,
   type Go,
+  isNothing,
+  listRequest,
+  type Mistake,
   offered,
+  optionLabel,
   type Row,
   readableName,
+  relationMeta,
   type Text as TextValue,
-  toState,
+  tabKey,
+  type ViewMeta,
   viewField,
 } from "./core.ts";
-import { Icon, type Options, ValueInput } from "./inputs.tsx";
+import {
+  button,
+  type Emphasis,
+  Failure,
+  Field,
+  focusField,
+  Icon,
+  type Options,
+} from "./inputs.tsx";
 
 export type { After, Interface, ScreenDef, UiClient } from "./context.tsx";
-export type { Go, Row } from "./core.ts";
+export type { Filter, Go, Row } from "./core.ts";
 export { at } from "./core.ts";
-
-type Emphasis = "normal" | "primary" | "danger";
-
-const button = (emphasis: Emphasis = "normal", small = false) =>
-  `vui-button vui-${emphasis}${small ? " vui-small" : ""}`;
+export { Failure } from "./inputs.tsx";
 
 /** Inside a row there is little room: a form is folded until the user asks for it. */
 const InRow = createContext(false);
@@ -68,7 +86,17 @@ function languageName(tag: string): string {
 
 function Shell({ screens }: Pick<ProviderProps, "screens">) {
   const ui = useUi();
-  const Component = screens[ui.here.screen]?.component;
+  const name = ui.here.screen;
+  const Component = Object.hasOwn(screens, name) ? screens[name]!.component : undefined;
+  const place = address(ui.here);
+  // On a new screen, the keyboard and a screen reader start at its top. Not on the first one.
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(place);
+  useEffect(() => {
+    if (shown.current === place) return;
+    shown.current = place;
+    main.current?.focus();
+  }, [place]);
   return (
     <div className="vui-app">
       <header className="vui-header">
@@ -80,7 +108,7 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
             <a
               key={item.screen}
               href={address({ screen: item.screen })}
-              aria-current={ui.here.screen === item.screen ? "page" : undefined}
+              aria-current={name === item.screen ? "page" : undefined}
             >
               <Icon name={item.icon} />
               {ui.t(item.label)}
@@ -95,7 +123,7 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
             onChange={(e) => ui.setLanguage(e.target.value)}
           >
             {ui.ui.languages.map((tag) => (
-              <option key={tag} value={tag}>
+              <option key={tag} value={tag} lang={tag}>
                 {languageName(tag)}
               </option>
             ))}
@@ -103,7 +131,7 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
         )}
       </header>
       {/* A new address is a new screen: nothing the user typed follows along. */}
-      <main className="vui-main" key={address(ui.here)}>
+      <main className="vui-main" key={place} ref={main} tabIndex={-1} lang={ui.language}>
         {Component && <Component params={ui.here.params ?? {}} />}
       </main>
     </div>
@@ -133,38 +161,30 @@ export function Screen({ title, children }: { title: TextValue; children: ReactN
   );
 }
 
-// --- Errors and values --------------------------------------------------------------------------
-
-/** An error, where the request was made. It shows `detail`, and never the code or the status. */
-export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
+/** That a view is waiting, said so that a screen reader reads it too. */
+function Waiting() {
   const ui = useUi();
-  const code = errorCode(error);
   return (
-    <div className="vui-error" role="alert">
-      <span>{errorText(error, ui.words)}</span>
-      {code === "Unauthorized" && ui.onSignIn && (
-        <button type="button" className={button("normal", true)} onClick={ui.onSignIn}>
-          {ui.words.signIn}
-        </button>
-      )}
-      {code !== "Unauthorized" && retry && (
-        <button type="button" className={button("normal", true)} onClick={retry}>
-          {ui.words.tryAgain}
-        </button>
-      )}
-    </div>
+    <p className="vui-muted vui-waiting" role="status">
+      {ui.words.waiting}
+    </p>
   );
 }
+
+// --- Values -------------------------------------------------------------------------------------
 
 /** A file of a row: its name, and a way to download it when the row has its `id`. */
 function FileValue({ row, path, entity }: { row: Row; path: string; entity?: string }) {
   const ui = useUi();
   const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
   const filename = String(at(row, `${path}.filename`) ?? "");
   const parts = path.split(".");
   const field = parts.pop()!;
   const id = at(row, [...parts, "id"].join("."));
   const download = async () => {
+    if (busy) return;
+    setBusy(true);
     setError(null);
     try {
       const reply = await ui.client.files.download(entity!, String(id), field);
@@ -175,27 +195,51 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
       link.click();
       URL.revokeObjectURL(url);
     } catch (failure) {
-      setError(failure);
+      setError(failure ?? new Error("failed"));
+    } finally {
+      setBusy(false);
     }
   };
   if (typeof id !== "string" || !entity) return <>{filename}</>;
   return (
     <>
-      <button type="button" className="vui-file-link" onClick={() => void download()}>
+      <button
+        type="button"
+        className="vui-file-link"
+        disabled={busy}
+        aria-busy={busy || undefined}
+        title={ui.words.download}
+        onClick={() => void download()}
+      >
         <Icon name="download" />
         {filename}
       </button>
-      {error !== null && <Failure error={error} />}
+      {error !== null && <Failure small error={error} retry={() => void download()} />}
     </>
   );
 }
 
-function Value({ view, row, path }: { view: string; row: Row; path: string }) {
+/** A field with a choice set: the label of its option. */
+function OptionValue({ set, row, path }: { set: string; row: Row; path: string }) {
+  // The view may bring the option along. Then nothing more is asked for.
+  const brought = broughtLabel(row, path);
+  const read = useOptions(brought === null ? set : undefined);
+  if (brought !== null) return <>{brought}</>;
+  if (read.loading && !read.data) return <span aria-busy="true">…</span>;
+  return <>{optionLabel(row, path, read.data)}</>;
+}
+
+/** The value at a path in a row of a view, as plain text. */
+function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path: string }) {
   const ui = useUi();
-  const found = viewField(ui.meta.views[view], path);
+  const found = viewField(meta, path);
   const value = at(row, path);
-  if (found?.field.type === "file" && !found.field.array && value !== null) {
+  if (isNothing(value)) return null;
+  if (found?.field.type === "file" && !found.field.array) {
     return <FileValue row={row} path={path} entity={found.entity} />;
+  }
+  if (found?.field.choice_set) {
+    return <OptionValue set={found.field.choice_set} row={row} path={path} />;
   }
   return <>{formatValue(value, found?.field, ui)}</>;
 }
@@ -206,13 +250,89 @@ export interface Shown {
   label?: TextValue;
 }
 
+interface TableProps {
+  meta: ViewMeta | undefined;
+  columns: Shown[];
+  rows: Row[];
+  layout?: "table" | "cards";
+  density?: "normal" | "compact";
+  open?: (row: Row) => Go;
+  rowActions?: (row: Row) => ReactNode;
+  /** The rows are from the answer before, and a new one is on its way. */
+  busy?: boolean;
+  /** The id of the text that names the table. */
+  labelledBy?: string;
+}
+
+/** Rows as a table: a column for each field, and the label of the column with each value. */
+function Table(props: TableProps) {
+  const ui = useUi();
+  const { meta, columns, layout = "table", density = "normal" } = props;
+  const label = (column: Shown) => (column.label ? ui.t(column.label) : readableName(column.field));
+  return (
+    <table
+      className={`vui-table vui-${layout} vui-${density}`}
+      aria-busy={props.busy || undefined}
+      aria-labelledby={props.labelledBy}
+    >
+      <thead>
+        <tr>
+          {columns.map((column, place) => (
+            <th key={`${place} ${column.field}`} scope="col">
+              {label(column)}
+            </th>
+          ))}
+          {props.rowActions && (
+            <th scope="col">
+              <span className="vui-hidden">{ui.words.actions}</span>
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {props.rows.map((row, index) => {
+          const to = props.open?.(row);
+          return (
+            <tr key={rowKey(row, index)}>
+              {columns.map((column, place) => {
+                const value = <Value meta={meta} row={row} path={column.field} />;
+                // The text of the first column opens the row. A row without one, or with a file
+                // there, is opened by a link of its own: every row can be opened.
+                const opens = place === 0 && offered(to);
+                const plain =
+                  !isNothing(at(row, column.field)) &&
+                  viewField(meta, column.field)?.field.type !== "file";
+                return (
+                  <td key={`${place} ${column.field}`} data-label={label(column)}>
+                    {opens && plain ? <a href={address(to)}>{value}</a> : value}
+                    {opens && !plain && (
+                      <a className="vui-open" href={address(to)}>
+                        {ui.words.open}
+                      </a>
+                    )}
+                  </td>
+                );
+              })}
+              {props.rowActions && (
+                <td className="vui-actions">
+                  <InRow.Provider value={true}>{props.rowActions(row)}</InRow.Provider>
+                </td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 // --- list ---------------------------------------------------------------------------------------
 
 export interface ListProps {
   view: string;
   params?: Record<string, unknown>;
-  /** Params of the view that the user may set. */
-  filters?: string[];
+  /** Params of the view that the user may set: the name of one, or more about it. */
+  filters?: (string | Filter)[];
   columns: Shown[];
   sort?: { field: string; dir: "asc" | "desc" }[];
   layout?: "table" | "cards";
@@ -223,96 +343,95 @@ export interface ListProps {
   empty?: TextValue;
 }
 
+/** A value a little after it was set, so that a view is not asked for each letter. */
+function useLater<T>(value: T, ms: number): T {
+  const [late, setLate] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return late;
+}
+
 export function List(props: ListProps) {
   const ui = useUi();
   const id = useId();
-  const { columns, filters = [], layout = "table", density = "normal" } = props;
-  // A filter can always be emptied, and an empty filter is not sent.
-  const filterField = (name: string): FieldMeta => ({
-    ...(ui.meta.views[props.view]?.params[name] ?? { type: "string" }),
-    nullable: true,
-  });
-  const [states, setStates] = useState<Row>(() =>
-    Object.fromEntries(filters.map((name) => [name, toState(null, filterField(name))])),
+  const meta = Object.hasOwn(ui.meta.views, props.view) ? ui.meta.views[props.view] : undefined;
+  const given = JSON.stringify(props.filters ?? []);
+  const filters = useMemo(
+    () =>
+      (JSON.parse(given) as (string | Filter)[]).map((filter) =>
+        typeof filter === "string" ? { param: filter } : filter,
+      ),
+    [given],
   );
-  const request = useMemo(() => {
-    const params: Row = { ...props.params };
-    for (const name of filters) {
-      const sent = fromState(states[name], filterField(name));
-      const none = !("value" in sent) || (Array.isArray(sent.value) && sent.value.length === 0);
-      if (!none) params[name] = sent.value;
-    }
-    return { params, ...(props.sort ? { sort_by: props.sort } : {}) };
-  }, [JSON.stringify([props.params, props.sort, states])]);
-  const rows = useRows(props.view, request);
-  const label = (column: Shown) => (column.label ? ui.t(column.label) : readableName(column.field));
+  // A filter with `initial` is set from the first request.
+  const [first] = useState(() => filterFirst(meta, filters));
+  const [states, setStates] = useState<Row>(() =>
+    Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
+  );
+  const applied = useLater(states, 250);
+  const asked = { params: props.params, filters, sort: props.sort };
+  const { request, errors } = listRequest(meta, asked, applied, first);
+  // What the user typed is not a value, or a param the view needs is empty: the view is not asked.
+  const stopped = Object.keys(errors).length > 0;
+  const rows = useRows(props.view, request, stopped);
 
   return (
     <div className="vui-list">
       {filters.length > 0 && (
         <div className="vui-filters">
-          {filters.map((name) => (
-            <div key={name} className="vui-field">
-              <label htmlFor={`${id}-${name}`}>{readableName(name)}</label>
-              <ValueInput
-                id={`${id}-${name}`}
-                field={filterField(name)}
-                state={states[name]}
-                onChange={(state) => setStates((now) => ({ ...now, [name]: state }))}
+          {filters.map((filter) => {
+            const error = errors[filter.param];
+            return (
+              <Field
+                key={filter.param}
+                id={`${id}-${filter.param}`}
+                label={filter.label ? ui.t(filter.label) : readableName(filter.param)}
+                field={filterField(meta, filter.param).field}
+                state={states[filter.param]}
+                onChange={(state) => setStates((now) => ({ ...now, [filter.param]: state }))}
+                options={filter.options}
+                errors={error ? [ui.words[error]] : []}
+                announce
               />
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
-      {rows.state === "waiting" && (
-        <p className="vui-muted" role="status">
-          {ui.words.waiting}
-        </p>
-      )}
-      {rows.state === "error" && <Failure error={rows.error} retry={rows.retry} />}
-      {rows.state === "empty" && (
-        <p className="vui-muted">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>
-      )}
-      {rows.state === "rows" && (
-        <table className={`vui-table vui-${layout} vui-${density}`}>
-          <thead>
-            <tr>
-              {columns.map((column) => (
-                <th key={column.field} scope="col">
-                  {label(column)}
-                </th>
-              ))}
-              {props.rowActions && <td />}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.rows.map((row, index) => {
-              const to = props.open?.(row);
-              return (
-                <tr key={rowKey(row, index)}>
-                  {columns.map((column, place) => {
-                    const value = <Value view={props.view} row={row} path={column.field} />;
-                    return (
-                      <td key={column.field} data-label={label(column)}>
-                        {place === 0 && offered(to) ? <a href={address(to)}>{value}</a> : value}
-                      </td>
-                    );
-                  })}
-                  {props.rowActions && (
-                    <td className="vui-actions">
-                      <InRow.Provider value={true}>{props.rowActions(row)}</InRow.Provider>
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {rows.hasMore && (
-        <button type="button" className={button()} disabled={rows.loadingMore} onClick={rows.more}>
-          {ui.words.more}
-        </button>
+      {!stopped && (
+        <>
+          {(rows.state === "waiting" || rows.asking) && <Waiting />}
+          {rows.state === "error" && <Failure error={rows.error} retry={rows.retry} />}
+          {rows.state === "empty" && (
+            <p className="vui-muted">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>
+          )}
+          {rows.state === "rows" && (
+            <Table
+              meta={meta}
+              columns={props.columns}
+              rows={rows.rows}
+              layout={props.layout}
+              density={props.density}
+              open={props.open}
+              rowActions={props.rowActions}
+              busy={rows.asking}
+            />
+          )}
+          {/* The rows that are shown stay when the next page could not be read. */}
+          {rows.moreError !== null && <Failure error={rows.moreError} retry={rows.more} />}
+          {rows.hasMore && rows.moreError === null && (
+            <button
+              type="button"
+              className={button()}
+              disabled={rows.loadingMore || rows.asking}
+              aria-busy={rows.loadingMore || undefined}
+              onClick={rows.more}
+            >
+              {ui.words.more}
+            </button>
+          )}
+        </>
       )}
     </div>
   );
@@ -320,42 +439,86 @@ export function List(props: ListProps) {
 
 // --- detail -------------------------------------------------------------------------------------
 
+/** The rows of a relation to many rows that the view brings along with the row. */
+export interface Related {
+  relation: string;
+  title?: TextValue;
+  columns: Shown[];
+  empty?: TextValue;
+}
+
 export interface DetailProps {
   view: string;
   params?: Record<string, unknown>;
   fields: Shown[];
+  rows?: Related[];
   actions?: (row: Row) => ReactNode;
   missing?: TextValue;
+}
+
+/** One table of `rows`: all the rows the view returned, in the order it gave them. */
+function RelatedRows({
+  view,
+  row,
+  table,
+}: {
+  view: ViewMeta | undefined;
+  row: Row;
+  table: Related;
+}) {
+  const ui = useUi();
+  const id = useId();
+  const found = at(row, table.relation);
+  const rows = Array.isArray(found) ? (found as Row[]) : [];
+  return (
+    <section className="vui-related">
+      {table.title && <h3 id={id}>{ui.t(table.title)}</h3>}
+      {rows.length === 0 ? (
+        <p className="vui-muted">{table.empty ? ui.t(table.empty) : ui.words.noRows}</p>
+      ) : (
+        <Table
+          meta={relationMeta(view, table.relation)}
+          columns={table.columns}
+          rows={rows}
+          labelledBy={table.title ? id : undefined}
+        />
+      )}
+    </section>
+  );
 }
 
 /** The first row the view returns, with a label for each field. */
 export function Detail(props: DetailProps) {
   const ui = useUi();
+  const meta = Object.hasOwn(ui.meta.views, props.view) ? ui.meta.views[props.view] : undefined;
   const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 });
   const row = rows.rows[0];
-  if (rows.state === "waiting") {
-    return (
-      <p className="vui-muted" role="status">
-        {ui.words.waiting}
-      </p>
-    );
-  }
+  if (rows.state === "waiting") return <Waiting />;
   if (rows.state === "error") return <Failure error={rows.error} retry={rows.retry} />;
   if (!row) {
-    return <p className="vui-muted">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>;
+    return (
+      <>
+        {rows.asking && <Waiting />}
+        <p className="vui-muted">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>
+      </>
+    );
   }
   return (
-    <div className="vui-detail">
+    <div className="vui-detail" aria-busy={rows.asking || undefined}>
+      {rows.asking && <Waiting />}
       <dl>
-        {props.fields.map((shown) => (
-          <div key={shown.field}>
+        {props.fields.map((shown, place) => (
+          <div key={`${place} ${shown.field}`}>
             <dt>{shown.label ? ui.t(shown.label) : readableName(shown.field)}</dt>
             <dd>
-              <Value view={props.view} row={row} path={shown.field} />
+              <Value meta={meta} row={row} path={shown.field} />
             </dd>
           </div>
         ))}
       </dl>
+      {(props.rows ?? []).map((table) => (
+        <RelatedRows key={table.relation} view={meta} row={row} table={table} />
+      ))}
       {props.actions && (
         <div className="vui-actions">
           <InRow.Provider value={true}>{props.actions(row)}</InRow.Provider>
@@ -365,13 +528,80 @@ export function Detail(props: DetailProps) {
   );
 }
 
+// --- confirm ------------------------------------------------------------------------------------
+
+interface ConfirmProps {
+  /** What the user asked for: the label of the action, or the button of the form. */
+  title: string;
+  text: string;
+  emphasis?: Emphasis;
+  onYes(): void;
+  onNo(): void;
+}
+
+/**
+ * The question of an action or a form with `confirm`. The keyboard is moved into it, to the answer
+ * that changes nothing, and back to where it was when the user has answered. Escape answers no.
+ */
+function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
+  const ui = useUi();
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const no = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const before = document.activeElement;
+    if (element && !element.open) {
+      if (typeof element.showModal === "function") element.showModal();
+      else element.setAttribute("open", "");
+    }
+    no.current?.focus();
+    return () => {
+      if (element?.open && typeof element.close === "function") element.close();
+      if (before instanceof HTMLElement) before.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="vui-confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-text`}
+      onCancel={(event) => {
+        event.preventDefault();
+        onNo();
+      }}
+    >
+      <h2 id={`${id}-title`}>{title}</h2>
+      <p id={`${id}-text`}>{text}</p>
+      <div className="vui-actions">
+        <button ref={no} type="button" className={button("normal")} onClick={onNo}>
+          {ui.words.cancel}
+        </button>
+        <button type="button" className={button(emphasis ?? "primary")} onClick={onYes}>
+          {ui.words.confirm}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** The error of a command, where the user asked for it. Only a request without an answer is tried again. */
+function CommandFailure({ running }: { running: Running }) {
+  if (running.error === null) return null;
+  const retry = errorCode(running.error) === null ? () => void running.retry() : undefined;
+  return <Failure error={running.error} retry={retry} />;
+}
+
 // --- form ---------------------------------------------------------------------------------------
 
 export interface FormField {
   input: string;
   label?: TextValue;
   help?: TextValue;
-  /** The value the field starts with. */
+  /** The value the field starts with. Without the key, it starts with the default of the input. */
   initial?: unknown;
   options?: Options;
 }
@@ -383,114 +613,153 @@ export interface FormProps {
   /** Values for the inputs the user does not fill in. */
   values?: Record<string, unknown>;
   submit?: TextValue;
+  /** A text the user must agree to before the command runs. */
+  confirm?: TextValue;
   emphasis?: Emphasis;
   after?: After;
+}
+
+interface Filled {
+  first: Record<string, First>;
+  states: Row;
 }
 
 export function Form(props: FormProps) {
   const ui = useUi();
   const id = useId();
   const folded = useContext(InRow);
-  const inputs = ui.meta.commands[props.command]?.input ?? {};
-  const fieldOf = (name: string): FieldMeta => inputs[name] ?? { type: "string" };
-  const first = () =>
-    Object.fromEntries(
-      props.fields.map((f) => [f.input, toState(f.initial ?? null, fieldOf(f.input))]),
+  const known = Object.hasOwn(ui.meta.commands, props.command);
+  const inputs = known ? ui.meta.commands[props.command]!.input : {};
+  const fieldOf = (name: string): FieldMeta =>
+    Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
+  const start = (): Filled => {
+    const first = Object.fromEntries(
+      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
     );
-  const [states, setStates] = useState<Row>(first);
-  const [mistakes, setMistakes] = useState<Record<string, "invalidJson" | "invalidValue">>({});
+    const states = Object.fromEntries(Object.entries(first).map(([name, f]) => [name, f.state]));
+    return { first, states };
+  };
+  const [filled, setFilled] = useState(start);
+  const [mistakes, setMistakes] = useState<Record<string, Mistake>>({});
+  const [uploading, setUploading] = useState(0);
+  const [asking, setAsking] = useState<Row | null>(null);
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(false);
+  const [checked, setChecked] = useState(0);
   // After a command that went well, the form is shown again with its first values. Until the user
   // types, they follow the row: a form that stays after a save shows what was saved, and not what
   // the row held before it.
   const [touched, setTouched] = useState(false);
   const running = useCommand(props.command, props.after, () => {
     setTouched(false);
-    setStates(first());
+    setFilled(start());
+    setOpen(false);
   });
-  const initials = JSON.stringify(props.fields.map((f) => f.initial ?? null));
-  // first() only reads what initials holds.
+  const firsts = JSON.stringify(props.fields.map((field) => firstOf(fieldOf(field.input), field)));
   useEffect(() => {
-    if (!touched) setStates(first());
-  }, [initials, touched]);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const { body, errors } = commandBody(inputs, props.values, states);
-    setMistakes(errors);
-    if (Object.keys(errors).length === 0) void running.send(body);
-  };
+    if (!touched) setFilled(start());
+  }, [firsts, touched]);
 
   const code = errorCode(running.error);
   const invalid = code === "ValidationError" ? fieldErrors(running.error) : [];
   const shownInputs = new Set(props.fields.map((f) => f.input));
   const others = invalid.filter((e) => !shownInputs.has(e.field));
   const label = props.submit ? ui.t(props.submit) : ui.words.submit;
+  const messagesOf = (input: string) => {
+    const messages = invalid.filter((e) => e.field === input).map((e) => String(e.message));
+    const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
+    return mistake ? [...messages, ui.words[mistake]] : messages;
+  };
+
+  // The keyboard is moved to the first field with an error: after a check here, and after the
+  // answer of the service.
+  const wrong = props.fields.find((field) => messagesOf(field.input).length > 0)?.input;
+  useEffect(() => {
+    if (wrong !== undefined) focusField(`${id}-${wrong}`);
+  }, [checked, running.error]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    // Nothing is sent while a file is on its way, or while the request before runs.
+    if (running.busy || uploading > 0 || blocked(inputs, props.values)) return;
+    const { body, errors } = commandBody(inputs, props.values, filled.states, filled.first);
+    setMistakes(errors);
+    setChecked((n) => n + 1);
+    if (Object.keys(errors).length > 0) return;
+    if (props.confirm) setAsking(body);
+    else void running.send(body);
+  };
+  const change = (input: string, state: unknown) => {
+    setTouched(true);
+    setFilled((now) => ({ ...now, states: { ...now.states, [input]: state } }));
+    setMistakes(({ [input]: _, ...rest }) => rest);
+  };
 
   const form = (
-    <form className="vui-form" onSubmit={submit} noValidate>
-      {props.title && !folded && <h2>{ui.t(props.title)}</h2>}
-      {props.fields.map((field) => {
-        const name = `${id}-${field.input}`;
-        const messages = invalid.filter((e) => e.field === field.input).map((e) => e.message);
-        const mistake = mistakes[field.input];
-        if (mistake) messages.push(ui.words[mistake]);
-        return (
-          <div key={field.input} className="vui-field">
-            <label htmlFor={name}>
-              {field.label ? ui.t(field.label) : readableName(field.input)}
-            </label>
-            <ValueInput
-              id={name}
-              field={fieldOf(field.input)}
-              state={states[field.input]}
-              onChange={(state) => {
-                setTouched(true);
-                setStates((now) => ({ ...now, [field.input]: state }));
-              }}
-              options={field.options}
-              upload={{ command: props.command, input: field.input }}
-              describedBy={field.help ? `${name}-help` : undefined}
-            />
-            {field.help && (
-              <span id={`${name}-help`} className="vui-muted">
-                {ui.t(field.help)}
-              </span>
-            )}
-            {messages.map((message) => (
-              <span key={message} className="vui-field-error" role="alert">
-                {message}
-              </span>
+    <>
+      <form className="vui-form" onSubmit={submit} noValidate aria-busy={running.busy || undefined}>
+        {props.title && !folded && <h2>{ui.t(props.title)}</h2>}
+        {props.fields.map((field) => (
+          <Field
+            key={field.input}
+            id={`${id}-${field.input}`}
+            label={field.label ? ui.t(field.label) : readableName(field.input)}
+            help={field.help ? ui.t(field.help) : undefined}
+            errors={messagesOf(field.input)}
+            field={fieldOf(field.input)}
+            state={filled.states[field.input]}
+            onChange={(state) => change(field.input, state)}
+            options={field.options}
+            upload={{ command: props.command, input: field.input }}
+            onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
+          />
+        ))}
+        {others.length > 0 && (
+          <ul className="vui-error" role="alert">
+            {others.map((e, index) => (
+              <li key={`${index} ${e.field}`}>{String(e.message)}</li>
             ))}
-          </div>
-        );
-      })}
-      {others.length > 0 && (
-        <ul className="vui-error" role="alert">
-          {others.map((e) => (
-            <li key={`${e.field} ${e.message}`}>{e.message}</li>
-          ))}
-        </ul>
+          </ul>
+        )}
+        {code !== "ValidationError" && <CommandFailure running={running} />}
+        {code === "ValidationError" && invalid.length === 0 && <Failure error={running.error} />}
+        <button
+          type="submit"
+          className={button(props.emphasis)}
+          disabled={running.busy || uploading > 0 || blocked(inputs, props.values)}
+        >
+          {label}
+        </button>
+      </form>
+      {asking && props.confirm && (
+        <Confirm
+          title={props.title ? ui.t(props.title) : label}
+          text={ui.t(props.confirm)}
+          emphasis={props.emphasis}
+          onNo={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void running.send(asking);
+          }}
+        />
       )}
-      {running.error !== null && code !== "ValidationError" && (
-        <Failure error={running.error} retry={code === null ? running.retry : undefined} />
-      )}
-      {code === "ValidationError" && invalid.length === 0 && <Failure error={running.error} />}
-      <button
-        type="submit"
-        className={button(props.emphasis)}
-        disabled={running.busy || blocked(inputs, props.values)}
-      >
-        {label}
-      </button>
-    </form>
+    </>
   );
   if (!folded) return form;
+  // A folded form asks for nothing, such as the rows to choose from, before it is opened.
   return (
-    <details className="vui-fold">
+    <details
+      className="vui-fold"
+      open={open}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        if (event.currentTarget.open) setSeen(true);
+      }}
+    >
       <summary className={button(props.emphasis, true)}>
         {props.title ? ui.t(props.title) : label}
       </summary>
-      {form}
+      {(seen || open) && form}
     </details>
   );
 }
@@ -511,40 +780,36 @@ export interface ActionProps {
 export function Action(props: ActionProps) {
   const ui = useUi();
   const folded = useContext(InRow);
-  const inputs = ui.meta.commands[props.command]?.input ?? {};
+  const known = Object.hasOwn(ui.meta.commands, props.command);
+  const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const [asking, setAsking] = useState(false);
   const running = useCommand(props.command, props.after);
-  const code = errorCode(running.error);
   const run = () => {
     setAsking(false);
     void running.send(commandBody(inputs, props.values).body);
   };
   return (
     <span className="vui-action">
-      {asking ? (
-        <span className="vui-confirm" role="alertdialog" aria-label={ui.t(props.label)}>
-          {ui.t(props.confirm!)}
-          <button type="button" className={button(props.emphasis ?? "primary", true)} onClick={run}>
-            {ui.words.confirm}
-          </button>
-          <button type="button" className={button("normal", true)} onClick={() => setAsking(false)}>
-            {ui.words.cancel}
-          </button>
-        </span>
-      ) : (
-        <button
-          type="button"
-          className={button(props.emphasis, folded)}
-          disabled={running.busy || blocked(inputs, props.values)}
-          onClick={() => (props.confirm ? setAsking(true) : run())}
-        >
-          <Icon name={props.icon} />
-          {ui.t(props.label)}
-        </button>
+      <button
+        type="button"
+        className={button(props.emphasis, folded)}
+        disabled={running.busy || blocked(inputs, props.values)}
+        aria-busy={running.busy || undefined}
+        onClick={() => (props.confirm ? setAsking(true) : run())}
+      >
+        <Icon name={props.icon} />
+        {ui.t(props.label)}
+      </button>
+      {asking && props.confirm && (
+        <Confirm
+          title={ui.t(props.label)}
+          text={ui.t(props.confirm)}
+          emphasis={props.emphasis}
+          onYes={run}
+          onNo={() => setAsking(false)}
+        />
       )}
-      {running.error !== null && (
-        <Failure error={running.error} retry={code === null ? running.retry : undefined} />
-      )}
+      <CommandFailure running={running} />
     </span>
   );
 }
@@ -572,18 +837,34 @@ export function Tab({ children }: { title: TextValue; children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** A group with the layout `tabs`: one child is shown at a time. */
+/**
+ * A group with the layout `tabs`: one child is shown at a time. A tab that has been shown stays
+ * as it is when another one is shown, with what the user typed in it. The arrow keys, Home and
+ * End move between the tabs.
+ */
 export function Tabs({ title, children }: { title?: TextValue; children: ReactNode }) {
   const ui = useUi();
   const id = useId();
   const [open, setOpen] = useState(0);
+  const [seen, setSeen] = useState<readonly number[]>([0]);
   const tabs = Children.toArray(children).filter(isValidElement) as ReactElement<{
     title: TextValue;
   }>[];
+  const show = (index: number) => {
+    setOpen(index);
+    setSeen((now) => (now.includes(index) ? now : [...now, index]));
+  };
+  const onKey = (event: KeyboardEvent, index: number) => {
+    const to = tabKey(event.key, index, tabs.length);
+    if (to === null) return;
+    event.preventDefault();
+    show(to);
+    document.getElementById(`${id}-tab-${to}`)?.focus();
+  };
   return (
     <section className="vui-group">
-      {title && <h2>{ui.t(title)}</h2>}
-      <div className="vui-tabs" role="tablist">
+      {title && <h2 id={`${id}-title`}>{ui.t(title)}</h2>}
+      <div className="vui-tabs" role="tablist" aria-labelledby={title ? `${id}-title` : undefined}>
         {tabs.map((tab, index) => (
           <button
             key={tab.key}
@@ -591,16 +872,26 @@ export function Tabs({ title, children }: { title?: TextValue; children: ReactNo
             role="tab"
             id={`${id}-tab-${index}`}
             aria-selected={index === open}
-            aria-controls={`${id}-panel`}
-            onClick={() => setOpen(index)}
+            aria-controls={`${id}-panel-${index}`}
+            tabIndex={index === open ? 0 : -1}
+            onClick={() => show(index)}
+            onKeyDown={(event) => onKey(event, index)}
           >
             {ui.t(tab.props.title)}
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${open}`}>
-        {tabs[open]}
-      </div>
+      {tabs.map((tab, index) => (
+        <div
+          key={tab.key}
+          role="tabpanel"
+          id={`${id}-panel-${index}`}
+          aria-labelledby={`${id}-tab-${index}`}
+          hidden={index !== open}
+        >
+          {seen.includes(index) && tab}
+        </div>
+      ))}
     </section>
   );
 }

@@ -16,7 +16,9 @@ export function ProjectScreen({ params }: { params: { project_id: string } }) {
         <List
           view={"task.list"}
           params={{ project_id: params.project_id }}
-          filters={["status"]}
+          filters={[
+            "status",
+          ]}
           columns={[{"field":"title","label":{"en":"Task","nb":"Oppgave"}},{"field":"status","label":{"en":"Status","nb":"Status"}},{"field":"due_on","label":{"en":"Due","nb":"Frist"}},{"field":"assignee.name","label":{"en":"Assignee","nb":"Ansvarlig"}},{"field":"cost","label":{"en":"Cost","nb":"Kostnad"}}]}
           sort={[{"field":"due_on","dir":"asc"}]}
           density={"compact"}
