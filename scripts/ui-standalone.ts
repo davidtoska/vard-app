@@ -35,6 +35,11 @@ const spec = join(out, "vard-ui-spec");
 const pack = JSON.parse(readFileSync(join(spec, "package.json"), "utf8"));
 pack.dependencies["vard-ui-format"] = `github:davidtoska/vard-ui-format#v${pack.version}`;
 writeFileSync(join(spec, "package.json"), `${JSON.stringify(pack, null, 2)}\n`);
+// pnpm only builds a package from GitHub that is named with its whole address, as it is here.
+const allowed = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8")
+  .replaceAll("\r\n", "\n")
+  .match(/onlyBuiltDependencies:\n(?: {2}- .*\n?)+/)![0]
+  .trimEnd();
 const biome = JSON.parse(readFileSync(join(root, "biome.json"), "utf8"));
 biome.files.includes = [
   "src/**",
@@ -48,7 +53,7 @@ biome.files.includes = [
 writeFileSync(join(spec, "biome.json"), `${JSON.stringify(biome, null, 2)}\n`);
 writeFileSync(
   join(spec, "pnpm-workspace.yaml"),
-  `packages:\n  - .\nonlyBuiltDependencies:\n  - vard-spec\n${
+  `packages:\n  - .\n${allowed}\n${
     // Until the tag is there, the format is the folder beside this one.
     release ? "" : "overrides:\n  vard-ui-format: file:../vard-ui-format\n"
   }`,
