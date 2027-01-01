@@ -14,13 +14,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadApp } from "vard-format/conformance/runner.js";
-import { createTestApp, ok } from "../examples/tasks/gen/testing.ts";
-import { handlersWithoutCommand, outOfDate, writeApp } from "../src/cli.ts";
-import { generate, handlerPath, InvalidDocument, testPath } from "../src/generate.ts";
+import { handlersWithoutCommand, main, outOfDate, withStart, writeApp } from "../src/cli.ts";
+import { generate, handlerPath, InvalidDocument, startFiles, testPath } from "../src/generate.ts";
+import { createTestApp, ok } from "./fixtures/tasks/gen/testing.ts";
 
 const staff = loadApp("staff", "app");
 const root = fileURLToPath(new URL("..", import.meta.url));
-const taskhub = JSON.parse(readFileSync(join(root, "examples/taskhub/vard.json"), "utf8"));
+const taskhub = JSON.parse(readFileSync(join(root, "test/fixtures/taskhub/vard.json"), "utf8"));
 
 test("a document that is not valid is never generated from", () => {
   const broken = structuredClone(staff);
@@ -34,7 +34,7 @@ test("handlers are in folders by group", () => {
 });
 
 test("gen/ is written again, and everything else only once", () => {
-  const out = mkdtempSync(join(tmpdir(), "vard-gen-"));
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
     const files = generate(staff, { scaffold: true });
     assert.deepEqual(outOfDate(out, files).length > 0, true);
@@ -146,7 +146,7 @@ test("gen/meta.ts holds names and types, and no rule", () => {
 });
 
 test("a handler that no command uses is found, and other files are left alone", () => {
-  const out = mkdtempSync(join(tmpdir(), "vard-gen-"));
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
     const files = generate(staff);
     writeApp(out, files);
@@ -206,7 +206,7 @@ test("a handler draft emits what it has the values for, and leaves the rest as l
 });
 
 test("a first test is written with a new handler, and is not missed later", () => {
-  const out = mkdtempSync(join(tmpdir(), "vard-gen-"));
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
     // Only an app with tests of its own gets them.
     assert.deepEqual(generate(staff).alongside, {});
@@ -256,4 +256,89 @@ test("the drafts of a new app compile, and its first tests do not fail the run",
   } finally {
     rmSync(out, { recursive: true });
   }
+});
+
+test("vard-app new starts an app, and gen takes it from a service to screens in the order of the steps", () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const fixture = (file: string) => readFileSync(join(root, "test/fixtures/tasks", file), "utf8");
+  const quiet = (run: () => number) => {
+    const { log, error } = console;
+    console.log = console.error = () => {};
+    try {
+      return run();
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+  try {
+    assert.equal(
+      quiet(() => main(["new", out])),
+      0,
+    );
+    for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore", ".npmrc"]) {
+      assert.ok(existsSync(join(out, file)), file);
+    }
+    // Nothing is generated before there is a service, and the answer says what to write.
+    assert.equal(
+      quiet(() => main(["gen", out])),
+      2,
+    );
+
+    // Steps 1 to 3: the service, and then the server around it. Nothing of the browser yet.
+    writeFileSync(join(out, "service.vard.ts"), fixture("service.vard.ts"));
+    assert.equal(
+      quiet(() => main(["gen", out])),
+      0,
+    );
+    assert.ok(existsSync(join(out, "gen/app.ts")));
+    assert.ok(existsSync(join(out, "service.ts")));
+    assert.equal(existsSync(join(out, "web")), false);
+    assert.equal(
+      quiet(() => main(["check", out])),
+      0,
+    );
+
+    // Steps 5 to 7: the screens, and web/ with them.
+    writeFileSync(join(out, "interface.vard-ui.ts"), fixture("interface.vard-ui.ts"));
+    assert.equal(
+      quiet(() => main(["check", out])),
+      1,
+    );
+    assert.equal(
+      quiet(() => main(["gen", out])),
+      0,
+    );
+    assert.match(readFileSync(join(out, "web/App.tsx"), "utf8"), /gen\/ui\/app\.tsx/);
+    assert.equal(
+      quiet(() => main(["check", out])),
+      0,
+    );
+
+    // The start files are never written again.
+    assert.equal(
+      quiet(() => main(["new", out])),
+      2,
+    );
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("a package.json that is there keeps what it has, and gets what an app needs", () => {
+  const init = JSON.stringify({
+    name: "my-app",
+    version: "3.0.0",
+    scripts: { test: 'echo "Error: no test specified" && exit 1', start: "node server.js" },
+    devDependencies: { "vard-app": "github:davidtoska/vard-app", typescript: "^6.0.0" },
+  });
+  const after = JSON.parse(withStart(init, startFiles("other", "0.1.0")["package.json"]!));
+  assert.deepEqual([after.name, after.version, after.type], ["my-app", "3.0.0", "module"]);
+  assert.equal(after.scripts.gen, "vard-app gen");
+  assert.equal(after.scripts.start, "node server.js");
+  assert.match(after.scripts.test, /^node --test/);
+  assert.equal(after.devDependencies["vard-app"], "github:davidtoska/vard-app");
+  assert.equal(after.devDependencies.typescript, "^6.0.0");
+  assert.ok(after.devDependencies["vard-spec"]);
+  assert.ok(after.dependencies.hono);
 });

@@ -1,5 +1,7 @@
 # What we have learned
 
+> The apps these notes name were removed on 1 January 2027, to build everything again from an empty repository. They are in the history: `git show 6010b08:examples/`.
+
 Notes from the sessions between 30 December 2026 and 1 January 2027, in which the generator, six applications and the two packages for user interfaces were built. Each point says where it stands: **fixed**, **filed**, **open** or **decided**. The two longer notes from vard 0.1.1 are in the git history: `git show e868f2c:docs/hardening-enterprise.md` and `git show e868f2c:docs/feedback-vard-0.1.1.md`. What comes next is in the [roadmap](roadmap.md).
 
 ## The short version
@@ -12,7 +14,7 @@ Notes from the sessions between 30 December 2026 and 1 January 2027, in which th
 
 ## Three apps from the documentation alone
 
-On 1 January 2027 three agents each got one task and only the documentation of the four libraries: write [`library`](../examples/library) and [`helpdesk`](../examples/helpdesk) from nothing, and write the interface of [`vetclinic`](../examples/vetclinic), a service the agent had not seen. They were told to make mistakes on purpose, and to write down every time the documentation was not enough.
+On 1 January 2027 three agents each got one task and only the documentation of the four libraries: write `library` and `helpdesk` from nothing, and write the interface of `vetclinic`, a service the agent had not seen. They were told to make mistakes on purpose, and to write down every time the documentation was not enough.
 
 | | library | helpdesk | vetclinic |
 |---|---|---|---|

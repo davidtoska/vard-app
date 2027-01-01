@@ -16,6 +16,6 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src", "runtime", "ui-react", "scripts", "test", "examples"],
+  "include": ["src", "runtime", "ui-react", "scripts", "test"],
   "exclude": ["**/dist", "node_modules"]
 }

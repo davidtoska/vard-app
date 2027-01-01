@@ -3,8 +3,8 @@
 ## Order
 
 1. ~~**A generator for vard/1** that passes the [HTTP tests](https://github.com/davidtoska/vard-format/tree/main/conformance) on a database.~~ Done for SQLite.
-2. ~~**A generator of screens** from a vard-ui/1 document.~~ Done for React: `vard-gen --ui`.
-3. **A real application** built on it. The six larger `srv/1` apps are the candidates: `git show 6d14e68:examples/`.
+2. ~~**A generator of screens** from a vard-ui/1 document.~~ Done for React: `vard-app gen`.
+3. **A real application** built on it. The six larger `srv/1` apps are the candidates: `git show 6d14e68:examples/`. The six apps that were built on vard/1 are in `git show 6010b08:examples/`.
 4. **Themes:** CSS, icons and fonts. Today the look is the values at the top of `ui-react/ui.css`, which an app can give other values in its own style sheet. Whether that list is the fixed interface for themes is not decided.
 5. **1.0.0 of the four libraries**, which freezes the formats.
 

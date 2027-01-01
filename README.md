@@ -1,47 +1,67 @@
-# vard-gen
+# vard-app
 
-Generates complete full-stack applications from a [vard/1](https://github.com/davidtoska/vard-format) document: SQLite database, **Hono** HTTP server, typed handlers, a typed browser client, **React** hooks with automatic view invalidation, a starter Vite + React UI, and test tools. You write the spec and the handlers. Everything about who may read and change what comes from the document.
+From an idea to an application. You describe the service and its screens, and vard-app makes the rest: a **Node.js** server on **SQLite** with **Hono**, typed handlers, a typed client for the browser, and screens in **React**.
 
-It builds on four packages, installed from GitHub at a tag:
+The stack is chosen for you. That is the point: the one who needs an app, often an AI, has less to think about, and what is hard is kept out of the way.
+
+> **Status: a first draft.** The formats it builds on are being frozen. The generated apps pass all 133 HTTP tests of vard-format, see [what that covers](#conformance).
+
+## The principle
+
+**The safe way is the easy way.** Nothing is visible and nothing can be changed unless the service says so. The types show the author what a command may do, and a mistake shows while the code is written. The types are a railing, not a cage.
+
+## Start an app
+
+You need Node.js 22.18 or newer, and pnpm.
+
+```sh
+mkdir my-app && cd my-app
+pnpm init
+pnpm add -D github:davidtoska/vard-app
+pnpm vard-app new        # the packages an app needs, and AGENTS.md: the guide of the app
+pnpm install
+```
+
+Then you write in four places, in this order, and run `pnpm gen` after the first and the third:
+
+| | You write | In |
+|---|---|---|
+| 1 | The data, the views, the commands, and who may see and do what | `service.vard.ts` |
+| 2 | What each command does, and tests of it | `src/handlers/`, `test/` |
+| 3 | The screens | `interface.vard-ui.ts` |
+| 4 | The look | `web/styles.css` |
+
+```sh
+pnpm gen        # checks the service and the screens, and writes everything generated
+pnpm check      # generated files up to date, types, tests
+pnpm dev:api    # the server, on port 3000
+pnpm dev:web    # the screens, on port 5173
+```
+
+The eight steps behind this, what is written when, and where a change starts are in [the workflow](docs/workflow.md).
+
+## The command
+
+```
+vard-app new [folder]     Starts an app in the folder: the packages it needs, and a guide.
+vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
+vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+```
+
+## What it builds on
+
+Four libraries, installed from GitHub at a tag. An app gets the same tags as its vard-app.
 
 | Package | Used for |
 |---|---|
-| [vard-format](https://github.com/davidtoska/vard-format) `v0.3.0` | The standard: the validator, what follows from a document, and the HTTP tests |
-| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.3.0` | Writing the document in TypeScript, and the `vard` command |
-| [vard-ui-format](https://github.com/davidtoska/vard-ui-format) `v0.2.0` | **vard-ui/1**, a format for the screens of an application, and its validator |
-| [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec) `v0.2.0` | Writing the screens in TypeScript, and the `vard-ui` command |
+| [vard-format](https://github.com/davidtoska/vard-format) `v0.3.0` | **vard/1**, the standard for a service: the validator, what follows from a document, and the HTTP tests |
+| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.3.0` | Writing the service in TypeScript |
+| [vard-ui-format](https://github.com/davidtoska/vard-ui-format) `v0.2.0` | **vard-ui/1**, the format for the screens, and its validator |
+| [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec) `v0.2.0` | Writing the screens in TypeScript |
 
-> **Status: an experiment.** The four packages above are being frozen. This repository is where things are tried. The generated Hono + SQLite apps pass all 133 HTTP tests of vard-format, see [what that covers](#conformance).
+## What is generated
 
-## From spec to running app
-
-The eight steps, what each generator writes, and where a change starts are in [the workflow](docs/workflow.md).
-
-```sh
-pnpm gen                                            # steps 2, 3, 6 and 7 for every app
-VARD_DEV_AUTH=1 node examples/fieldops/src/main.ts
-```
-
-The same for one app, one command for each step:
-
-```sh
-cd examples/fieldops
-pnpm vard build service.vard.ts --out vard.json                                        # 2
-node ../../src/cli.ts vard.json                                                        # 3
-pnpm vard-ui types vard.json --client web --out service.ts                             # 3
-pnpm vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json         # 6
-node ../../src/cli.ts vard.json --ui vard-ui.json                                      # 7
-```
-
-For the React frontend:
-
-```sh
-pnpm exec vite build --config examples/fieldops/vite.config.ts
-# or during development (proxies /api and /health to port 3000):
-pnpm exec vite --config examples/fieldops/vite.config.ts
-```
-
-`vard-gen [vard.json] [--ui <vard-ui.json>] [--out <folder>] [--check] [--no-scaffold]` writes:
+`vard-app gen` ends with `vard-app generate [vard.json] [--ui <vard-ui.json>] [--out <folder>] [--check] [--no-scaffold]`, which writes:
 
 | Files | Written | Content |
 |---|---|---|
@@ -81,7 +101,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 
 `find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. The comparisons are `gt`, `gte`, `lt`, `lte`, `ne` and `in`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
 
-The types stop a handler that writes a field it may not, and the runtime stops it again if the types are cast away. When a command only stores its input, the draft that vard-gen writes is already the whole handler.
+The types stop a handler that writes a field it may not, and the runtime stops it again if the types are cast away. When a command only stores its input, the draft that vard-app writes is already the whole handler.
 
 ## React client & hooks
 
@@ -99,9 +119,9 @@ The types stop a handler that writes a field it may not, and the runtime stops i
 
 ## User interfaces
 
-A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-gen --ui vard-ui.json` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
+A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-app gen` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
 
-An app shows them by giving `App` of `gen/ui/app.tsx` its client, as [`examples/tasks/web/App.tsx`](examples/tasks/web/App.tsx) does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself, or show the screens on a page of their own, as [`examples/fieldops/web/ui.tsx`](examples/fieldops/web/ui.tsx) does.
+An app shows them by giving `App` of `gen/ui/app.tsx` its client, as the `web/App.tsx` that is written with the first screens does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself.
 
 ## Tests
 
@@ -131,13 +151,10 @@ In a handler, a file is the id that an upload answered with. On a row it is `{ i
 
 | App | What it is |
 |---|---|
-| [`examples/fieldops`](examples/fieldops) | Full-stack showcase: 6 clients, 5 roles, 5 enums, 3 choice sets, 9 entities, 6 events, 2 ports, 10 views, 15 commands, file upload/download, exact decimal math, multi-hop ABAC, and a custom React frontend with live persona switching |
-| [`examples/vetclinic`](examples/vetclinic) | A veterinary clinic, built in four steps with `vard diff` between them: 13 entities, 21 commands, and an interface of ten screens written from the guide alone |
-| [`examples/library`](examples/library) | A lending library, written from the documentation alone: a catalogue without sign-in, a kiosk, fines as decimals, and ten screens in two languages |
-| [`examples/helpdesk`](examples/helpdesk) | A support desk for several organisations, written from the documentation alone: access through membership, an AI agent as a client, and 39 tests that try to get past the rules |
-| [`examples/taskhub`](examples/taskhub) | The first app written for `srv/1`, moved to vard/1: projects, tasks, a choice set, events and an AI agent as a client |
-| [`examples/tasks`](examples/tasks) | The example of vard-spec. Its handlers are the drafts from vard-gen, unchanged |
 | [`test/conformance/staff`](test/conformance/staff), [`casework`](test/conformance/casework) | The two apps of the standard, generated from its documents, with the handlers it describes |
+| [`test/fixtures/tasks`](test/fixtures/tasks), [`taskhub`](test/fixtures/taskhub) | Two small services that the tests of the generator use. They are not apps to copy |
+
+The six apps that were here until 1 January 2027 are in the history: `git show 6010b08:examples/`.
 
 ## Conformance
 
@@ -156,17 +173,17 @@ The tests do not cover everything, and neither does this generator:
 
 ```sh
 pnpm install   # fetches the four packages from GitHub
-pnpm gen       # builds every vard.json and generates every app again
+pnpm gen       # writes the services of the tests and the apps of the standard again
 pnpm check     # generated files up to date, types, lint, tests
+pnpm vard-app  # the command, from its sources: pnpm vard-app gen <folder>
 ```
 
 | Folder | Content |
 |---|---|
-| `src/` | The generator: `generate.ts`, `types.ts`, `meta.ts` and the `vard-gen` command |
+| `src/` | The generator: `generate.ts`, `types.ts`, `meta.ts` and the `vard-app` command |
 | `ui-react/` | The components of the screens, copied into an app as `gen/ui/lib` |
 | `runtime/` | The runtime that is copied into every app as `gen/runtime` |
-| `examples/` | Apps written with vard-spec and vard-ui-spec |
-| `test/` | Tests of the generator and the runtime, and the conformance apps |
+| `test/` | Tests of the generator and the runtime, the conformance apps, and the services in `test/fixtures` |
 
 ## License
 

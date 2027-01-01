@@ -187,7 +187,7 @@ export function handlerDraft(doc: Doc, name: string): string {
     `// ${name}${command.description ? `: ${command.description}` : ""}`,
     ...declared(command).map((l) => `//   ${l}`),
     "//",
-    "// This file is yours. vard-gen wrote it once and never touches it again.",
+    "// This file is yours. vard-app wrote it once and never touches it again.",
     "// Who may run the command, the input and the target are already checked when this runs.",
   ];
   const stored = storesInput(doc, name);
@@ -402,10 +402,10 @@ export function testDraft(doc: Doc, name: string): string {
     "",
     `// ${name}${command.description ? `: ${command.description}` : ""}`,
     "//",
-    "// This file is yours. vard-gen wrote it once, with the handler, and never touches it again.",
+    "// This file is yours. vard-app wrote it once, with the handler, and never touches it again.",
     "// It is a draft: the rows, the caller and the input are guesses from the document. While it is",
     "// marked todo it does not fail the run. Make it right, and remove `todo`.",
-    `test(${JSON.stringify(name)}, { todo: "a draft from vard-gen" }, async () => {`,
+    `test(${JSON.stringify(name)}, { todo: "a draft from vard-app" }, async () => {`,
     ...(ports.length
       ? [
           `  // The command calls ${ports.join(", ")}: give createTestApp({ ports: { ... } }) what the test needs.`,
