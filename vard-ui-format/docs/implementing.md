@@ -28,6 +28,17 @@ Every component can be drawn from its own object, the row it may read, and the p
 - **Converting a decimal to a float.** A `decimal` is text all the way, as in vard/1.
 - **Deciding access in the renderer.** There is nothing in the documents to decide it with, and that is on purpose.
 
+## When the standard is in the way
+
+Whoever writes a renderer, a person or an AI, **must** open an issue in [vard-ui-format](https://github.com/davidtoska/vard-ui-format/issues) when the standard does not say what to do, says two things, or makes a screen impossible that a service plainly needs. Do not settle it in the renderer and move on: another renderer will settle it differently, and the same document then gives two applications.
+
+- One issue for each round of work, with a heading for each finding. Look through the open issues first.
+- Say the version, what the document was, and what the renderer did in the end.
+- Say what you needed the standard to say. Do not decide the solution.
+- Leave out everything from the application that is not needed: no names of people, no addresses and no data.
+
+Nothing is changed in the standard because of one issue. They are gathered, and solved together.
+
 ## Saying that it conforms
 
 There are no tests for renderers yet. Until there are, say which version of the standard the renderer follows, and which parts of chapter 3 it does not.

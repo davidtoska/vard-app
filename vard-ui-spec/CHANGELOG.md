@@ -2,7 +2,7 @@
 
 vard-ui-spec and vard-ui-format always have the same version.
 
-## 0.1.0 (2026-12-31)
+## 0.1.0 (2027-01-01)
 
 The first version.
 

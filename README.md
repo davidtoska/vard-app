@@ -13,6 +13,8 @@ It builds on two packages, installed from GitHub at the same version:
 
 ## From spec to running app
 
+The eight steps, what each generator writes, and where a change starts are in [the workflow](docs/workflow.md).
+
 ```sh
 pnpm vard build examples/fieldops/service.vard.ts --out examples/fieldops/vard.json
 node src/cli.ts examples/fieldops/vard.json

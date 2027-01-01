@@ -2,7 +2,7 @@
 
 vard-ui-format and vard-ui-spec always have the same version.
 
-## 0.1.0 (2026-12-31)
+## 0.1.0 (2027-01-01)
 
 The first version: the text of the standard in five chapters, the JSON Schema, a validator with 38 codes, and 137 cases for validators.
 

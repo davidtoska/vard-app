@@ -245,6 +245,26 @@ The language is made so that an AI can write an interface, and so that a wrong o
 3. Run `vard-ui build ... --json`. For each error, read the `code`, the `path` and the `message`. The message lists the names that exist.
 4. Repeat until the result is valid and has no warnings. A warning that only a change to the service can remove, such as `NO_OPTIONS` when no view lists the rows to choose among, is left, and told to a person.
 5. Never edit `vard-ui.json` or `service.ts` by hand, and never change the service to make a screen build without asking a person.
+6. When the work is done, report what the language or the format did not do for you, as described below.
+
+### Reporting what was in the way
+
+An AI that writes with this language **must** open an issue when it meets one of these, and not work around it in silence:
+
+- a mistake in the language, the command or the validator,
+- a message that did not say what was wrong, or suggested something that does not exist,
+- something a screen needed and the language could not say,
+- a place where this guide was wrong, or not enough.
+
+The issue goes to [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec/issues) when it is about the language or the command, and to [vard-ui-format](https://github.com/davidtoska/vard-ui-format/issues) when it is about what a document can hold or what a renderer does. Write it like this:
+
+- **One issue for each round of work**, with a heading for each finding. Look through the open issues first, and add a comment to one that already says it.
+- **Say the version**, and how large the work was: the number of screens, views and commands.
+- **Copy the message** as it was printed, and the smallest piece of code that gives it.
+- **Say what you needed to hear**, or what you wanted to write. Do not decide the solution.
+- **Nothing from the application that is not needed**: no names of people, no addresses, no keys and no data.
+
+An AI that cannot open an issue gives the same text to a person. Nothing is changed in the language because of one issue: they are gathered, and solved together.
 
 A document that builds cannot show more than the service allows the caller to see. What an AI can get wrong is what a person sees first: the order, the labels and where a row leads. That is what a person should review.
 

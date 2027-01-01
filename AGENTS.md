@@ -25,7 +25,10 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 - After a change in `src/` or `runtime/`: `pnpm gen`, and read the difference in `gen/`.
 - Every one of the 133 HTTP tests must pass. Never change a handler in `test/conformance` to make a test pass: they are described by the standard.
 - A rule of the standard that the HTTP tests do not cover gets a test in `test/runtime.test.ts`.
-- A mistake in vard-format or vard-spec is reported as an issue in that repository, not worked around here.
+- A mistake in vard-format, vard-spec, vard-ui-format or vard-ui-spec is reported as an issue in that repository on GitHub (`davidtoska/<name>`), not worked around here.
+- What using the four teaches us is reported the same way, whenever there is something to report: a message that misleads, something the format or the language cannot say, a hole in the docs. The issues are left to gather, and solved together when there are enough of them.
+- How an issue is written is in "Reporting what was in the way" in `vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-gen`.
+- The steps of building an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command or a generated file changes.
 
 ## Never without a person's approval
 
