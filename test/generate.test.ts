@@ -66,10 +66,9 @@ test("generated app includes Hono server, browser-safe meta and React runtime", 
   assert.match(files.gen["gen/react.tsx"]!, /export function useVardCommand/);
   assert.match(files.gen["gen/react.tsx"]!, /export function useVardOptions/);
   assert.match(files.gen["gen/react.tsx"]!, /export function useVardUpload/);
-  assert.ok(files.once["vite.config.ts"]);
-  assert.ok(files.once["web/App.tsx"]);
-  assert.ok(files.once["web/index.html"]);
-  assert.ok(files.once["web/env.d.ts"]);
+  // web/ belongs to the step that writes the screens: see test/ui.test.ts.
+  const web = Object.keys(files.once).filter((f) => f.startsWith("web/") || f === "vite.config.ts");
+  assert.deepEqual(web, []);
 });
 
 test("gen/meta.ts holds names and types, and no rule", () => {

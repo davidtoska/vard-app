@@ -7,7 +7,7 @@ import { validate } from "vard-format";
 import { schemaSql } from "../runtime/schema.ts";
 import { handlerDraft, handlerPath, testDraft, testPath } from "./drafts.ts";
 import { metaFile } from "./meta.ts";
-import { REACT_RUNTIME, UI_APP, UI_STYLES, webScaffold } from "./react.ts";
+import { REACT_RUNTIME, webScaffold } from "./react.ts";
 import { emitTypes, pascal } from "./types.ts";
 import { generateUi } from "./ui.ts";
 
@@ -85,11 +85,8 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
       alongside[testPath(command)] = { of: handlerPath(command), text: testDraft(doc, command) };
     }
   }
-  // With an interface, the first web/App.tsx shows its screens.
-  if (options.scaffold && screens) {
-    once["web/App.tsx"] = UI_APP;
-    once["web/styles.css"] = UI_STYLES;
-  }
+  // web/ comes with the screens, and shows them. Nothing before the screens writes there.
+  if (options.scaffold && screens) Object.assign(once, webScaffold(doc));
   return {
     gen,
     once,
@@ -826,7 +823,6 @@ serve({ fetch: server.fetch, port }, (info) => {
   console.log(\`${doc.service.name} is running at http://localhost:\${info.port}\`);
 });
 `,
-    ...webScaffold(doc),
     "test/app.test.ts": `import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTestApp } from "../gen/testing.ts";

@@ -48,11 +48,26 @@ A step reads only what an earlier step has written, and knows nothing of the ste
 
 A new round is not a way back. It starts again at an earlier step, and goes the same way from there.
 
-`pnpm gen` does steps 2, 3, 6 and 7 for every app in `examples/`, in the right order. It writes `service.ts` in step 3, before there is an interface, so that the first screen is written with the names of the service. An app of its own has one script for each of them, run in the same order: `build`, `gen`, `build:ui` and `gen:ui`. So the loop is short:
+## The commands
+
+An app has one script for each step that a command does, run in this order:
+
+| Step | Script | Command |
+|---|---|---|
+| 2 | `build` | `vard build service.vard.ts --out vard.json` |
+| 3 | `gen` | `vard-gen vard.json`, then `vard-ui types vard.json --out service.ts` |
+| 6 | `build:ui` | `vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json` |
+| 7 | `gen:ui` | `vard-gen vard.json --ui vard-ui.json` |
+
+`vard-gen --ui` writes all of `gen/`, and not only `gen/ui/`: step 7 does the work of step 3 again. `vard-gen` without `--ui` leaves the screens in `gen/ui/` as they are, and says so.
+
+`pnpm gen` in the root does the four steps for every app in `examples/`. For an app with an interface it runs `vard-gen` once, with `--ui`, after step 6. It writes `service.ts` for every app, also one without an interface, so that the first screen is written with the names of the service. There it gives `vard-ui types` the client `web`, so that `service.ts` has only what that client may use.
+
+So the loop is short:
 
 1. **Write** in one of the four places.
 2. **`pnpm gen`**.
-3. **`pnpm check`**. It fails when a `vard.json`, a `vard-ui.json` or a `gen/` folder is not up to date, and runs the types, the lint and the tests.
+3. **`pnpm check`**. It fails when a `vard.json`, a `service.ts`, a `vard-ui.json` or a `gen/` folder is not up to date, and runs the types, the lint and the tests.
 4. **Look** at the app when a screen has changed: `pnpm dev:api` and `pnpm dev:web` in the folder of the app.
 5. **Choose where the next round starts**, from the table below.
 
@@ -61,12 +76,12 @@ A new round is not a way back. It starts again at an earlier step, and goes the 
 | Command | Written every time | Written once, then yours |
 |---|---|---|
 | `vard build` | `vard.json` | |
-| `vard-gen` | `gen/vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts` and `gen/runtime/` | A draft of each handler, and the start files: `package.json`, `src/main.ts`, `src/auth.ts`, `web/`, a first test |
+| `vard-gen` | `gen/vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts` and `gen/runtime/` | A draft of each handler, and the start files of the server: `package.json`, `tsconfig.json`, `src/main.ts`, `src/auth.ts`, a first test. Nothing in `web/` |
 | `vard-ui types` | `service.ts`: the names the screens can use | |
 | `vard-ui build` | `vard-ui.json`, checked against `vard.json` | |
-| `vard-gen --ui` | `gen/ui/app.tsx`, one file in `gen/ui/screens/` for each screen, and the components in `gen/ui/lib/` | `web/App.tsx` and `web/styles.css` that show the screens |
+| `vard-gen --ui` | All that `vard-gen` writes, and `gen/ui/app.tsx`, one file in `gen/ui/screens/` for each screen, and the components in `gen/ui/lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens and `web/styles.css` for step 8 |
 
-A file that is written once is never overwritten. A file under `gen/` is written again every time, and anything else in `gen/` is removed.
+Each file has one step that writes it. `web/` belongs to step 7: an app without an interface gets no `web/` from the generator. A file that is written once is never overwritten. A file under `gen/` is written again every time, and anything else in `gen/` is removed.
 
 ## Where the next round starts
 

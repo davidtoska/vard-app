@@ -126,6 +126,22 @@ test("a text of the document can only become a string in the screen", () => {
   assert.ok(text.includes(`title={${JSON.stringify(doc.screens.projects.title)}}`));
 });
 
+test("an app that follows the steps in order shows its screens", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-ui-"));
+  try {
+    // Step 3, before there is an interface: nothing of the browser is written.
+    writeApp(out, generate(service, { scaffold: true }));
+    assert.equal(existsSync(join(out, "web")), false);
+    // Step 7, with the first screens: web/ comes, and shows them.
+    const { created } = writeApp(out, generate(service, { scaffold: true, ui }));
+    assert.ok(created.includes("web/App.tsx"));
+    assert.match(readFileSync(join(out, "web/App.tsx"), "utf8"), /gen\/ui\/app\.tsx/);
+    assert.deepEqual(outOfDate(out, generate(service, { scaffold: true, ui })), []);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
 test("the generator writes gen/ui only when it gets an interface", () => {
   const without = generate(service, { scaffold: true });
   assert.equal(
@@ -134,6 +150,18 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   );
   const withUi = generate(service, { scaffold: true, ui });
   assert.ok(withUi.gen["gen/ui/app.tsx"]);
+  // web/ is written once with the first screens, and by nothing before them.
+  const web = (files: typeof withUi) =>
+    Object.keys(files.once).filter((f) => f.startsWith("web/") || f === "vite.config.ts");
+  assert.deepEqual(web(without), []);
+  assert.deepEqual(web(withUi).sort(), [
+    "vite.config.ts",
+    "web/App.tsx",
+    "web/env.d.ts",
+    "web/index.html",
+    "web/main.tsx",
+    "web/styles.css",
+  ]);
   assert.match(withUi.once["web/App.tsx"]!, /gen\/ui\/app\.tsx/);
   // The scripts are the same with and without an interface: the names of the service come with
   // the app, and the screens have scripts of their own. No step has to know of a later one.

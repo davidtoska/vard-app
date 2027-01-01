@@ -18,9 +18,19 @@ It builds on four packages, installed from GitHub at a tag:
 The eight steps, what each generator writes, and where a change starts are in [the workflow](docs/workflow.md).
 
 ```sh
-pnpm vard build examples/fieldops/service.vard.ts --out examples/fieldops/vard.json
-node src/cli.ts examples/fieldops/vard.json
+pnpm gen                                            # steps 2, 3, 6 and 7 for every app
 VARD_DEV_AUTH=1 node examples/fieldops/src/main.ts
+```
+
+The same for one app, one command for each step:
+
+```sh
+cd examples/fieldops
+pnpm vard build service.vard.ts --out vard.json                                        # 2
+node ../../src/cli.ts vard.json                                                        # 3
+pnpm vard-ui types vard.json --client web --out service.ts                             # 3
+pnpm vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json         # 6
+node ../../src/cli.ts vard.json --ui vard-ui.json                                      # 7
 ```
 
 For the React frontend:
@@ -39,7 +49,8 @@ pnpm exec vite --config examples/fieldops/vite.config.ts
 | `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
-| `src/auth.ts`, `src/main.ts`, `vite.config.ts`, `web/*`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | Hono server + Vite/React starter UI around `gen/`. Left out with `--no-scaffold` |
+| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
+| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
@@ -90,7 +101,7 @@ The types stop a handler that writes a field it may not, and the runtime stops i
 
 A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-gen --ui vard-ui.json` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
 
-An app shows them by giving `App` of `gen/ui/app.tsx` its client, as [`examples/tasks/web/App.tsx`](examples/tasks/web/App.tsx) does. The start file `web/App.tsx` is written once, so an app that had a `web/` folder before it got an interface must do this itself, or show the screens on a page of their own, as [`examples/fieldops/web/ui.tsx`](examples/fieldops/web/ui.tsx) does.
+An app shows them by giving `App` of `gen/ui/app.tsx` its client, as [`examples/tasks/web/App.tsx`](examples/tasks/web/App.tsx) does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself, or show the screens on a page of their own, as [`examples/fieldops/web/ui.tsx`](examples/fieldops/web/ui.tsx) does.
 
 ## Tests
 
