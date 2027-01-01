@@ -1,6 +1,6 @@
 {
   "name": "vard-app",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "From an idea to an application: a Node.js server on SQLite with screens in React, generated from a vard/1 service and a vard-ui/1 interface.",
   "license": "MIT",

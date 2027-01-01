@@ -244,7 +244,9 @@ function flow(args: string[], check: boolean): number {
 export function withStart(existing: string, start: string): string {
   const have = JSON.parse(existing);
   const want = JSON.parse(start);
-  for (const key of ["type", "engines"]) have[key] ??= want[key];
+  // An app is written as modules. "npm init" says commonjs, and the service would not load.
+  have.type = want.type;
+  have.engines ??= want.engines;
   for (const key of ["scripts", "dependencies", "devDependencies"]) {
     const placeholder = (value: unknown) =>
       typeof value === "string" && /^echo .*exit 1$/.test(value);

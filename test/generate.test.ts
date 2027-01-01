@@ -330,6 +330,7 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   const init = JSON.stringify({
     name: "my-app",
     version: "3.0.0",
+    type: "commonjs",
     scripts: { test: 'echo "Error: no test specified" && exit 1', start: "node server.js" },
     devDependencies: { "vard-app": "github:davidtoska/vard-app", typescript: "^6.0.0" },
   });
