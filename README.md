@@ -2,14 +2,16 @@
 
 Generates complete full-stack applications from a [vard/1](https://github.com/davidtoska/vard-format) document: SQLite database, **Hono** HTTP server, typed handlers, a typed browser client, **React** hooks with automatic view invalidation, a starter Vite + React UI, and test tools. You write the spec and the handlers. Everything about who may read and change what comes from the document.
 
-It builds on two packages, installed from GitHub at the same version:
+It builds on four packages, installed from GitHub at a tag:
 
 | Package | Used for |
 |---|---|
 | [vard-format](https://github.com/davidtoska/vard-format) `v0.3.0` | The standard: the validator, what follows from a document, and the HTTP tests |
 | [vard-spec](https://github.com/davidtoska/vard-spec) `v0.3.0` | Writing the document in TypeScript, and the `vard` command |
+| [vard-ui-format](https://github.com/davidtoska/vard-ui-format) `v0.2.0` | **vard-ui/1**, a format for the screens of an application, and its validator |
+| [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec) `v0.2.0` | Writing the screens in TypeScript, and the `vard-ui` command |
 
-> **Status: an experiment.** The two packages above are being frozen. This repository is where things are tried. The generated Hono + SQLite apps pass all 133 HTTP tests of vard-format 0.2.0, see [what that covers](#conformance).
+> **Status: an experiment.** The four packages above are being frozen. This repository is where things are tried. The generated Hono + SQLite apps pass all 133 HTTP tests of vard-format, see [what that covers](#conformance).
 
 ## From spec to running app
 
@@ -34,7 +36,7 @@ pnpm exec vite --config examples/fieldops/vite.config.ts
 | Files | Written | Content |
 |---|---|---|
 | `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` (Hono), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
-| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](vard-ui-format/README.md) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
+| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
 | `src/auth.ts`, `src/main.ts`, `vite.config.ts`, `web/*`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | Hono server + Vite/React starter UI around `gen/`. Left out with `--no-scaffold` |
@@ -86,7 +88,7 @@ The types stop a handler that writes a field it may not, and the runtime stops i
 
 ## User interfaces
 
-[`vard-ui-format`](vard-ui-format/README.md) is **vard-ui/1**, a format for the screens of an application: the standard, its JSON Schema, a validator and 137 cases for validators. [`vard-ui-spec`](vard-ui-spec/README.md) is the language for writing it, with the `vard-ui` command. A document names the views and commands of one vard/1 service, and is checked against it. Both are packages of their own, at 0.1.0, and live here until they get repositories of their own. `vard-gen --ui vard-ui.json` writes the screens of a document in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
+A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-gen --ui vard-ui.json` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
 
 An app shows them by giving `App` of `gen/ui/app.tsx` its client, as [`examples/tasks/web/App.tsx`](examples/tasks/web/App.tsx) does. The start file `web/App.tsx` is written once, so an app that had a `web/` folder before it got an interface must do this itself, or show the screens on a page of their own, as [`examples/fieldops/web/ui.tsx`](examples/fieldops/web/ui.tsx) does.
 
@@ -118,7 +120,7 @@ In a handler, a file is the id that an upload answered with. On a row it is `{ i
 
 | App | What it is |
 |---|---|
-| [`examples/fieldops`](examples/fieldops) | Full-stack showcase built to stress-test `vard-format` & `vard-spec` v0.1.1: 6 clients, 5 roles, 5 enums, 3 choice sets, 9 entities, 6 events, 2 ports, 10 views, 15 commands, file upload/download, exact decimal math, multi-hop ABAC, and a custom React frontend with live persona switching |
+| [`examples/fieldops`](examples/fieldops) | Full-stack showcase: 6 clients, 5 roles, 5 enums, 3 choice sets, 9 entities, 6 events, 2 ports, 10 views, 15 commands, file upload/download, exact decimal math, multi-hop ABAC, and a custom React frontend with live persona switching |
 | [`examples/vetclinic`](examples/vetclinic) | A veterinary clinic, built in four steps with `vard diff` between them: 13 entities, 21 commands, and an interface of ten screens written from the guide alone |
 | [`examples/library`](examples/library) | A lending library, written from the documentation alone: a catalogue without sign-in, a kiosk, fines as decimals, and ten screens in two languages |
 | [`examples/helpdesk`](examples/helpdesk) | A support desk for several organisations, written from the documentation alone: access through membership, an AI agent as a client, and 39 tests that try to get past the rules |
@@ -126,11 +128,9 @@ In a handler, a file is the id that an upload answered with. On a row it is `{ i
 | [`examples/tasks`](examples/tasks) | The example of vard-spec. Its handlers are the drafts from vard-gen, unchanged |
 | [`test/conformance/staff`](test/conformance/staff), [`casework`](test/conformance/casework) | The two apps of the standard, generated from its documents, with the handlers it describes |
 
-See [`docs/feedback-vard-0.1.1.md`](docs/feedback-vard-0.1.1.md) for detailed local feedback on `vard-format` and `vard-spec` v0.1.1.
-
 ## Conformance
 
-`pnpm conformance` generates nothing, starts both apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. All 133 tests of vard-format 0.2.0 pass.
+`pnpm conformance` generates nothing, starts both apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. All 133 tests pass.
 
 The tests do not cover everything, and neither does this generator:
 
@@ -144,7 +144,7 @@ The tests do not cover everything, and neither does this generator:
 ## Working here
 
 ```sh
-pnpm install   # fetches vard-format and vard-spec from GitHub
+pnpm install   # fetches the four packages from GitHub
 pnpm gen       # builds every vard.json and generates every app again
 pnpm check     # generated files up to date, types, lint, tests
 ```
@@ -152,8 +152,9 @@ pnpm check     # generated files up to date, types, lint, tests
 | Folder | Content |
 |---|---|
 | `src/` | The generator: `generate.ts`, `types.ts`, `meta.ts` and the `vard-gen` command |
-| `vard-ui-format/`, `vard-ui-spec/` | vard-ui/1 and its language, as packages of their own |
+| `ui-react/` | The components of the screens, copied into an app as `gen/ui/lib` |
 | `runtime/` | The runtime that is copied into every app as `gen/runtime` |
+| `examples/` | Apps written with vard-spec and vard-ui-spec |
 | `test/` | Tests of the generator and the runtime, and the conformance apps |
 
 ## License

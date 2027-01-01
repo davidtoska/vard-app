@@ -1,6 +1,6 @@
 # What we have learned
 
-Notes from the sessions between 30 December 2026 and 1 January 2027, in which the generator, six applications and the two packages for user interfaces were built. Each point says where it stands: **fixed**, **filed**, **open** or **decided**. Longer accounts are in [hardening-enterprise.md](hardening-enterprise.md) and [feedback-vard-0.1.1.md](feedback-vard-0.1.1.md). What comes next is in the [roadmap](roadmap.md).
+Notes from the sessions between 30 December 2026 and 1 January 2027, in which the generator, six applications and the two packages for user interfaces were built. Each point says where it stands: **fixed**, **filed**, **open** or **decided**. The two longer notes from vard 0.1.1 are in the git history: `git show e868f2c:docs/hardening-enterprise.md` and `git show e868f2c:docs/feedback-vard-0.1.1.md`. What comes next is in the [roadmap](roadmap.md).
 
 ## The short version
 
@@ -105,7 +105,7 @@ On 1 January 2027 three agents each got one task and only the documentation of t
 ### vard-ui-format and vard-ui-spec
 
 - **Fixed:** `then` was renamed to `after`, since an object with a key `then` looks like a promise. The names of a service are written by `vard-ui types`, so that the language needs no generator.
-- **Decided:** their names, that they share a version, and that each gets a repository of its own. Both are now checked on their own by `scripts/ui-standalone.ts`.
+- **Decided:** their names, that they share a version, and that each has a repository of its own. They were moved out on 1 January 2027, and are installed from GitHub at a tag, as the two for services are.
 - **Open:** the questions in the changelogs of vard-ui-format and vard-ui-spec. There are no tests for renderers, so nothing shows that two renderers draw the same.
 - **Open in the text of the standard:** chapter 2 says that the children of a group can read the row of the group, and a group can never have one. Chapter 3 does not say what "its first values" are when the row has changed, how a row is opened, whether a hidden tab keeps what was typed, or how an input with a choice set is shown in a list.
 - **Open in the renderer:** only the first column of a row opens it. A failed "show more" drops the rows that were there. The renderer's own words are in English and Norwegian only.

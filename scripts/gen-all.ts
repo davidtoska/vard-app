@@ -14,16 +14,17 @@ const run = (args: string[]) => {
 
 const vard = join(root, "node_modules/vard-spec/dist/cli.js");
 const gen = join(root, "src/cli.ts");
-const ui = join(root, "vard-ui-spec/dist/cli.js");
+const ui = join(root, "node_modules/vard-ui-spec/dist/cli.js");
 for (const name of readdirSync(join(root, "examples"))) {
   const app = join("examples", name);
   if (!existsSync(join(root, app, "service.vard.ts"))) continue;
   run([vard, "build", join(app, "service.vard.ts"), "--out", join(app, "vard.json"), ...check]);
-  // An interface gets the names of its service, is checked against it, and written as vard-ui.json.
+  // The names of the service come with it, so that the first screen can be written with them.
+  const names = ["--client", "web", "--out", join(app, "service.ts")];
+  run([ui, "types", join(app, "vard.json"), ...names, ...check]);
+  // An interface is checked against its service, and written as vard-ui.json.
   const screens: string[] = [];
   if (existsSync(join(root, app, "interface.vard-ui.ts"))) {
-    const names = ["--client", "web", "--out", join(app, "service.ts")];
-    run([ui, "types", join(app, "vard.json"), ...names, ...check]);
     const out = ["--service", join(app, "vard.json"), "--out", join(app, "vard-ui.json")];
     run([ui, "build", join(app, "interface.vard-ui.ts"), ...out, ...check]);
     screens.push("--ui", join(app, "vard-ui.json"));

@@ -1,6 +1,3 @@
-packages:
-  - .
-  - vard-ui-format
-  - vard-ui-spec
 onlyBuiltDependencies:
   - "vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7"
+  - "vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435"

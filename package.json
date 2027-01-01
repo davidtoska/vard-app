@@ -20,14 +20,13 @@
     "gen": "node scripts/gen-all.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\" \"examples/*/test/*.test.ts\"",
     "conformance": "node --disable-warning=ExperimentalWarning test/conformance/run.ts",
-    "check": "pnpm ui && pnpm gen --check && pnpm typecheck && pnpm lint && pnpm test",
-    "ui": "pnpm --filter vard-ui-format test && pnpm --filter vard-ui-spec check"
+    "check": "pnpm gen --check && pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
     "hono": "^5.0.6",
     "vard-format": "github:davidtoska/vard-format#v0.3.0",
-    "vard-ui-format": "workspace:*"
+    "vard-ui-format": "github:davidtoska/vard-ui-format#v0.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
@@ -39,7 +38,7 @@
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vard-spec": "github:davidtoska/vard-spec#v0.3.0",
-    "vard-ui-spec": "workspace:*",
+    "vard-ui-spec": "github:davidtoska/vard-ui-spec#v0.2.0",
     "vite": "^8.4.6"
   }
 }

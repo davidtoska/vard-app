@@ -264,7 +264,9 @@ test("the language is the one that fits the user best, and the first when none d
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const standard = (file: string) =>
-  JSON.parse(readFileSync(join(root, "vard-ui-format/conformance/validation", file), "utf8"));
+  JSON.parse(
+    readFileSync(join(root, "node_modules/vard-ui-format/conformance/validation", file), "utf8"),
+  );
 // The document of the standard that uses every key, and its service.
 const base = standard("base.json");
 const baseService = standard("service.json");

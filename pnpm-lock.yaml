@@ -18,8 +18,8 @@ importers:
         specifier: github:davidtoska/vard-format#v0.3.0
         version: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
       vard-ui-format:
-        specifier: workspace:*
-        version: link:vard-ui-format
+        specifier: github:davidtoska/vard-ui-format#v0.2.0
+        version: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074
     devDependencies:
       '@biomejs/biome':
         specifier: 2.6.12
@@ -49,39 +49,11 @@ importers:
         specifier: github:davidtoska/vard-spec#v0.3.0
         version: https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7
       vard-ui-spec:
-        specifier: workspace:*
-        version: link:vard-ui-spec
+        specifier: github:davidtoska/vard-ui-spec#v0.2.0
+        version: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435
       vite:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@22.20.8)
-
-  vard-ui-format:
-    dependencies:
-      vard-format:
-        specifier: github:davidtoska/vard-format#v0.3.0
-        version: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
-
-  vard-ui-spec:
-    dependencies:
-      vard-format:
-        specifier: github:davidtoska/vard-format#v0.3.0
-        version: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
-      vard-ui-format:
-        specifier: workspace:*
-        version: link:../vard-ui-format
-    devDependencies:
-      '@biomejs/biome':
-        specifier: 2.6.12
-        version: 2.6.12
-      '@types/node':
-        specifier: ^22.18.0
-        version: 22.20.8
-      typescript:
-        specifier: ^7.1.2
-        version: 7.1.2
-      vard-spec:
-        specifier: github:davidtoska/vard-spec#v0.3.0
-        version: https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7
 
 packages:
 
@@ -585,6 +557,17 @@ packages:
     engines: {node: '>=22.18'}
     hasBin: true
 
+  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074:
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074}
+    version: 0.2.0
+    engines: {node: '>=22'}
+
+  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435:
+    resolution: {gitHosted: true, integrity: sha512-O+ABKQtteX1JMKoieiwZhU3ORl5ZO32X4HxYj1lLsCFmvxX44N5UkMKtCXFbybLvuOuRBx4pma10PPdEN7wVzg==, tarball: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435}
+    version: 0.2.0
+    engines: {node: '>=22.18'}
+    hasBin: true
+
   vite@8.4.6:
     resolution: {integrity: sha512-b1z0zEJbkB03Zew5iB1JBhEDjfukt/W8pSMyfe+nkXt6H5Etws8QMNrupnu2+sbvy8zwHmW7He47DrYXSgpdAw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -957,6 +940,15 @@ snapshots:
   vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7:
     dependencies:
       vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+
+  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074:
+    dependencies:
+      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+
+  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435:
+    dependencies:
+      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+      vard-ui-format: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074
 
   vite@8.4.6(@types/node@22.20.8):
     dependencies:

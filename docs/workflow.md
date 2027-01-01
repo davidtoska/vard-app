@@ -6,7 +6,7 @@ How an application is built here, by a person or by an AI. There are eight steps
 flowchart TD
   subgraph service["The service, vard/1"]
     s1["1. Write the service<br/>service.vard.ts"]:::written --> s2["2. Build the document<br/>vard.json"]:::made
-    s2 --> s3["3. Generate the app<br/>gen/"]:::made
+    s2 --> s3["3. Generate the app<br/>gen/, service.ts"]:::made
     s3 --> s4["4. Write handlers and tests<br/>src/handlers, test/"]:::written
   end
   subgraph interface["The interface, vard-ui/1"]
@@ -33,14 +33,22 @@ Purple is written by a person or an AI. Green is made by a command, and is never
 |---|---|---|---|---|
 | 1 | Write the service: data, views, commands and access | You | | `service.vard.ts` |
 | 2 | Build the document | `vard build` | `service.vard.ts` | `vard.json` |
-| 3 | Generate the app | `vard-gen` | `vard.json` | `gen/`, and once a draft of each handler |
+| 3 | Generate the app, and the names of the service | `vard-gen`, `vard-ui types` | `vard.json` | `gen/`, `service.ts`, and once a draft of each handler |
 | 4 | Write handlers and tests | You | `gen/types.ts`, `gen/testing.ts` | `src/handlers/<group>/<name>.ts`, `test/` |
 | 5 | Write the screens | You | `service.ts` | `interface.vard-ui.ts` |
-| 6 | Build the document | `vard-ui types`, `vard-ui build` | `vard.json`, `interface.vard-ui.ts` | `service.ts`, `vard-ui.json` |
+| 6 | Build the document | `vard-ui build` | `vard.json`, `interface.vard-ui.ts` | `vard-ui.json` |
 | 7 | Generate the screens | `vard-gen --ui` | `vard.json`, `vard-ui.json` | `gen/ui/` |
 | 8 | Make it look right | You | `gen/ui/lib/ui.css` | `web/styles.css` |
 
-`pnpm gen` does steps 2, 3, 6 and 7 for every app in `examples/`, in the right order. So the loop is short:
+## One direction
+
+The steps are one chain: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8, until the app is done. We write in four places on the way: steps 1, 4, 5 and 8.
+
+A step reads only what an earlier step has written, and knows nothing of the steps after it. The column "Reads" above names only files of earlier steps. When a step needs a file that a later step writes, the flow is wrong, not the step: move the making of that file to an earlier step. That is why `service.ts` is written in step 3, and not with the document of the interface in step 6.
+
+A new round is not a way back. It starts again at an earlier step, and goes the same way from there.
+
+`pnpm gen` does steps 2, 3, 6 and 7 for every app in `examples/`, in the right order. It writes `service.ts` in step 3, before there is an interface, so that the first screen is written with the names of the service. So the loop is short:
 
 1. **Write** in one of the four places.
 2. **`pnpm gen`**.
@@ -92,7 +100,7 @@ These need a person's approval before the loop goes on. The full list is in [`AG
 
 The loop uses four libraries: [vard-format](https://github.com/davidtoska/vard-format), [vard-spec](https://github.com/davidtoska/vard-spec), [vard-ui-format](https://github.com/davidtoska/vard-ui-format) and [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec). A mistake in one of them, a message that misleads, something that cannot be said, or a hole in its documentation becomes an issue in the repository of that library. It is not worked around in the app or in the generator. The issues are left to gather, and are solved together.
 
-This is a rule for every AI agent that uses the libraries, not only here. How an issue is written is in ["Reporting what was in the way"](../vard-ui-spec/docs/guide.md#reporting-what-was-in-the-way) of the guide to vard-ui-spec.
+This is a rule for every AI agent that uses the libraries, not only here. How an issue is written is in ["Reporting what was in the way"](https://github.com/davidtoska/vard-ui-spec/blob/main/docs/guide.md#reporting-what-was-in-the-way) of the guide to vard-ui-spec.
 
 ## What is not there yet
 

@@ -1,6 +1,6 @@
 # vard-gen
 
-Generates complete applications from [vard/1](https://github.com/davidtoska/vard-format) documents. The format is defined in vard-format, and the language for writing it in vard-spec. Both are installed from GitHub and are being frozen. Nothing here may add to the format or read it differently: if the generator and the standard disagree, the generator is wrong.
+Generates complete applications from [vard/1](https://github.com/davidtoska/vard-format) documents. It builds on four libraries, installed from GitHub at a tag (`davidtoska/<name>`): vard-format and vard-spec are vard/1 and the language for writing it, vard-ui-format and vard-ui-spec are vard-ui/1, a format for user interfaces, and its language. They are being frozen. Nothing here may add to a format or read it differently: if the generator and a standard disagree, the generator is wrong.
 
 ## Where things are
 
@@ -8,7 +8,6 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 - `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
 - `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js.
-- `vard-ui-format/` and `vard-ui-spec/`: vard-ui/1, a format for user interfaces, and the language for writing it. They are packages of their own, with their own `AGENTS.md`, and will move to repositories of their own. They only read a vard/1 document, and add nothing to it. Nothing in them may import from the rest of this repository, and `node scripts/ui-standalone.ts <folder>` checks that each still passes on its own.
 - `examples/`: apps written with vard-spec. `service.vard.ts` → `vard.json` → `gen/`.
 - `test/conformance`: the two apps of the standard, and the run of its HTTP tests.
 
@@ -25,10 +24,11 @@ Generates complete applications from [vard/1](https://github.com/davidtoska/vard
 - After a change in `src/` or `runtime/`: `pnpm gen`, and read the difference in `gen/`.
 - Every one of the 133 HTTP tests must pass. Never change a handler in `test/conformance` to make a test pass: they are described by the standard.
 - A rule of the standard that the HTTP tests do not cover gets a test in `test/runtime.test.ts`.
-- A mistake in vard-format, vard-spec, vard-ui-format or vard-ui-spec is reported as an issue in that repository on GitHub (`davidtoska/<name>`), not worked around here.
+- A mistake in one of the four libraries is reported as an issue in its repository on GitHub, not worked around here.
 - What using the four teaches us is reported the same way, whenever there is something to report: a message that misleads, something the format or the language cannot say, a hole in the docs. The issues are left to gather, and solved together when there are enough of them.
-- How an issue is written is in "Reporting what was in the way" in `vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-gen`.
+- How an issue is written is in "Reporting what was in the way" in `node_modules/vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-gen`.
 - The steps of building an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command or a generated file changes.
+- The steps go one way: a step reads only what an earlier step has written, and knows nothing of the steps after it. A change to a command, a script or a generated file must keep that true.
 
 ## Never without a person's approval
 
