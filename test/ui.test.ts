@@ -135,9 +135,13 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   const withUi = generate(service, { scaffold: true, ui });
   assert.ok(withUi.gen["gen/ui/app.tsx"]);
   assert.match(withUi.once["web/App.tsx"]!, /gen\/ui\/app\.tsx/);
-  // The script of the app names the interface, so that the next run writes the screens again.
-  assert.match(withUi.once["package.json"]!, /"gen": "vard-gen vard\.json --ui vard-ui\.json"/);
-  assert.match(without.once["package.json"]!, /"gen": "vard-gen vard\.json"/);
+  // The scripts are the same with and without an interface: the names of the service come with
+  // the app, and the screens have scripts of their own. No step has to know of a later one.
+  assert.equal(withUi.once["package.json"], without.once["package.json"]);
+  const { scripts } = JSON.parse(without.once["package.json"]!);
+  assert.equal(scripts.gen, "vard-gen vard.json && vard-ui types vard.json --out service.ts");
+  assert.match(scripts["build:ui"], /^vard-ui build interface\.vard-ui\.ts /);
+  assert.equal(scripts["gen:ui"], "vard-gen vard.json --ui vard-ui.json");
 });
 
 test("a run without the interface leaves the screens that are there", () => {

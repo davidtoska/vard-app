@@ -89,11 +89,6 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
   if (options.scaffold && screens) {
     once["web/App.tsx"] = UI_APP;
     once["web/styles.css"] = UI_STYLES;
-    // The script must name the interface, or the next run would not write the screens.
-    once["package.json"] = once["package.json"]!.replace(
-      '"gen": "vard-gen vard.json"',
-      '"gen": "vard-gen vard.json --ui vard-ui.json"',
-    );
   }
   return {
     gen,
@@ -693,7 +688,11 @@ function scaffold(doc: Doc): Record<string, string> {
         engines: { node: ">=22.18" },
         scripts: {
           build: "vard build service.vard.ts --out vard.json",
-          gen: "vard-gen vard.json",
+          // One script for each step that a command does, in the order of the steps. They are the
+          // same with and without an interface, so that no step has to know of a later one.
+          gen: "vard-gen vard.json && vard-ui types vard.json --out service.ts",
+          "build:ui": "vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json",
+          "gen:ui": "vard-gen vard.json --ui vard-ui.json",
           "dev:api": "VARD_DEV_AUTH=1 node src/main.ts",
           "dev:web": "vite",
           "build:web": "vite build",
@@ -706,7 +705,7 @@ function scaffold(doc: Doc): Record<string, string> {
           hono: "^5.0.6",
           react: "^19.3.1",
           "react-dom": "^19.3.1",
-          "vard-format": "github:davidtoska/vard-format#v0.2.0",
+          "vard-format": "github:davidtoska/vard-format#v0.3.0",
         },
         devDependencies: {
           "@types/node": "^22.18.0",
@@ -714,7 +713,8 @@ function scaffold(doc: Doc): Record<string, string> {
           "@types/react-dom": "^19.3.0",
           "@vitejs/plugin-react": "^6.4.0",
           typescript: "^7.1.2",
-          "vard-spec": "github:davidtoska/vard-spec#v0.2.0",
+          "vard-spec": "github:davidtoska/vard-spec#v0.3.0",
+          "vard-ui-spec": "github:davidtoska/vard-ui-spec#v0.2.0",
           vite: "^8.4.6",
         },
       },

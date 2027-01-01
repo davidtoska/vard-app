@@ -48,7 +48,7 @@ A step reads only what an earlier step has written, and knows nothing of the ste
 
 A new round is not a way back. It starts again at an earlier step, and goes the same way from there.
 
-`pnpm gen` does steps 2, 3, 6 and 7 for every app in `examples/`, in the right order. It writes `service.ts` in step 3, before there is an interface, so that the first screen is written with the names of the service. So the loop is short:
+`pnpm gen` does steps 2, 3, 6 and 7 for every app in `examples/`, in the right order. It writes `service.ts` in step 3, before there is an interface, so that the first screen is written with the names of the service. An app of its own has one script for each of them, run in the same order: `build`, `gen`, `build:ui` and `gen:ui`. So the loop is short:
 
 1. **Write** in one of the four places.
 2. **`pnpm gen`**.
