@@ -162,10 +162,27 @@ These were guessed wrong more than once, by people and by AI. The guides should 
 - **A release is two repositories in a fixed order.** The test that the versions agree fails until the format is tagged, and a tag is never moved.
 - **Ask once.** Questions that were not answered are listed below instead of being asked again.
 
+## The releases of 1 January 2027
+
+What the sessions up to then had found was put into the four libraries, and released the same day.
+
+- **vard-format and vard-spec 0.3.0.** The format, the HTTP protocol and `api.txt` are the same. New: the warning `CLIENT_ALWAYS_DENIED` for a client that a view or a command can never let through, names that exist in every "unknown" message, rules checked beside a view or a command with a broken structure, and in `vard build` objects that are used and not listed, fields that are undefined, the place of an exception, and a hint in the words of the language. Three mistakes in `vard diff` are fixed.
+- **vard-ui-format and vard-ui-spec 0.2.0.** A filter can have a label, a choice among rows and a first value. A detail shows the rows of a relation to many with `rows`. A form can ask first with `confirm`. Chapter 3 now says what it left to the renderer: defaults, emptying a value, tabs, pages, errors of choices and files, numbers and times.
+- **ui-react** follows chapter 3 sentence by sentence, with a test for each, and is tested by rendering into a small document of its own in `test/ui-dom.ts`.
+
+What the releases did not settle:
+
+- `CLIENT_ALWAYS_DENIED` is given for `vetclinic`: the view `treatment.journal` lists the client `lab_sync`, and the row rule of `Treatment` never lets a service through. The app is left as it is, since it is a change of access.
+- The HTTP tests are still 133. A test for an unknown `forbid`, and one for `set_null`, need a change to an app of the standard.
+- `createClient` in a generated app does not take the signal that `ui-react` sends, so a request that is no longer wanted runs to its end.
+- The open questions 14 to 18 in the changelog of vard-ui-format: a file the user did not touch, a filter for a param with a default, emptying a default, an archived option, and numbers the text does not cover.
+- The issues in the four repositories are left open, for a person to close.
+
 ## Waiting for a person
 
 - The apps `vetclinic`, `library` and `helpdesk` are new, so everything in them is `review`. In `vetclinic`: public rows in `Clinic` and `Slot`, open to the client `booking` without sign-in. In `library`: `Branch`, `Book` and `Copy` are public, the client `catalogue` reads them without sign-in, and the kiosk reads every member and loan and lends to any card number. In `helpdesk`: nothing is public, and the AI client `assistant` reads internal notes and scores, downloads attachments, and sets the score.
-- The issues to file from this round: the three points on `vard diff`, the README and `--out` for vard-spec, and the unclear places in the text of vard-format.
+- The names of three codes, before a freeze: `CLIENT_ALWAYS_DENIED` in vard-format, `RELATION_TWICE` in vard-ui-format, and `NOT_COMPILED` in vard-ui-spec.
+- Whether `on_delete` changed to `restrict` is `breaking` in `vard diff`, and the other proposals under "Open questions" in the changelog of vard-spec.
 - The ten proposals from the hardening note, six for vard-spec and four for vard-format: "not now".
 - The notes branch in vard-spec.
 - Whether the values at the top of `ui-react/ui.css` are the fixed interface for themes.
