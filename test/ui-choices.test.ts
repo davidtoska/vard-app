@@ -572,7 +572,7 @@ test("TagInput takes each value once when it is told to", async () => {
       unique: true,
       max: 2,
       maxLength: 3,
-      errors: ["Something is wrong."],
+      error: ["Something is wrong."],
     });
   };
   const { host, close } = await show(h(Hand), serviceOf({}).client);

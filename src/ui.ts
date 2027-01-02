@@ -355,8 +355,11 @@ function appFile(ui: Doc, components: Map<string, string>): string {
   return `${HEADER}import type { VardClient } from "../client.ts";
 import { serviceMeta } from "../meta.ts";
 import {
+  type AppPlaces,
   type Interface,
+  type NavEntry,
   type ScreenDef,
+  type Theme,
   VardUi,
   type WordsByLanguage,
 } from "./lib/components.tsx";
@@ -401,13 +404,30 @@ export interface AppProps {
    * component that shows App, so that they are the same ones each time.
    */
   screens?: Record<string, ScreenDef>;
-  /** More of the menu, after what the interface has there: a way to a screen of your own. */
-  navigation?: Interface["navigation"];
+  /**
+   * More of the menu, after what the interface has there: a way to a screen of your own, or a
+   * group of them under a title.
+   */
+  navigation?: readonly NavEntry[];
+  /** Who is signed in, at the end of the header, such as an \`AccountMenu\`. */
+  account?: AppPlaces["account"];
+  /** Help, and other small things of the header. */
+  help?: AppPlaces["help"];
+  /** Something everyone must see, across the top of every screen. */
+  notice?: AppPlaces["notice"];
+  /** Where the menu is. Without it: at the side when it has more than six lines. */
+  menu?: AppPlaces["menu"];
+  /**
+   * What can be gone to or done with Ctrl+K or Cmd+K, besides the menu. \`false\` turns it off.
+   */
+  palette?: AppPlaces["palette"];
+  /** Light, dark, or as the device. The application keeps what the user chose: see \`ThemeSwitch\`. */
+  theme?: Theme;
 }
 
 /** The interface \`${ui.interface.id}\`, version ${ui.interface.version}. */
 export function App(props: AppProps) {
-  const { client, onSignIn, language, onLanguage, words } = props;
+  const { client, onSignIn, language, onLanguage, words, screens: own, navigation, ...places } = props;
   return (
     <VardUi
       client={client}
@@ -418,8 +438,9 @@ export function App(props: AppProps) {
       language={language}
       onLanguage={onLanguage}
       words={words}
-      ownScreens={props.screens}
-      ownNavigation={props.navigation}
+      ownScreens={own}
+      ownNavigation={navigation}
+      {...places}
     />
   );
 }

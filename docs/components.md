@@ -8,14 +8,109 @@ All of them come from one file: `gen/ui/lib/components.tsx`. They import React, 
 
 To look at all of them, in every state, in the repository of vard-app: `pnpm exec vite test/catalogue --port 3240`, and open http://127.0.0.1:3240. It has a choice of language, of light and dark, and of a narrow frame, and an address for each state.
 
+## All of them
+
+"Written" is what `vard-app gen` writes in a screen from the interface. "Inside" is what those are made of, so a generated screen has it too. The rest are for screens of your own. An app has only the ones it uses in its JavaScript, while `ui.css` is one file and is sent whole.
+
+Tab goes to each of them and on from it, and is left out here.
+
+| Component | For | Keys | Generated screens |
+| --- | --- | --- | --- |
+| `VardUi` | The whole app, for a document. The generated `App` has it inside | | written |
+| `Screen` | One screen: a title, and what is under it | | written |
+| `List` | The rows of a view, with filters, order and "Show more" | those of its fields and buttons | written |
+| `Detail` | One row, with the rows under it | | written |
+| `Form` | The fields of a command | those of its fields | written |
+| `Action` | A button that runs a command | Enter, Space | written |
+| `Group` | Parts of a screen together | | written |
+| `Tabs`, `Tab` | Parts of a screen, one at a time | arrows, Home, End | written |
+| `Text` | A text | | written |
+| `Link` | A way to another screen | Enter | written |
+| `ChoiceSet` | Manage the options of a choice set | those of its fields and buttons | written |
+| `useKnown` | Who is signed in, and the day at the service | | written |
+| `at` | One value of a row by its path, such as `hikes.count` | | written |
+| `UiBase` | What the others need around them, without a service | | |
+| `AppShell` | The frame: header, menu, and places for the app's own | as links and buttons | inside |
+| `AccountMenu` | Who is signed in, and signing out | as `Menu` | |
+| `ThemeSwitch` | Light, dark, or as the device | arrows | |
+| `PageHeader` | The title of a page with a lead and actions | | inside |
+| `Breadcrumbs` | The way to where the user is | Enter | inside |
+| `CommandPalette` | Go to a page by its name | Ctrl+K or Cmd+K, arrows, Enter, Escape | inside |
+| `Button`, `IconButton` | Something to press | Enter, Space | inside |
+| `ButtonGroup` | Buttons that belong together | | inside |
+| `Dialog`, `Drawer` | A page above the page | Escape, Tab stays inside | inside |
+| `ConfirmDialog` | A question before something is done | Escape says no | inside |
+| `Popover` | A small box at a button | Escape | |
+| `Menu`, `MenuButton` | Things to do | arrows, Home, End, a letter, Escape | inside |
+| `Tooltip` | A text about a button | Escape | inside |
+| `useNotify` | Say something at the foot of the page | | |
+| `Alert` | A message that stays | | |
+| `Failure` | What went wrong, with "Try again" | | inside |
+| `EmptyState` | There is nothing here, and what to do | | |
+| `Badge`, `OptionBadge` | A word with a colour | | inside |
+| `Avatar` | Who it is, as letters or a picture | | |
+| `Spinner`, `Progress` | It takes time | | |
+| `Skeleton` | Something is on its way | | inside |
+| `Card`, `Divider` | Parts of a page | | |
+| `Accordion`, `AccordionItem` | Parts that fold | Enter, Space | |
+| `Can`, `useCan`, `useCaller` | What the service lets the caller do | | |
+| `DataTable` | Rows in columns, with totals, selection and CSV | those of its buttons and boxes | |
+| `nextSort` | The order after the one there is | | |
+| `Pagination` | The way between pages | Enter, Space | |
+| `FilterBar` | Filters, and the ones that are set | those of its fields | inside |
+| `CopyButton` | Copy a text | Enter, Space | |
+| `Stat`, `StatGroup` | One figure to see at a glance | | |
+| `DescriptionList` | The fields of a row | | inside |
+| `BarChart` | One series of numbers as bars, in a table | | |
+| `TextField`, `TextArea`, `SearchField` | A text | | |
+| `NumberField`, `DecimalField` | A number, and an amount | | |
+| `Select` | One of a few | those of the browser | |
+| `Combobox` | One of many, by writing | arrows, Enter, Escape | |
+| `Checkbox`, `Switch` | Yes or no | Space | |
+| `CheckboxGroup` | Several of a few | Space | |
+| `RadioGroup`, `SegmentedControl` | One of a few, all in sight | arrows | |
+| `TagInput`, `MultiSelect` | A list of values | arrows, Enter, Delete, Backspace | |
+| `ColorField` | A colour | arrows | inside |
+| `DateField`, `DateRangeField` | A day, and two | Alt+Down opens, then as `Calendar` | |
+| `Calendar` | The days of a month | arrows, Home, End, Page Up and Down | inside |
+| `TimeField`, `DateTimeField` | A time | those of the browser | |
+| `FileField`, `FileList` | Files to send, and how they go | Enter, Space | |
+| `FormLayout`, `FieldGroup` | A form, and fields that belong together | | |
+| `ErrorSummary` | What is wrong in a form, with the way to each | Enter | |
+| `useRows`, `useCommand` | Read a view and run a command, for a form and rows you show yourself | | inside |
+| `useLeaveGuard` | Asks before something written is lost | | |
+| `Steps` | Where a case is | Enter, for a way back | |
+| `FormSteps` | A form in parts | Enter goes on | |
+| `Timeline` | What has happened | | |
+| `CommentList` | What has been said, and a field to write in | | |
+| `TreeView` | Units, accounts, folders | arrows, Home, End, `*`, a letter, Enter | |
+| `SplitView` | A list beside a detail | | |
+| `PrintLayout` | A receipt or a case on paper | | |
+| `WORDS` | The components' own words | | |
+
+**Not tried with a real screen reader: all of them.** Roles, names and where the keyboard goes are tested by program, and the keys by hand in a browser. How NVDA, JAWS, VoiceOver or TalkBack read them is not known. Try it before you say that an app can be used with one, and first `TreeView`, `Combobox`, `MultiSelect`, `TagInput`, `Calendar`, `CommandPalette` and the bulk bar of `DataTable`: they have the most of their own.
+
+### What is not here
+
+There is no carousel, rating, colour wheel, parallax, animated number, QR code, emoji picker, rich text, map, chat, Gantt chart or kanban board, and no full chart library. There is no spreadsheet that is edited cell by cell, and no table that draws only the rows in sight: a list is read a page at a time. An app that needs one of them brings its own, as [a screen of its own](own-screens.md).
+
+### The same names everywhere
+
+- `title` is a heading that is seen. `label` is the name of something to use, or of a list. `caption` is the name of a table or a chart.
+- `value` and `onChange(value)` are for what the user fills in or chooses. `open` and `onClose` are for what is above the page. Any other event is `on` and what the user did: `onRemove`, `onRetry`, `onSend`.
+- `size` is `small`, `normal` or `large`. `emphasis` is `normal`, `primary` or `danger`, and says how much a button stands out. `tone` is `information`, `success`, `warning` or `error`, and says what a message is about.
+- `busy` is that something is being done. `null` in place of rows, events or comments is that they are on their way. `empty` is what is said when there are none.
+- `error` is what is wrong with a field, as one text or a list, or what a request failed with.
+- `disabled` on a button can be the reason, as a text.
+
 ## A screen of your own
 
-`App` takes your screens beside the generated ones. Each has an address by its name, and a name that the interface has already is an error. Write `screens` outside the component, so that it is the same one each time.
+`App` takes your screens beside the generated ones. Each has an address by its name, and a name that the interface has already is an error. Write `screens` outside the component, so that it is the same one each time. [A screen of your own](own-screens.md) goes through it from the start.
 
 ```tsx
 import {
   Card,
-  type Interface,
+  type NavEntry,
   Progress,
   Screen,
   type ScreenDef,
@@ -33,7 +128,7 @@ function Hours() {
 
 // <App client={client} screens={screens} navigation={navigation} />
 export const screens: Record<string, ScreenDef> = { hours: { component: Hours, params: {} } };
-export const navigation: Interface["navigation"] = [
+export const navigation: NavEntry[] = [
   { screen: "hours", label: { en: "Hours", nb: "Timer" }, icon: "time" },
 ];
 ```
@@ -53,6 +148,100 @@ export const page = (
   <UiBase language="en" words={words}>
     <Button label={{ en: "Start", nb: "Start" }} />
   </UiBase>
+);
+```
+
+## AppShell
+
+`App` has it around every screen: the name of the app, the menu, and the screen. With six screens or fewer the menu is at the top, and with more it is at the side. `menu="top"` or `menu="side"` on `App` decides it instead. On a narrow screen the menu is a button that opens it in a drawer. The number is of all the lines, also those the caller cannot use, so the menu does not move when the service has answered.
+
+`App` also takes what the app has of its own: `account` at the end of the header, `help` beside it, and `notice` across the top. On a narrow screen `help` is in the drawer.
+
+`navigation` takes lines, and groups of lines with a `title`. A group at the side can be folded, and with `folded` it is from the start. At the top it is a menu. The menu of the interface is a flat list, so a group is always the app's own. The list shows what the caller can use, and a group with nothing left is gone.
+
+```tsx
+import {
+  AccountMenu,
+  AppShell,
+  CommandPalette,
+  type NavEntry,
+  ThemeSwitch,
+  UiBase,
+} from "../gen/ui/lib/components.tsx";
+import { useState } from "react";
+
+// <App client={client} screens={screens} navigation={navigation} menu="side" />
+export const navigation: NavEntry[] = [
+  { screen: "cases", label: { en: "Cases", nb: "Saker" }, icon: "folder" },
+  {
+    title: { en: "Reports", nb: "Rapporter" },
+    folded: true,
+    items: [{ screen: "hours", label: { en: "Hours", nb: "Timer" } }],
+  },
+];
+
+// Without a document, AppShell is the same frame around a page of yours.
+export function Page() {
+  const [theme, setTheme] = useState<"light" | "dark" | "system">("system");
+  const [finds, setFinds] = useState(false);
+  return (
+    <UiBase theme={theme}>
+      <AppShell
+        title="Casework"
+        home={{ screen: "cases" }}
+        navigation={navigation}
+        current="cases"
+        notice={<p>The service is closed on Sunday.</p>}
+        help={<ThemeSwitch value={theme} onChange={setTheme} />}
+        account={<AccountMenu name="Ada Lovelace" note="ada@example.com" onSignOut={() => {}} />}
+      >
+        <h1>Cases</h1>
+      </AppShell>
+      <CommandPalette
+        open={finds}
+        onOpen={() => setFinds(true)}
+        onClose={() => setFinds(false)}
+        entries={[{ label: "New case", icon: "add", onSelect: () => {} }]}
+      />
+    </UiBase>
+  );
+}
+```
+
+## AccountMenu and ThemeSwitch
+
+`AccountMenu` has the name that the app gives, and a menu with `items` and "Sign out". Without a name it is the button "Sign in". It signs nobody in or out itself: that is for the app.
+
+`ThemeSwitch` is light, dark, or as the device is set. The choice is given to `App` or `UiBase` as `theme`. The components store nothing but the language, so an app that wants to remember it does so in `onChange`.
+
+## CommandPalette
+
+Ctrl+K, or Cmd+K on a Mac, opens a field that finds a page by its name. `App` has it already, over the screens in the menu that the caller can use. `palette` takes more lines, each with `onSelect` or a screen in `to`, and `palette={false}` turns it off. It looks in the names only, and never in the data of the service.
+
+## PageHeader and Breadcrumbs
+
+`Screen` takes the same as `PageHeader`: a `title`, a `lead` under it, `actions`, and `breadcrumbs`. The last one is the page itself, and is no link. A generated screen has no breadcrumbs, since the interface says nothing of which screen is above another.
+
+```tsx
+import { Breadcrumbs, Button, PageHeader, Screen } from "../gen/ui/lib/components.tsx";
+
+export const invoice = (
+  <Screen
+    title="Invoice 15"
+    lead="Sent in January."
+    breadcrumbs={[{ label: "Customers", to: { screen: "customers" } }, { label: "Invoice 15" }]}
+    actions={<Button label="Send again" />}
+  >
+    What the customer has bought.
+  </Screen>
+);
+
+// The two parts are there on their own as well, for a page that is not in `App`.
+export const parts = (
+  <>
+    <Breadcrumbs items={[{ label: "Customers", to: { screen: "customers" } }, { label: "15" }]} />
+    <PageHeader title="Invoice 15" />
+  </>
 );
 ```
 
@@ -80,7 +269,7 @@ export const buttons = (
 
 They are open when `open` is true, and only you change that: `onClose` says that the user wants it closed. Nothing behind them can be used meanwhile. The keyboard goes to the first field, or to the title, and is back where it was afterwards. What is in them is gone when they are closed, so keep what the user typed outside them when it must last.
 
-`size` is `small`, `medium` or `large`. On a narrow screen they take the whole width.
+`size` is `small`, `normal` or `large`. On a narrow screen they take the whole width.
 
 ```tsx
 import { useState } from "react";
@@ -330,6 +519,30 @@ export const own: Record<string, ScreenDef> = {
 };
 ```
 
+## useRows and useCommand
+
+For what the other components do not show or send. `useRows` reads a view, and reads it again when a command has changed it. `useCommand` runs a command: it sends once, reads again what was changed, and says that it went well with the `name` you give. `send` resolves to whether it did, and `retry` sends the same once more with the same key.
+
+```tsx
+import { Button, Failure, Skeleton, useCommand, useRows } from "../gen/ui/lib/components.tsx";
+
+export function Next() {
+  const { state, rows, error, retry } = useRows("task.list", { params: { done: false } });
+  const close = useCommand("task.close", { name: "Close" });
+  if (state === "waiting") return <Skeleton />;
+  if (state === "error") return <Failure error={error} onRetry={retry} />;
+  const [next] = rows;
+  if (!next) return <p>Nothing more today.</p>;
+  return (
+    <>
+      <p>{String(next.title)}</p>
+      <Button label="Close" busy={close.busy} onClick={() => close.send({ task_id: next.id })} />
+      {close.error ? <Failure error={close.error} onRetry={close.retry} /> : null}
+    </>
+  );
+}
+```
+
 ## DataTable
 
 A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. On a narrow screen each row is a card.
@@ -492,6 +705,28 @@ export const figures = (
 );
 ```
 
+## BarChart
+
+One number for each group, over a grouped view or over rows that the page has. It is one table: the name, the bar, and the number in text, so that everyone gets the same. The number is the one from the service, with every digit, and only the length of the bar is rounded. A bar starts at zero. A value that is missing or hidden says so, and has no bar. The rows are in the order of the service.
+
+```tsx
+import { BarChart } from "../gen/ui/lib/components.tsx";
+
+export const charts = (
+  <>
+    <BarChart caption="Hours by area" view="hour.by_area" name="area" value="hours" />
+    <BarChart
+      caption="Cost by project"
+      rows={[{ project: "Fence", cost: "1250.50" }]}
+      name="project"
+      value="cost"
+      type={{ type: "decimal", scale: 2 }}
+      valueLabel="Kroner"
+    />
+  </>
+);
+```
+
 ## ChoiceSet, ColorField and OptionBadge
 
 `ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change.
@@ -516,7 +751,7 @@ export function Areas() {
 
 ## Fields for a form of your own
 
-A form in a generated screen follows the command by itself. For a form that you write, each field takes a value and says when it changes. All of them take `label`, `help`, `error` (one text, or a list), `required`, `disabled`, `readOnly` and `id`. `required` marks the field: that there is a value is for the form to check before it sends, and the service checks everything in any case.
+A form in a generated screen follows the command by itself. For a form that you write, each field takes a value and says when it changes. All of them take `label`, `help`, `error` (one text, or a list), `required`, `disabled`, `readOnly`, `labelHidden` and `id`, but `TagInput`, `MultiSelect` and `ColorField` have no `readOnly`. `labelHidden` keeps the label for who listens, where the page already says it. `required` marks the field: that there is a value is for the form to check before it sends, and the service checks everything in any case.
 
 - `TextField`, `TextArea` and `SearchField` hold a text. `onSearch` is called when the user is still, and at once with Enter.
 - `NumberField` holds a number, and `DecimalField` a text such as `"1250.50"`, so that an amount is never rounded. Both are written with the decimal sign of the language.
@@ -733,9 +968,132 @@ export function Labels() {
 }
 ```
 
+## Steps and FormSteps
+
+`Steps` shows where a case is. `current` is the number of the step it is at, from 0, and one more than the last when all is done. `failed` says that it stopped there. Each state is said in words too. With `onStep`, the steps that are done are ways back.
+
+`FormSteps` is a form in parts. `check` of a part says what is wrong in it, each with the `id` of its field, and the next part is shown when there is nothing. What is filled in is kept by your page. `onSubmit` is called once, after the last part, when every part is checked again: send one command from it, so that a case is never half made.
+
+```tsx
+import { useState } from "react";
+import { FormSteps, Steps, TextArea, TextField } from "../gen/ui/lib/components.tsx";
+
+export const progress = (
+  <Steps
+    label="The case"
+    steps={[{ label: "Received", note: "2 January" }, { label: "Decided" }, { label: "Paid" }]}
+    current={1}
+  />
+);
+
+export function Application({ send }: { send(input: object): void }) {
+  const [name, setName] = useState("");
+  const [reason, setReason] = useState("");
+  return (
+    <FormSteps
+      title="Application"
+      submitLabel="Send the application"
+      onSubmit={() => send({ name, reason })}
+      parts={[
+        {
+          label: "You",
+          check: () => (name ? [] : [{ id: "name", label: "Name", text: "Write your name." }]),
+          content: <TextField id="name" label="Name" value={name} onChange={setName} required />,
+        },
+        {
+          label: "The reason",
+          content: <TextArea label="Why" value={reason} onChange={setReason} />,
+        },
+      ]}
+    />
+  );
+}
+```
+
+## Timeline, CommentList and Avatar
+
+A `Timeline` has what has happened, in the order you give: `at` is a day or a time, with `what`, and `who` when it is known. `tone` is said in words as well.
+
+A `CommentList` shows what people have written as plain text: no markup, and no link is made of an address. With `onSend` there is a field to write in. The text is kept when it could not be sent, and nothing is sent twice. Read the comments again when it is sent.
+
+An `Avatar` is the first letters of a name. `picture` is an address that your app gives. Never give it a value that someone has written in the service: the browser of everyone who sees it would then ask at that address.
+
+```tsx
+import { Avatar, CommentList, Timeline } from "../gen/ui/lib/components.tsx";
+
+export function Case({ send, again }: { send(text: string): Promise<void>; again(): void }) {
+  return (
+    <>
+      <Avatar name="Ada Lovelace" size="large" />
+      <Timeline
+        label="What has happened"
+        events={[
+          { key: "2", at: "2027-01-02T09:30:00Z", who: "Ada", what: "Approved", tone: "success" },
+          { key: "1", at: "2026-12-30", what: "Received" },
+        ]}
+      />
+      <CommentList
+        label="Comments"
+        comments={[{ key: "1", who: "Ada", at: "2027-01-02T09:30:00Z", text: "Looks good." }]}
+        onSend={(text) => send(text).then(again)}
+        maxLength={2000}
+      />
+    </>
+  );
+}
+```
+
+## TreeView and SplitView
+
+A `TreeView` is for what is inside something else. It is one stop for Tab. Right opens a line or goes into it, and Left closes it or goes out. `children: null` is what is not read yet: `onOpen` says that the user wants it.
+
+A `SplitView` has a list and what is chosen in it beside each other. On a narrow screen they are two steps, with a way back. `detail` is `null` when nothing is chosen.
+
+```tsx
+import { useState } from "react";
+import { Detail, SplitView, TreeView } from "../gen/ui/lib/components.tsx";
+
+export function Units() {
+  const [unit, setUnit] = useState<string | null>(null);
+  return (
+    <SplitView
+      listLabel="Units"
+      detailLabel="The unit"
+      list={
+        <TreeView
+          label="Units"
+          value={unit}
+          onChange={setUnit}
+          items={[
+            { key: "north", label: "North", children: [{ key: "harbour", label: "The harbour" }] },
+            { key: "south", label: "South" },
+          ]}
+        />
+      }
+      detail={unit && <Detail view="unit.get" params={{ id: unit }} fields={[{ field: "name" }]} />}
+      onBack={() => setUnit(null)}
+    />
+  );
+}
+```
+
+## PrintLayout
+
+A receipt or a case for paper, with a button that prints it. On paper the rest of the screen is left out, and the colours are the light ones. A table keeps its head on each sheet, and a row is not divided.
+
+```tsx
+import { PrintLayout } from "../gen/ui/lib/components.tsx";
+
+export const receipt = (
+  <PrintLayout title="Receipt" reference="No. 2027-15" sender="Hammer AS" foot="Paid by card.">
+    One can of paint.
+  </PrintLayout>
+);
+```
+
 ## The look
 
-The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
+The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
 
 The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there must add it under `build`, or the screens lose their colours in production: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
 

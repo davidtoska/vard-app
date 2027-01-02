@@ -96,6 +96,9 @@ export function useTopDialog(home: unknown): Layer | null {
 /** Whether a layer is the top one of the dialogs: only that one keeps the keyboard. */
 export const isTopDialog = (layer: Layer) => layers.findLast((one) => one.modal) === layer;
 
+/** Whether nothing that must be answered is open. */
+export const noDialog = () => !layers.some((one) => one.modal);
+
 /** A layer that is there as long as `open` is true, and that is not a dialog. */
 export function useLayer(
   open: boolean,
@@ -141,7 +144,17 @@ export function keepInside(
 ): void {
   if (event.key !== "Tab") return;
   const all = stops(element);
-  const at = all.indexOf(document.activeElement as HTMLElement);
+  const active = document.activeElement as HTMLElement;
+  let at = all.indexOf(active);
+  if (at < 0 && element !== active && element?.contains(active)) {
+    // It is at something that Tab does not stop at, such as a heading or a list of what is wrong.
+    // The browser goes on from there, unless there is nothing more that way.
+    const every = Array.from(element.querySelectorAll(CAN_HAVE_IT));
+    const here = every.indexOf(active);
+    const before = all.filter((one) => every.indexOf(one) < here).length;
+    if (event.shiftKey ? before > 0 : before < all.length) return;
+    at = event.shiftKey ? 0 : all.length - 1;
+  }
   const to = confirmKey("Tab", event.shiftKey, at, all.length);
   if (typeof to !== "number") return;
   event.preventDefault();

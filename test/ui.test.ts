@@ -2907,9 +2907,8 @@ test("the look keeps the keyboard in sight, follows light and dark, and fits a n
     assert.match(rule(selector), /background: /, selector);
   }
 
-  // A narrow screen: the menu moves sideways on one line, and a field is as wide as its form.
+  // A narrow screen: a field is as wide as its form. The menu is in a drawer: see ui-frame.test.ts.
   const narrow = css.split("@media (max-width: 640px) {").slice(1).join("\n");
-  assert.match(narrow, /\.vui-nav \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
   assert.match(narrow, /\.vui-field,\s+\.vui-filters \.vui-field \{[^}]*max-width: none;/);
   // A finger needs something large enough to hit.
   assert.match(values, /--vui-target: 44px;/);

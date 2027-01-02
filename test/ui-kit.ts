@@ -20,7 +20,10 @@ export const lib = {} as Lib &
   Pick<Context, "Provider"> &
   // Not for an app, but what they work out is tested on its own.
   Pick<typeof import("../ui-react/data-table.tsx"), "inOrder"> &
-  Pick<typeof import("../ui-react/pagination.tsx"), "pagesAround">;
+  Pick<typeof import("../ui-react/pagination.tsx"), "pagesAround"> &
+  Pick<typeof import("../ui-react/avatar.tsx"), "initialsOf"> &
+  Pick<typeof import("../ui-react/chart.tsx"), "barsOf"> &
+  Pick<typeof import("../ui-react/tree.tsx"), "treeKey" | "treeLines">;
 let createRoot: typeof import("react-dom/client").createRoot;
 let stop = async () => {};
 before(async () => {
@@ -37,7 +40,11 @@ before(async () => {
   const { Provider } = (await vite.ssrLoadModule("/context.tsx")) as Context;
   const { inOrder } = await vite.ssrLoadModule("/data-table.tsx");
   const { pagesAround } = await vite.ssrLoadModule("/pagination.tsx");
-  const inside = { Provider, inOrder, pagesAround };
+  const { initialsOf } = await vite.ssrLoadModule("/avatar.tsx");
+  const { barsOf } = await vite.ssrLoadModule("/chart.tsx");
+  const { treeKey, treeLines } = await vite.ssrLoadModule("/tree.tsx");
+  const own = { initialsOf, barsOf, treeKey, treeLines };
+  const inside = { Provider, inOrder, pagesAround, ...own };
   Object.assign(lib, await vite.ssrLoadModule("/components.tsx"), inside);
 });
 after(() => stop());

@@ -40,6 +40,7 @@ import {
   type ServiceMeta,
   type SoFar,
   type Text,
+  type Theme,
   type Uploaded,
   type Uses,
   WAITING,
@@ -341,6 +342,8 @@ export interface ProviderProps {
    * than theirs. They are what the components say themselves, and not the texts of a screen.
    */
   words?: WordsByLanguage;
+  /** Light, dark, or what the device asks for. The application keeps it: see `ThemeSwitch`. */
+  theme?: Theme;
   children: ReactNode;
 }
 
@@ -368,7 +371,12 @@ export function Provider(props: ProviderProps) {
     document.documentElement.setAttribute("lang", language);
   }, [language]);
   return (
-    <BaseProvider language={language} languages={ui.languages} words={props.words}>
+    <BaseProvider
+      language={language}
+      languages={ui.languages}
+      words={props.words}
+      theme={props.theme}
+    >
       <Service {...props} setLanguage={setLanguage} />
     </BaseProvider>
   );

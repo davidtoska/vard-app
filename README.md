@@ -139,7 +139,7 @@ The types stop a handler that writes a field it may not, and the runtime stops i
 
 A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-app gen` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
 
-An app shows them by giving `App` of `gen/ui/app.tsx` its client, as the `web/App.tsx` that is written with the first screens does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself.
+An app shows them by giving `App` of `gen/ui/app.tsx` its client, as the `web/App.tsx` that is written with the first screens does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself. [A screen of your own](docs/own-screens.md) tells how to add one that the document cannot describe.
 
 ## Tests
 

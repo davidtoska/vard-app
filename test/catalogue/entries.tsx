@@ -49,11 +49,14 @@ import {
   UiBase,
   useCaller,
   useCan,
+  useCommand,
   useKnown,
   useNotify,
+  useRows,
   VardUi,
 } from "../../ui-react/components.tsx";
 import { Provider, useUi } from "../../ui-react/context.tsx";
+import { frameEntries } from "./frame.tsx";
 import { inputEntries } from "./inputs.tsx";
 import { manyEntries } from "./many.tsx";
 import { kinds, madeUpClient, meta, ui, type Who } from "./service.ts";
@@ -369,6 +372,29 @@ function CallerShown() {
   );
 }
 
+/** Rows that are shown in a way of the page's own, and a command it sends itself. */
+function ByHand({ view, command }: { view: string; command: string }) {
+  const { state, rows, error, retry } = useRows(view, {});
+  const sent = useCommand(command, { name: "Done" });
+  if (state === "waiting") return <Skeleton />;
+  if (state === "error") return <Failure error={error} onRetry={retry} />;
+  return (
+    <>
+      <ol>
+        {rows.map((row) => (
+          <li key={String(row.id)}>{String(row.title)}</li>
+        ))}
+      </ol>
+      {sent.error ? <Failure error={sent.error} onRetry={sent.retry} /> : null}
+      <Button
+        label={{ en: "Done", nb: "Ferdig" }}
+        busy={sent.busy}
+        onClick={() => sent.send({ task_id: "t1" })}
+      />
+    </>
+  );
+}
+
 // --- Tables and lists of values ------------------------------------------------------------------
 
 const money = { type: "decimal", scale: 2 };
@@ -399,7 +425,7 @@ const invoiceColumns = [
 const INVOICES = { en: "Invoices this month", nb: "Fakturaer denne måneden" };
 const byNumber = (row: { number: string }) => row.number;
 
-function Tags(props: { first?: string[]; errors?: string[]; disabled?: boolean }) {
+function Tags(props: { first?: string[]; error?: string[]; disabled?: boolean }) {
   const [value, setValue] = useState(props.first ?? []);
   return (
     <TagInput
@@ -409,7 +435,7 @@ function Tags(props: { first?: string[]; errors?: string[]; disabled?: boolean }
       onChange={setValue}
       maxLength={20}
       max={6}
-      errors={props.errors}
+      error={props.error}
       disabled={props.disabled}
     />
   );
@@ -432,20 +458,21 @@ function Chosen(props: { first?: string[]; disabled?: boolean }) {
     />
   );
 }
-function Colour({ first = null, errors }: { first?: string | null; errors?: string[] }) {
+function Colour({ first = null, error }: { first?: string | null; error?: string[] }) {
   const [value, setValue] = useState(first);
   return (
     <ColorField
       label={{ en: "Colour", nb: "Farge" }}
       value={value}
       onChange={setValue}
-      errors={errors}
+      error={error}
     />
   );
 }
 
 export const entries: Entry[] = [
   ...inputEntries,
+  ...frameEntries,
   ...manyEntries,
   {
     name: "button",
@@ -1059,6 +1086,16 @@ export const entries: Entry[] = [
     states: { ...asEach(<CallerShown />), "a service that is not asked": <CallerShown /> },
   },
   {
+    name: "by-hand",
+    of: ["useRows", "useCommand"],
+    states: {
+      normal: <ByHand view="task.list" command="task.done" />,
+      busy: <ByHand view="task.waiting" command="task.done" />,
+      error: <ByHand view="task.failed" command="task.done" />,
+      "a command that fails": <ByHand view="task.list" command="task.failed" />,
+    },
+  },
+  {
     name: "can",
     of: ["Can"],
     states: asEach(
@@ -1209,7 +1246,7 @@ export const entries: Entry[] = [
       "a ready one": <Colour first="#4881db" />,
       "one of their own": <Colour first="#804020" />,
       "a stored value that is no colour": <Colour first="red;background:url(x)" />,
-      error: <Colour first="#4881db" errors={["Somebody else has this colour."]} />,
+      error: <Colour first="#4881db" error={["Somebody else has this colour."]} />,
     },
   },
   {
@@ -1235,7 +1272,7 @@ export const entries: Entry[] = [
       "the same value twice": <Tags first={["red", "blue", "red"]} />,
       full: <Tags first={["a", "b", "c", "d", "e", "f"]} />,
       "long text": <Tags first={[LONG.en, "short"]} />,
-      error: <Tags first={["red"]} errors={["There must be two."]} />,
+      error: <Tags first={["red"]} error={["There must be two."]} />,
       disabled: <Tags first={["red", "blue"]} disabled />,
       "in a form": (
         <Form
@@ -1265,10 +1302,12 @@ export const entries: Entry[] = [
     name: "failure",
     of: ["Failure"],
     states: {
-      "no answer": <Failure error={new TypeError("fetch failed")} retry={nothing} />,
+      "no answer": <Failure error={new TypeError("fetch failed")} onRetry={nothing} />,
       refused: <Failure error={{ code: "Forbidden", message: "You cannot do this." }} />,
       "must sign in": <Failure error={{ code: "Unauthorized" }} />,
-      "at a field": <Failure small error={{ code: "TaskLocked", message: "It is locked." }} />,
+      "at a field": (
+        <Failure size="small" error={{ code: "TaskLocked", message: "It is locked." }} />
+      ),
     },
   },
 ];

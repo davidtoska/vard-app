@@ -102,8 +102,14 @@ export function ErrorSummary({ errors, title, attempt }: ErrorSummaryProps) {
   const { words } = useBase();
   const box = useRef<HTMLDivElement>(null);
   const some = errors.length > 0;
+  const last = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (some) box.current?.focus();
+    if (!some) return;
+    const again = last.current !== attempt;
+    last.current = attempt;
+    // Something became wrong while the user writes: they are not taken away from the field.
+    if (!again && document.activeElement?.matches?.("input, select, textarea")) return;
+    box.current?.focus();
   }, [some, attempt]);
   if (!some) return null;
   return <WrongFields box={box} errors={errors} title={title ?? words.fixFields} />;

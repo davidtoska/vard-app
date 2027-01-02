@@ -103,7 +103,7 @@ const rightsError = (rights: ReturnType<typeof useUi>["rights"], scope: string) 
 /** That it could not be read what the user can do here, with a way to try again. */
 export function RightsFailure({ error }: { error: unknown }) {
   const { rights, words } = useUi();
-  return <Failure error={error} retry={() => rights.again()} about={words.rightsFailed} />;
+  return <Failure error={error} onRetry={() => rights.again()} about={words.rightsFailed} />;
 }
 
 /** Says once, for a part of the screen, that the answers for it could not be read. */
@@ -234,9 +234,18 @@ const KINDS = new Map<unknown, (props: any) => Part>();
 /** The components that only hold others. */
 const HOLDERS = new Set<unknown>([Fragment]);
 
-export const isPart = (component: unknown, part: (props: any) => Part) =>
-  void KINDS.set(component, part);
-export const holdsParts = (component: unknown) => void HOLDERS.add(component);
+/** Marked as pure where it is used, so that a component an app does not use is not in its build. */
+export const isPart = <P, C extends (props: P) => ReactNode>(
+  component: C & ((props: P) => ReactNode),
+  part: (props: P) => Part,
+): C => {
+  KINDS.set(component, part);
+  return component;
+};
+export const holdsParts = <C,>(component: C): C => {
+  HOLDERS.add(component);
+  return component;
+};
 
 /** What an element is, when it is one of the components here. */
 export const partOf = (element: ReactNode): Part | null =>

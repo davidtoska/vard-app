@@ -229,9 +229,13 @@ function compile(files: Record<string, string>): string {
   }
 }
 
+const doc = (name: string) =>
+  readFileSync(join(root, "docs", name), "utf8").replaceAll("\r\n", "\n");
+const examplesOf = (text: string) =>
+  [...text.matchAll(/```tsx\n([\s\S]*?)```/g)].map(([, code]) => code!);
+
 test("each example in docs/components.md compiles, and every component has one", () => {
-  const text = readFileSync(join(root, "docs/components.md"), "utf8").replaceAll("\r\n", "\n");
-  const examples = [...text.matchAll(/```tsx\n([\s\S]*?)```/g)].map(([, code]) => code!);
+  const examples = examplesOf(doc("components.md"));
   assert.ok(examples.length > 10);
   const files = Object.fromEntries(
     examples.map((code, n) => [
@@ -245,6 +249,48 @@ test("each example in docs/components.md compiles, and every component has one",
     // What the document has is described by vard-ui/1, and is written by the generator.
     if (DOCUMENT.includes(name)) continue;
     for (const component of of) assert.match(used, new RegExp(`\\b${component}\\b`), component);
+  }
+});
+
+test("the files in docs/own-screens.md compile together, against a generated app", () => {
+  const files = Object.fromEntries(
+    examplesOf(doc("own-screens.md")).map((code) => [
+      code.match(/^\/\/ web\/(\S+)/)![1]!,
+      code.replaceAll("../gen/", "../fixtures/tasks/gen/"),
+    ]),
+  );
+  assert.deepEqual(Object.keys(files), ["NewTask.tsx", "screens.ts", "App.tsx"]);
+  // An app has this in web/env.d.ts, for the style sheet that app.tsx imports.
+  files["env.d.ts"] = 'declare module "*.css";\n';
+  assert.equal(compile(files), "");
+});
+
+test("the list in docs/components.md has every export once, and says which ones gen writes", () => {
+  const text = doc("components.md");
+  const lines = [...text.matchAll(/^\| (`.*?) \| (.+?) \|(.*?)\| ?(\w*) ?\|$/gm)];
+  const listed = lines.flatMap(([, names, , , by]) =>
+    [...names!.matchAll(/`(\w+)`/g)].map(([, name]) => [name!, by!] as const),
+  );
+  assert.deepEqual(listed.map(([name]) => name).sort(), Object.keys(lib).sort());
+  for (const [name, by] of listed) assert.ok(["written", "inside", ""].includes(by), name);
+
+  // What is written is what src/ui.ts can import in a screen or in app.tsx.
+  const writer = readFileSync(join(root, "src/ui.ts"), "utf8");
+  for (const [name, by] of listed) {
+    if (by === "written") assert.match(writer, new RegExp(`\\b${name}\\b`), name);
+  }
+  const screens = join(root, "test/fixtures/tasks/gen/ui/screens");
+  const imported = readdirSync(screens).flatMap((file) =>
+    [
+      ...readFileSync(join(screens, file), "utf8").matchAll(
+        /import \{([^}]*)\} from "\.\.\/lib\/components\.tsx"/g,
+      ),
+    ].flatMap(([, names]) => names!.split(",").map((name) => name.trim())),
+  );
+  const written = new Set(listed.filter(([, by]) => by === "written").map(([name]) => name));
+  assert.ok(imported.length > 5);
+  for (const name of imported) {
+    if (name && !name.startsWith("type ")) assert.ok(written.has(name), name);
   }
 });
 const DOCUMENT = ["app", "list", "detail", "form", "action", "group", "tabs", "text", "link"];
@@ -362,7 +408,7 @@ test("a dialog has its title as its name, takes the keyboard, keeps it, and give
     [nameOf(dialog), dialog.getAttribute("aria-modal"), dialog.open],
     ["The task", "true", true],
   );
-  assert.equal(dialog.getAttribute("class"), "vui-dialog vui-size-medium");
+  assert.equal(dialog.getAttribute("class"), "vui-dialog vui-size-normal");
   // The first field, and not the button that closes it.
   same(active(), one(dialog, "input"));
   // A heading in it is one level below its title.
@@ -373,6 +419,15 @@ test("a dialog has its title as its name, takes the keyboard, keeps it, and give
   same(active(), buttonOf(dialog, "Close"));
   await key("Tab", { shiftKey: true });
   same(active(), buttonOf(dialog, "Last"));
+  // From something that is no stop, such as a list of what is wrong, it goes on from there.
+  const middle = one(dialog, "h4");
+  middle.setAttribute("tabindex", "-1");
+  for (const shiftKey of [false, true]) {
+    await act(async () => middle.focus());
+    const event = fire(middle, "keydown", { key: "Tab", shiftKey });
+    assert.equal(event.defaultPrevented, false);
+    same(active(), middle);
+  }
 
   const openButton = buttonOf(host, "Open");
   for (const leave of [
@@ -1292,11 +1347,23 @@ test("the catalogue shows the same screen to three callers, and when there is no
   const before = made.speed.ms;
   made.speed.ms = 0;
   const seen: Record<string, { text: string; buttons: string[] }> = {};
+  // The last that is drawn of each: a machine with much to do needs more time.
+  const last: Record<string, string> = {
+    "a leader": "Delete: Paint the fence",
+    "a worker": "Approve: Paint the fence",
+    "nobody is signed in": "Sign in",
+    "no answer": "Try again",
+  };
   try {
     for (const [state, node] of Object.entries(states)) {
       const around = { client: made.madeUpClient(0), meta: made.meta, ui: made.ui, screens: {} };
       const { host, close } = await mount(h(Provider, { ...around, language: "en" }, node));
       await settle(30);
+      for (let n = 0; n < 100; n++) {
+        await settle(30);
+        const name = last[state];
+        if (!name || all(host, "button, a").some((button) => nameOf(button) === name)) break;
+      }
       await settle(30);
       seen[state] = {
         text: textOf(host),
@@ -1351,4 +1418,51 @@ test("everything in the catalogue can be shown, in both languages, without an er
     }
   }
   heard.mock.restore();
+});
+
+// --- What an app is sent -------------------------------------------------------------------------
+
+test("a component that an app does not use is not in its build", async () => {
+  const { build } = await import("vite");
+  /** The classes in what is built of an app that uses only these. */
+  const builtOf = async (names: string) => {
+    const result = (await build({
+      configFile: false,
+      root,
+      logLevel: "silent",
+      plugins: [
+        {
+          name: "the-app",
+          resolveId: (id: string) => (id === "the-app.js" ? "\0the-app.js" : null),
+          load: (id: string) =>
+            id === "\0the-app.js"
+              ? `export { ${names} } from ${JSON.stringify(join(root, "ui-react/components.tsx").replaceAll("\\", "/"))};`
+              : null,
+        },
+      ],
+      build: {
+        write: false,
+        minify: false,
+        rolldownOptions: {
+          input: "the-app.js",
+          external: /^react/,
+          preserveEntrySignatures: "strict",
+        },
+      },
+    } as any)) as any;
+    const text = [result].flat()[0].output[0].code as string;
+    return (name: string) => text.includes(`function ${name}(`) || text.includes(`var ${name} =`);
+  };
+  const generated = "VardUi, Screen, Group, List, Form, Action, Link, Text";
+  const has = await builtOf(generated);
+  for (const name of generated.split(", ")) assert.ok(has(name), name);
+  const others = doc("components.md");
+  const unused = [...others.matchAll(/^\| (`.*?) \|.*\| \|$/gm)].flatMap(([, names]) =>
+    [...names!.matchAll(/`([A-Z]\w+)`/g)].map(([, name]) => name!),
+  );
+  assert.ok(unused.length > 30);
+  const kept = [...unused, "ChoiceSet", "Detail", "Tabs"].filter(
+    (name) => name !== "WORDS" && has(name),
+  );
+  assert.deepEqual(kept, []);
 });

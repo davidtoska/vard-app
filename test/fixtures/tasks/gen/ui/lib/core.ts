@@ -10,6 +10,9 @@ export { fill, hasWordsFor, type Words, wordsFor } from "./words.ts";
 export type Text = string | Record<string, string>;
 export type Row = Record<string, unknown>;
 
+/** Light, dark, or as the machine is set. */
+export type Theme = "light" | "dark" | "system";
+
 /** What a value looks like, as gen/meta.ts says it. */
 export interface FieldMeta {
   type: string;
@@ -1725,9 +1728,30 @@ export function readAddress(
   return { screen: path, params };
 }
 
-interface Navigation {
+/** One line of the menu. */
+export interface NavItem {
   screen: string;
+  label: Text;
+  icon?: string;
 }
+
+/** Lines of the menu that belong together, under a title. The document has no word for it. */
+export interface NavGroup<N = NavItem> {
+  title: Text;
+  icon?: string;
+  items: readonly N[];
+  /** It is folded at first. It is still open when the screen that is shown is in it. */
+  folded?: boolean;
+}
+
+export type NavEntry<N = NavItem> = N | NavGroup<N>;
+
+/** The lines of a menu one by one, also the ones in a group. */
+export const navItems = <N extends object>(entries: readonly NavEntry<N>[]): N[] =>
+  entries.flatMap((entry) => ("items" in entry ? [...entry.items] : [entry as N]));
+
+/** How many lines a menu at the top has room for. With more, it stands at the side. */
+export const MOST_AT_TOP = 6;
 
 /**
  * The screens of the interface, and the ones an application has written itself. Every screen has
@@ -1735,14 +1759,14 @@ interface Navigation {
  */
 export function withOwnScreens<
   S extends { params: Record<string, string> },
-  N extends Navigation,
+  N extends { screen: string },
   U extends { navigation?: N[] },
 >(
   ui: U,
   screens: Record<string, S>,
   own: Record<string, S> = {},
-  navigation: readonly N[] = [],
-): { ui: U; screens: Record<string, S> } {
+  navigation: readonly NavEntry<N>[] = [],
+): { ui: U; screens: Record<string, S>; menu: NavEntry<N>[] } {
   for (const name of Object.keys(own)) {
     if (Object.hasOwn(screens, name)) {
       throw new Error(
@@ -1756,7 +1780,8 @@ export function withOwnScreens<
     }
   }
   const all = { ...screens, ...own };
-  for (const { screen } of navigation) {
+  const items = navItems(navigation);
+  for (const { screen } of items) {
     if (!Object.hasOwn(all, screen)) {
       throw new Error(
         `The navigation leads to "${screen}", and there is no screen with that name.`,
@@ -1769,8 +1794,10 @@ export function withOwnScreens<
     }
   }
   return {
-    ui: navigation.length ? { ...ui, navigation: [...(ui.navigation ?? []), ...navigation] } : ui,
+    ui: items.length ? { ...ui, navigation: [...(ui.navigation ?? []), ...items] } : ui,
     screens: all,
+    // As the user sees it: with the groups.
+    menu: [...(ui.navigation ?? []), ...navigation],
   };
 }
 
@@ -1783,7 +1810,7 @@ export function errorCode(error: unknown): string | null {
 }
 
 /** What an answer says about one input. A service of vard/1 0.4.0 names the rule it broke. */
-export interface FieldError {
+export interface WrongInput {
   field: string;
   message: string;
   rule?: string;
@@ -1793,7 +1820,7 @@ export interface FieldError {
 }
 
 /** The messages for single fields in an answer that is an error. */
-export function fieldErrors(error: unknown): FieldError[] {
+export function fieldErrors(error: unknown): WrongInput[] {
   const errors = at(error, "errors");
   return Array.isArray(errors) ? errors : [];
 }
@@ -1807,7 +1834,7 @@ const AT_FIELDS = [
 ];
 
 /** What an answer says about the single inputs of a form. */
-export const inputErrors = (error: unknown): FieldError[] =>
+export const inputErrors = (error: unknown): WrongInput[] =>
   AT_FIELDS.includes(errorCode(error) ?? "") ? fieldErrors(error) : [];
 
 const LIMITS = {
@@ -1819,7 +1846,7 @@ const LIMITS = {
 } as const;
 
 /** The rule an input broke, as a mistake that the renderer has words for. */
-function brokenRule(error: FieldError, field: FieldMeta | undefined): Mistake | null {
+function brokenRule(error: WrongInput, field: FieldMeta | undefined): Mistake | null {
   const { rule, limit } = error;
   if (rule === undefined) return null;
   if (Object.hasOwn(LIMITS, rule)) {
@@ -1851,7 +1878,7 @@ function brokenRule(error: FieldError, field: FieldMeta | undefined): Mistake | 
  * What to tell the user about one input, in the words of the renderer: by the rule when the
  * service names one, and by a message it is known to write. Any other message is shown as it is.
  */
-export function fieldErrorText(error: FieldError, field: FieldMeta | undefined, format: Format) {
+export function fieldErrorText(error: WrongInput, field: FieldMeta | undefined, format: Format) {
   const message = String(error.message ?? "");
   const known = brokenRule(error, field) ?? knownMessage(message);
   const text = known ? mistakeText(known, format, field) : message || format.words.invalidValue;

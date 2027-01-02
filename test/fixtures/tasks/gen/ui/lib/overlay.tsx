@@ -129,7 +129,7 @@ export interface DialogProps {
   /** The user wants to close it: with Escape, with the button, or with a click outside it. */
   onClose(): void;
   title: Text;
-  size?: "small" | "medium" | "large";
+  size?: "small" | "normal" | "large";
   children: ReactNode;
   /** Buttons at the foot, which are always in sight. */
   actions?: ReactNode;
@@ -142,7 +142,7 @@ function Framed(props: DialogProps & { className: string }) {
   const id = useId();
   return (
     <Modal
-      className={`${props.className} vui-size-${props.size ?? "medium"}`}
+      className={`${props.className} vui-size-${props.size ?? "normal"}`}
       titleId={id}
       outside={props.closeOnOutside}
       onClose={props.onClose}
@@ -362,6 +362,8 @@ interface AnyItem {
   emphasis?: "normal" | "danger";
   /** Why it cannot be used now. The item is there, and says so. */
   disabled?: Text;
+  /** It leads to the screen that is shown. */
+  current?: boolean;
 }
 
 /** One line of a menu: something that is done, or a way to another screen. */
@@ -481,7 +483,13 @@ function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: Me
         const key = `${index} ${name}`;
         if (item.to && !why) {
           return (
-            <a {...shared} key={key} href={address(item.to)} onClick={onClose}>
+            <a
+              {...shared}
+              key={key}
+              href={address(item.to)}
+              aria-current={item.current ? "page" : undefined}
+              onClick={onClose}
+            >
               {inside}
             </a>
           );
@@ -511,38 +519,54 @@ export interface MenuButtonProps extends Opener {
   ref?: RefObject<HTMLButtonElement | null>;
 }
 
-/** A button that opens a menu. With `iconOnly` it is three dots, or the icon it is given. */
-export function MenuButton({ items, align, ref, ...opener }: MenuButtonProps) {
+/**
+ * What makes a button open a menu: what the button is given, and the menu itself. For a button
+ * with a look of its own, such as the one with who is signed in.
+ */
+export function useMenuOf(
+  { label, items, align }: Pick<MenuProps, "label" | "items" | "align">,
+  ref?: RefObject<HTMLButtonElement | null>,
+  stopped = false,
+) {
   const [open, setOpen] = useState<"first" | "last" | null>(null);
   const own = useRef<HTMLButtonElement>(null);
   const anchor = ref ?? own;
   const id = useId();
+  const props = {
+    ref: anchor,
+    "aria-haspopup": "menu",
+    "aria-expanded": open !== null,
+    "aria-controls": open ? id : undefined,
+    onClick: () => setOpen(open ? null : "first"),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (stopped || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+      event.preventDefault();
+      setOpen(event.key === "ArrowDown" ? "first" : "last");
+    },
+  } as const;
+  const menu = (
+    <Menu
+      id={id}
+      open={open !== null}
+      start={open ?? "first"}
+      onClose={() => setOpen(null)}
+      label={label}
+      items={items}
+      anchor={anchor}
+      align={align}
+    />
+  );
+  return { props, menu };
+}
+
+/** A button that opens a menu. With `iconOnly` it is three dots, or the icon it is given. */
+export function MenuButton({ items, align, ref, ...opener }: MenuButtonProps) {
   const stopped = opener.busy === true || (opener.disabled ?? false) !== false;
+  const { props, menu } = useMenuOf({ label: opener.label, items, align }, ref, stopped);
   return (
     <>
-      <OpenButton
-        opener={opener}
-        ref={anchor}
-        aria-haspopup="menu"
-        aria-expanded={open !== null}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(open ? null : "first")}
-        onKeyDown={(event) => {
-          if (stopped || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-          event.preventDefault();
-          setOpen(event.key === "ArrowDown" ? "first" : "last");
-        }}
-      />
-      <Menu
-        id={id}
-        open={open !== null}
-        start={open ?? "first"}
-        onClose={() => setOpen(null)}
-        label={opener.label}
-        items={items}
-        anchor={anchor}
-        align={align}
-      />
+      <OpenButton opener={opener} {...props} />
+      {menu}
     </>
   );
 }

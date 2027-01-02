@@ -5,10 +5,8 @@ import {
   type ClipboardEvent,
   type ComponentProps,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -30,7 +28,7 @@ import {
   tabKey,
   wrongItem,
 } from "./core.ts";
-import { FieldFrame } from "./frame.tsx";
+import { type AnyField, Framed } from "./framed.tsx";
 
 // --- The values that are there ------------------------------------------------------------------
 
@@ -392,38 +390,9 @@ export function Picking(props: PickingProps) {
 
 // --- For a screen written by hand ---------------------------------------------------------------
 
-interface AnyList {
-  label: Text;
-  help?: Text;
-  /** What is wrong with the list, such as what the service said. */
-  errors?: readonly string[];
-  disabled?: boolean;
+interface AnyList extends Omit<AnyField, "readOnly"> {
   /** The most values there can be. The service takes 1000. */
   max?: number;
-}
-
-/** The label, the help and the errors of a field that is several. */
-export function Labelled(props: {
-  label: Text;
-  help?: Text;
-  errors?: readonly string[];
-  children(names: GroupProps): ReactNode;
-  disabled?: boolean;
-}) {
-  const { t } = useBase();
-  const id = useId();
-  return (
-    <FieldFrame
-      id={id}
-      label={t(props.label)}
-      help={props.help === undefined ? undefined : t(props.help)}
-      errors={props.errors}
-      several
-      announce
-    >
-      {(names) => props.children({ ...names, disabled: props.disabled })}
-    </FieldFrame>
-  );
 }
 
 export interface TagInputProps extends AnyList {
@@ -441,10 +410,11 @@ export function TagInput({ value, onChange, maxLength, unique, max, ...frame }: 
   if (maxLength !== undefined) one.constraints = { max_len: maxLength };
   const most = mostItems({ ...one, constraints: { max_items: max } });
   return (
-    <Labelled {...frame}>
+    <Framed {...frame} several>
       {(names) => (
         <Tagging
           {...names}
+          disabled={frame.disabled}
           one={one}
           most={most}
           unique={unique}
@@ -452,7 +422,7 @@ export function TagInput({ value, onChange, maxLength, unique, max, ...frame }: 
           onChange={(next) => onChange(next as string[])}
         />
       )}
-    </Labelled>
+    </Framed>
   );
 }
 
@@ -472,10 +442,11 @@ export function MultiSelect({ choices, value, onChange, max, ...frame }: MultiSe
     choices: choices.map((choice): Choice => ({ ...choice, label: t(choice.label) })),
   };
   return (
-    <Labelled {...frame}>
+    <Framed {...frame} several>
       {(names) => (
         <Picking
           {...names}
+          disabled={frame.disabled}
           found={found}
           most={mostItems({ type: "string", constraints: { max_items: max } })}
           state={search === null ? value : [...value, search]}
@@ -487,6 +458,6 @@ export function MultiSelect({ choices, value, onChange, max, ...frame }: MultiSe
           restores
         />
       )}
-    </Labelled>
+    </Framed>
   );
 }

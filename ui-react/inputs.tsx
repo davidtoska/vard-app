@@ -1,6 +1,6 @@
 // How each type of the service is filled in. See "Types" in chapter 3 of vard-ui/1.
 import { useEffect, useRef, useState } from "react";
-import { button } from "./base.tsx";
+import { button, useBase } from "./base.tsx";
 import {
   AS_TYPED,
   type Choice,
@@ -10,7 +10,7 @@ import {
   TYPED,
   useSearched,
 } from "./combobox.tsx";
-import { useOptions, useRowsToChoose, useTheirs, useUi } from "./context.tsx";
+import { useOptions, useRowsToChoose, useService, useTheirs, useUi } from "./context.tsx";
 import {
   CheckList,
   Clearable,
@@ -52,33 +52,38 @@ export { focusField } from "./frame.tsx";
 
 /**
  * An error, where the request was made. It shows `detail`, and never the code or the status.
- * `small` is an error at a field.
+ * `size="small"` is an error at a field. Inside <VardUi> it is in the words of the application too.
  */
 export function Failure(props: {
   error: unknown;
-  retry?: () => void;
-  small?: boolean;
+  /** Tries again. */
+  onRetry?: () => void;
+  size?: "normal" | "small";
   /** The label of a stored field on the screen, for an error that is about some of them. */
   label?: (field: string) => string | undefined;
   /** What could not be read, when the error alone does not say it. */
   about?: string;
 }) {
-  const ui = useUi();
+  const { words } = useBase();
+  const ui = useService();
   const code = errorCode(props.error);
   return (
-    <div className={props.small ? "vui-field-error vui-failure" : "vui-error"} role="alert">
+    <div
+      className={props.size === "small" ? "vui-field-error vui-failure" : "vui-error"}
+      role="alert"
+    >
       <span>
         {props.about && `${props.about} `}
-        {errorText(props.error, ui.words, props.label, ui.ownError)}
+        {errorText(props.error, words, props.label, ui?.ownError)}
       </span>
-      {code === "Unauthorized" && ui.onSignIn && (
+      {code === "Unauthorized" && ui?.onSignIn && (
         <button type="button" className={button("normal", true)} onClick={ui.onSignIn}>
-          {ui.words.signIn}
+          {words.signIn}
         </button>
       )}
-      {code !== "Unauthorized" && props.retry && (
-        <button type="button" className={button("normal", true)} onClick={props.retry}>
-          {ui.words.tryAgain}
+      {code !== "Unauthorized" && props.onRetry && (
+        <button type="button" className={button("normal", true)} onClick={props.onRetry}>
+          {words.tryAgain}
         </button>
       )}
     </div>
@@ -260,9 +265,9 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       {/* The file that was chosen is sent once more: the user does not have to find it again. */}
       {error !== null && (
         <Failure
-          small
+          size="small"
           error={error}
-          retry={() => {
+          onRetry={() => {
             // The button goes away, and the keyboard is at it.
             input.current?.focus();
             void send(chosen.current);
@@ -552,7 +557,7 @@ export function ValueInput(props: InputProps) {
           {ui.words.cannotChoose}
         </span>
       ) : (
-        found.error !== null && <Failure small error={found.error} retry={found.retry} />
+        found.error !== null && <Failure size="small" error={found.error} onRetry={found.retry} />
       )}
     </>
   );

@@ -4,7 +4,7 @@ import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { button, Icon, useBase } from "./base.tsx";
 import { useService } from "./context.tsx";
 import { errorText, fileRefused, fill, formatBytes, type Text, type Uploaded } from "./core.ts";
-import { type AnyField, Framed } from "./fields.tsx";
+import { type AnyField, Framed } from "./framed.tsx";
 
 // --- The list -----------------------------------------------------------------------------------
 

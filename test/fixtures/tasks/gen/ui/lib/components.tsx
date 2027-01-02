@@ -29,11 +29,9 @@ import {
   wraps,
 } from "./base.tsx";
 import { Skeleton } from "./basic.tsx";
-import { ChoiceSet } from "./choice-set.tsx";
 import {
   type After,
   Around,
-  type Interface,
   Provider,
   type ProviderProps,
   type Reached,
@@ -73,7 +71,10 @@ import {
   LONG_TEXT,
   listRequest,
   type Mistake,
+  MOST_AT_TOP,
   mistakeText,
+  type NavEntry,
+  navItems,
   needsValue,
   nextSort,
   type Row,
@@ -114,9 +115,11 @@ import {
   useKeepsKeyboard,
 } from "./rights.tsx";
 import { useRowMenu } from "./row-menu.ts";
+import { type AppPlaces, AppShell, PageHeader, type PageHeaderProps } from "./shell.tsx";
 import { Table, ViewRows } from "./table.tsx";
 import { DescriptionList, type Shown, useView, Waiting } from "./values.tsx";
 
+export { Avatar, type AvatarProps } from "./avatar.tsx";
 export { OptionBadge } from "./badges.tsx";
 export {
   type Emphasis,
@@ -147,6 +150,7 @@ export {
   Skeleton,
   Spinner,
 } from "./basic.tsx";
+export { BarChart, type BarChartProps } from "./chart.tsx";
 export { ChoiceSet, ColorField, type ColorFieldProps } from "./choice-set.tsx";
 export type {
   After,
@@ -154,11 +158,26 @@ export type {
   NewOption,
   Option,
   OptionChange,
+  Rows,
+  Running,
   ScreenDef,
   UiClient,
 } from "./context.tsx";
+export { useCommand, useRows } from "./context.tsx";
 export { CopyButton, type CopyButtonProps } from "./copy.tsx";
-export type { CallerAnswer, Check, FieldMeta, Filter, Go, Row, Uses } from "./core.ts";
+export type {
+  CallerAnswer,
+  Check,
+  FieldMeta,
+  Filter,
+  Go,
+  NavEntry,
+  NavGroup,
+  NavItem,
+  Row,
+  Theme,
+  Uses,
+} from "./core.ts";
 export { at, nextSort, type Sort } from "./core.ts";
 export {
   DataTable,
@@ -246,6 +265,8 @@ export {
   type PopoverProps,
 } from "./overlay.tsx";
 export { Pagination, type PaginationProps } from "./pagination.tsx";
+export { CommandPalette, type CommandPaletteProps, type PaletteEntry } from "./palette.tsx";
+export { PrintLayout, type PrintLayoutProps } from "./paper.tsx";
 export { UiBase, type UiBaseProps } from "./provider.tsx";
 export {
   type CallerNow,
@@ -256,6 +277,28 @@ export {
   useCan,
   useKnown,
 } from "./rights.tsx";
+export {
+  AccountMenu,
+  type AccountMenuProps,
+  type AppPlaces,
+  AppShell,
+  type AppShellProps,
+  Breadcrumbs,
+  type Crumb,
+  PageHeader,
+  type PageHeaderProps,
+  ThemeSwitch,
+  type ThemeSwitchProps,
+} from "./shell.tsx";
+export { SplitView, type SplitViewProps } from "./split.tsx";
+export {
+  type FormPart,
+  FormSteps,
+  type FormStepsProps,
+  type Step,
+  Steps,
+  type StepsProps,
+} from "./steps.tsx";
 export type {
   Column,
   Totals,
@@ -263,7 +306,16 @@ export type {
   TotalView,
 } from "./table.tsx";
 export { MultiSelect, type MultiSelectProps, TagInput, type TagInputProps } from "./tags.tsx";
+export {
+  type Comment,
+  CommentList,
+  type CommentListProps,
+  Timeline,
+  type TimelineEvent,
+  type TimelineProps,
+} from "./talk.tsx";
 export { Tooltip, type TooltipProps } from "./tooltip.tsx";
+export { type TreeItem, TreeView, type TreeViewProps } from "./tree.tsx";
 export {
   DescriptionList,
   type DescriptionListProps,
@@ -309,7 +361,10 @@ function Closed() {
   );
 }
 
-function Shell({ screens }: Pick<ProviderProps, "screens">) {
+function Shell(
+  props: Pick<ProviderProps, "screens"> & { menu: readonly NavEntry[]; places: AppPlaces },
+) {
+  const { screens, menu, places } = props;
   const ui = useUi();
   const { rights, open, home } = ui;
   const name = ui.here.screen;
@@ -318,56 +373,19 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
   // Until the service has answered what the caller can use, no screen is shown.
   const known = rights.state === "none" || rights.answer !== null;
   const closed = open !== null && Component !== undefined && !open.has(name);
-  // On a new screen, the keyboard and a screen reader start at its top. Not on the first one.
-  const main = useRef<HTMLElement>(null);
-  const shown = useRef<string | null>(null);
-  useEffect(() => {
-    if (!known || shown.current === place) return;
-    if (shown.current !== null) main.current?.focus();
-    shown.current = place;
-  }, [known, place]);
-  const menu = known ? (ui.ui.navigation ?? []) : [];
   return (
     <div className="vui-app" lang={ui.language}>
-      {/* The first stop of the keyboard: past the menu, which is the same on every screen. */}
-      <button type="button" className="vui-skip" onClick={() => main.current?.focus()}>
-        {ui.words.skip}
-      </button>
-      <header className="vui-header">
-        <a className="vui-name" href={address({ screen: home ?? ui.ui.start })}>
-          {ui.t(ui.ui.name)}
-        </a>
-        <nav className="vui-nav" aria-label={ui.words.menu}>
-          {menu
-            .filter((item) => ui.leads({ screen: item.screen }))
-            .map((item) => (
-              <a
-                key={item.screen}
-                href={address({ screen: item.screen })}
-                aria-current={name === item.screen ? "page" : undefined}
-              >
-                <Icon name={item.icon} />
-                {ui.t(item.label)}
-              </a>
-            ))}
-        </nav>
-        {ui.ui.languages.length > 1 && (
-          <select
-            className="vui-language"
-            aria-label={ui.words.language}
-            value={ui.language}
-            onChange={(e) => ui.setLanguage(e.target.value)}
-          >
-            {ui.ui.languages.map((tag) => (
-              <option key={tag} value={tag} lang={tag}>
-                {languageName(tag)}
-              </option>
-            ))}
-          </select>
-        )}
-      </header>
-      {/* A new address is a new screen: nothing the user typed follows along. */}
-      <main className="vui-main" key={place} ref={main} tabIndex={-1}>
+      <AppShell
+        {...places}
+        title={ui.ui.name}
+        home={{ screen: home ?? ui.ui.start }}
+        navigation={known ? menu : NO_MENU}
+        menu={places.menu ?? (navItems(menu).length > MOST_AT_TOP ? "side" : "top")}
+        current={name}
+        place={place}
+        busy={!known}
+        tools={ui.ui.languages.length > 1 && <LanguageChoice />}
+      >
         {!known && rights.state === "failed" && <RightsFailure error={rights.error} />}
         {!known && rights.state !== "failed" && <Waiting />}
         {known && closed && <Closed />}
@@ -376,34 +394,72 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
             <Component params={ui.here.params ?? {}} />
           </ScreenChecks>
         )}
-      </main>
+      </AppShell>
     </div>
   );
 }
 
-export interface VardUiProps extends Omit<ProviderProps, "children"> {
+const NO_MENU: readonly NavEntry[] = [];
+
+function LanguageChoice() {
+  const ui = useUi();
+  return (
+    <select
+      className="vui-language"
+      aria-label={ui.words.language}
+      value={ui.language}
+      onChange={(e) => ui.setLanguage(e.target.value)}
+    >
+      {ui.ui.languages.map((tag) => (
+        <option key={tag} value={tag} lang={tag}>
+          {languageName(tag)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export interface VardUiProps extends Omit<ProviderProps, "children">, AppPlaces {
   /** Screens the application has written itself, beside the ones of the interface. */
   ownScreens?: Record<string, ScreenDef>;
-  /** More of the menu, after what the interface has there. */
-  ownNavigation?: Interface["navigation"];
+  /** More of the menu, after what the interface has there. It may be in groups. */
+  ownNavigation?: readonly NavEntry[];
 }
 
 /** The whole interface: the menu, the language and the screen of the address. */
-export function VardUi({ ownScreens, ownNavigation, ...props }: VardUiProps) {
-  const { ui, screens } = useMemo(
+export function VardUi({
+  ownScreens,
+  ownNavigation,
+  menu: where,
+  account,
+  help,
+  notice,
+  palette,
+  ...props
+}: VardUiProps) {
+  const { ui, screens, menu } = useMemo(
     () => withOwnScreens(props.ui, props.screens, ownScreens, ownNavigation),
     [props.ui, props.screens, ownScreens, ownNavigation],
   );
   return (
     <Provider {...props} ui={ui} screens={screens}>
-      <Shell screens={screens} />
+      <Shell
+        screens={screens}
+        menu={menu}
+        places={{ menu: where, account, help, notice, palette }}
+      />
     </Provider>
   );
 }
 
-export function Screen({ title, children }: { title: TextValue; children: ReactNode }) {
+export interface ScreenProps extends PageHeaderProps {
+  children: ReactNode;
+}
+
+/** One screen: its title, in the page and in the window, and what is in it. */
+export function Screen({ children, ...head }: ScreenProps) {
   const ui = useUi();
-  const text = ui.t(title);
+  const text = ui.t(head.title);
   const app = ui.t(ui.ui.name);
   const [holds] = useHolds([{ children }]);
   useEffect(() => {
@@ -411,7 +467,7 @@ export function Screen({ title, children }: { title: TextValue; children: ReactN
   }, [text, app]);
   return (
     <>
-      <h1 className="vui-title">{text}</h1>
+      <PageHeader {...head} />
       {holds === "waiting" && <Waiting />}
       {holds === "empty" && <p className="vui-empty">{ui.words.nothingToDo}</p>}
       {children}
@@ -449,13 +505,16 @@ function useLater<T>(value: T, ms: number): T {
 }
 
 /** The rows of a view. It is not there when the service says the caller cannot use the view. */
-export function List(props: ListProps) {
-  return (
-    <Listed list="views" name={props.view} waiting={<Waiting />}>
-      <OpenList {...props} />
-    </Listed>
-  );
-}
+export const List = /* @__PURE__ */ isPart(
+  function List(props: ListProps) {
+    return (
+      <Listed list="views" name={props.view} waiting={<Waiting />}>
+        <OpenList {...props} />
+      </Listed>
+    );
+  },
+  ({ view }: ListProps) => ({ kind: "views", name: view }),
+);
 
 /**
  * Says what a filter is set to. It shows nothing: the choices of a filter are read one filter at a
@@ -668,13 +727,16 @@ function RelatedRows({
  * The first row the view returns, with a label for each field. It is not there when the service
  * says the caller cannot use the view.
  */
-export function Detail(props: DetailProps) {
-  return (
-    <Listed list="views" name={props.view} waiting={<Waiting />}>
-      <OpenDetail {...props} />
-    </Listed>
-  );
-}
+export const Detail = /* @__PURE__ */ isPart(
+  function Detail(props: DetailProps) {
+    return (
+      <Listed list="views" name={props.view} waiting={<Waiting />}>
+        <OpenDetail {...props} />
+      </Listed>
+    );
+  },
+  ({ view }: DetailProps) => ({ kind: "views", name: view }),
+);
 
 function OpenDetail(props: DetailProps) {
   const scope = useId();
@@ -698,7 +760,7 @@ function OpenDetail(props: DetailProps) {
       </div>
     );
   }
-  if (rows.state === "error") return <Failure error={rows.error} retry={rows.retry} />;
+  if (rows.state === "error") return <Failure error={rows.error} onRetry={rows.retry} />;
   if (!row) {
     return (
       <div className="vui-detail" aria-busy={rows.asking || undefined}>
@@ -710,7 +772,7 @@ function OpenDetail(props: DetailProps) {
   return (
     <div className="vui-detail" aria-busy={rows.asking || undefined}>
       {rows.asking && <Waiting quiet />}
-      {failed && <Failure error={rows.error} retry={rows.retry} />}
+      {failed && <Failure error={rows.error} onRetry={rows.retry} />}
       <DescriptionList row={row} fields={props.fields} view={props.view} />
       {(props.rows ?? []).map((table) => (
         <RelatedRows key={table.relation} view={meta} row={row} table={table} />
@@ -754,7 +816,7 @@ function CommandFailure(props: {
   const { error } = props.running;
   if (error === null) return null;
   const retry = errorCode(error) === null ? props.retry : undefined;
-  return <Failure error={error} retry={retry} label={props.label} />;
+  return <Failure error={error} onRetry={retry} label={props.label} />;
 }
 
 // --- form ---------------------------------------------------------------------------------------
@@ -781,321 +843,326 @@ export interface FormProps {
   after?: After;
 }
 
-export function Form(props: FormProps) {
-  const ui = useUi();
-  const { right, shown: offers, error: unread } = useCommandRight(props);
-  // The fields have ids of `id`, a hyphen and the name of their input. The ids of the form itself
-  // have two hyphens, so that an input may be called "title" too.
-  const id = useId();
-  const folded = useContext(InRow);
-  const known = Object.hasOwn(ui.meta.commands, props.command);
-  const inputs = known ? ui.meta.commands[props.command]!.input : {};
-  const fieldOf = (name: string): FieldMeta =>
-    Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
-  // Only what the user has changed is kept. Everything else is read from the row each time, so a
-  // form shows, and sends, what the row is now, until the user types in that very field.
-  const first: Record<string, First> = Object.fromEntries(
-    props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
-  );
-  const [typed, setTyped] = useState<Record<string, Typed>>({});
-  const states = shownStates(first, typed);
-  /** What the last request was made from. */
-  const sent = useRef<{ body: string; states: Row } | null>(null);
-  const [mistakes, setMistakes] = useState<Record<string, Mistake>>({});
-  const [uploading, setUploading] = useState(0);
-  const [asking, setAsking] = useTheirs(false);
-  // The fields that were changed after the last answer: what it said about them is old.
-  const [mended, setMended] = useState<readonly string[]>([]);
-  // In a row the form is in a dialog. Another user who signs in does not find it open.
-  const [open, setOpen] = useTheirs(false);
-  const [checked, setChecked] = useState(0);
-  const sendButton = useRef<HTMLButtonElement>(null);
-  const label = props.submit ? ui.t(props.submit) : ui.words.submit;
-  const name = props.title ? ui.t(props.title) : label;
-  const row = useContext(RowName);
-  const where = inRow(name, row) ?? name;
-  // After a command that went well, the form is shown again with its first values, which are those
-  // of the row. What the user typed while the command ran was not sent, and stays.
-  const running = useCommand(props.command, { name, where }, props.after, (here) => {
-    const kept = afterSave(typed, sent.current?.states ?? {}, first);
-    setTyped(kept);
-    given.current = {};
-    if (Object.keys(kept).length > 0 || !here) return;
-    // The dialog closes, and gives the keyboard back to the button that opened it.
-    setOpen(false);
-  });
-  // The command failed after the user had closed the dialog: it is said where they are.
-  const isOpen = useRef(open);
-  isOpen.current = open;
-  const [missed, setMissed] = useState<unknown>(null);
-  useEffect(() => {
-    setMissed(isOpen.current ? null : running.error);
-  }, [running.error]);
-  const show = () => {
-    setMissed(null);
-    setOpen(true);
-  };
-  const danger = props.emphasis === "danger";
-  const menu = useRowMenu(
-    folded && offers ? { label: name, danger, busy: running.busy, onSelect: show } : null,
-  );
+export const Form = /* @__PURE__ */ isPart(
+  function Form(props: FormProps) {
+    const ui = useUi();
+    const { right, shown: offers, error: unread } = useCommandRight(props);
+    // The fields have ids of `id`, a hyphen and the name of their input. The ids of the form itself
+    // have two hyphens, so that an input may be called "title" too.
+    const id = useId();
+    const folded = useContext(InRow);
+    const known = Object.hasOwn(ui.meta.commands, props.command);
+    const inputs = known ? ui.meta.commands[props.command]!.input : {};
+    const fieldOf = (name: string): FieldMeta =>
+      Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
+    // Only what the user has changed is kept. Everything else is read from the row each time, so a
+    // form shows, and sends, what the row is now, until the user types in that very field.
+    const first: Record<string, First> = Object.fromEntries(
+      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
+    );
+    const [typed, setTyped] = useState<Record<string, Typed>>({});
+    const states = shownStates(first, typed);
+    /** What the last request was made from. */
+    const sent = useRef<{ body: string; states: Row } | null>(null);
+    const [mistakes, setMistakes] = useState<Record<string, Mistake>>({});
+    const [uploading, setUploading] = useState(0);
+    const [asking, setAsking] = useTheirs(false);
+    // The fields that were changed after the last answer: what it said about them is old.
+    const [mended, setMended] = useState<readonly string[]>([]);
+    // In a row the form is in a dialog. Another user who signs in does not find it open.
+    const [open, setOpen] = useTheirs(false);
+    const [checked, setChecked] = useState(0);
+    const sendButton = useRef<HTMLButtonElement>(null);
+    const label = props.submit ? ui.t(props.submit) : ui.words.submit;
+    const name = props.title ? ui.t(props.title) : label;
+    const row = useContext(RowName);
+    const where = inRow(name, row) ?? name;
+    // After a command that went well, the form is shown again with its first values, which are those
+    // of the row. What the user typed while the command ran was not sent, and stays.
+    const running = useCommand(props.command, { name, where }, props.after, (here) => {
+      const kept = afterSave(typed, sent.current?.states ?? {}, first);
+      setTyped(kept);
+      given.current = {};
+      if (Object.keys(kept).length > 0 || !here) return;
+      // The dialog closes, and gives the keyboard back to the button that opened it.
+      setOpen(false);
+    });
+    // The command failed after the user had closed the dialog: it is said where they are.
+    const isOpen = useRef(open);
+    isOpen.current = open;
+    const [missed, setMissed] = useState<unknown>(null);
+    useEffect(() => {
+      setMissed(isOpen.current ? null : running.error);
+    }, [running.error]);
+    const show = () => {
+      setMissed(null);
+      setOpen(true);
+    };
+    const danger = props.emphasis === "danger";
+    const menu = useRowMenu(
+      folded && offers ? { label: name, danger, busy: running.busy, onSelect: show } : null,
+    );
 
-  // What was sent is not lost by leaving: how it went is said where the user is by then.
-  const given = useRef<Row>({});
-  useEffect(() => {
-    if (running.error !== null) given.current = {};
-  }, [running.error]);
-  useGuard(Object.keys(typed).length > 0, () => unsaved(typed, given.current, first));
+    // What was sent is not lost by leaving: how it went is said where the user is by then.
+    const given = useRef<Row>({});
+    useEffect(() => {
+      if (running.error !== null) given.current = {};
+    }, [running.error]);
+    useGuard(Object.keys(typed).length > 0, () => unsaved(typed, given.current, first));
 
-  const invalid = inputErrors(running.error);
-  // A field that chooses among rows the caller cannot read is not shown when it can be left out.
-  // What it starts with is still sent. It is shown, with why, when a value is needed, and when the
-  // service would fill in its default over a value that is not known here.
-  const fields = props.fields.filter((given) => {
-    if (!isClosed(ui, given.options)) return true;
-    const field = fieldOf(given.input);
-    return needsValue(field) || (first[given.input]!.hidden && field.default !== undefined);
-  });
-  const shownInputs = new Set(fields.map((f) => f.input));
-  const others = invalid.filter((e) => !shownInputs.has(e.field));
-  const labelOf = (input: string) => {
-    const field = props.fields.find((f) => f.input === input);
-    return field && (field.label ? ui.t(field.label) : readableName(input));
-  };
-  // A value that was in use is about the fields it names, and is old when one of them is changed.
-  const settledSince = conflictFields(running.error).some((name) => mended.includes(name));
-  const messagesOf = (input: string) => {
-    const messages = mended.includes(input)
-      ? []
-      : invalid.filter((e) => e.field === input).map((e) => fieldErrorText(e, fieldOf(input), ui));
-    const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
-    return mistake ? [...messages, mistakeText(mistake, ui, fieldOf(input))] : messages;
-  };
-  const stuck = blocked(inputs, props.values);
+    const invalid = inputErrors(running.error);
+    // A field that chooses among rows the caller cannot read is not shown when it can be left out.
+    // What it starts with is still sent. It is shown, with why, when a value is needed, and when the
+    // service would fill in its default over a value that is not known here.
+    const fields = props.fields.filter((given) => {
+      if (!isClosed(ui, given.options)) return true;
+      const field = fieldOf(given.input);
+      return needsValue(field) || (first[given.input]!.hidden && field.default !== undefined);
+    });
+    const shownInputs = new Set(fields.map((f) => f.input));
+    const others = invalid.filter((e) => !shownInputs.has(e.field));
+    const labelOf = (input: string) => {
+      const field = props.fields.find((f) => f.input === input);
+      return field && (field.label ? ui.t(field.label) : readableName(input));
+    };
+    // A value that was in use is about the fields it names, and is old when one of them is changed.
+    const settledSince = conflictFields(running.error).some((name) => mended.includes(name));
+    const messagesOf = (input: string) => {
+      const messages = mended.includes(input)
+        ? []
+        : invalid
+            .filter((e) => e.field === input)
+            .map((e) => fieldErrorText(e, fieldOf(input), ui));
+      const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
+      return mistake ? [...messages, mistakeText(mistake, ui, fieldOf(input))] : messages;
+    };
+    const stuck = blocked(inputs, props.values);
 
-  // The keyboard is moved to the first field with an error: after a check here, and after the
-  // answer of the service.
-  const wrong = fields.filter((field) => messagesOf(field.input).length > 0);
-  // When there are several, they are also listed above the form, until the last one is corrected.
-  const [several, setSeveral] = useState(false);
-  useEffect(() => {
-    setSeveral(wrong.length > 1);
-    if (wrong[0]) focusField(`${id}-${wrong[0].input}`);
-  }, [checked, running.error]);
+    // The keyboard is moved to the first field with an error: after a check here, and after the
+    // answer of the service.
+    const wrong = fields.filter((field) => messagesOf(field.input).length > 0);
+    // When there are several, they are also listed above the form, until the last one is corrected.
+    const [several, setSeveral] = useState(false);
+    useEffect(() => {
+      setSeveral(wrong.length > 1);
+      if (wrong[0]) focusField(`${id}-${wrong[0].input}`);
+    }, [checked, running.error]);
 
-  /** Sends what the form holds. With a `confirm`, the user is asked first. */
-  const send = (agreed = false) => {
-    // Nothing is sent while a file is on its way, or while the request before runs.
-    if (running.busy || uploading > 0 || stuck) return;
-    const { body, errors } = commandBody(inputs, props.values, states, first);
-    setMistakes(errors);
-    setChecked((n) => n + 1);
-    if (Object.keys(errors).length > 0) return;
-    if (props.confirm && !agreed) {
-      setAsking(true);
-      return;
-    }
-    sent.current = { body: JSON.stringify(body), states };
-    given.current = states;
-    setMended([]);
-    void running.send(body);
-  };
-  // The same request is only tried again while the form still holds it. After a change there is
-  // one way left, the button of the form, which sends what the fields say.
-  const again = () => {
-    if (running.error === null || uploading > 0 || !sent.current) return undefined;
-    const { body, errors } = commandBody(inputs, props.values, states, first);
-    if (Object.keys(errors).length > 0 || JSON.stringify(body) !== sent.current.body) {
-      return undefined;
-    }
-    return () => {
+    /** Sends what the form holds. With a `confirm`, the user is asked first. */
+    const send = (agreed = false) => {
+      // Nothing is sent while a file is on its way, or while the request before runs.
+      if (running.busy || uploading > 0 || stuck) return;
+      const { body, errors } = commandBody(inputs, props.values, states, first);
+      setMistakes(errors);
+      setChecked((n) => n + 1);
+      if (Object.keys(errors).length > 0) return;
+      if (props.confirm && !agreed) {
+        setAsking(true);
+        return;
+      }
       sent.current = { body: JSON.stringify(body), states };
       given.current = states;
-      // The button of the error goes away, and the keyboard is at it.
-      sendButton.current?.focus();
       setMended([]);
-      void running.retry();
+      void running.send(body);
     };
-  };
+    // The same request is only tried again while the form still holds it. After a change there is
+    // one way left, the button of the form, which sends what the fields say.
+    const again = () => {
+      if (running.error === null || uploading > 0 || !sent.current) return undefined;
+      const { body, errors } = commandBody(inputs, props.values, states, first);
+      if (Object.keys(errors).length > 0 || JSON.stringify(body) !== sent.current.body) {
+        return undefined;
+      }
+      return () => {
+        sent.current = { body: JSON.stringify(body), states };
+        given.current = states;
+        // The button of the error goes away, and the keyboard is at it.
+        sendButton.current?.focus();
+        setMended([]);
+        void running.retry();
+      };
+    };
 
-  // The row is being asked for again, such as after the save before. What the form takes from it
-  // is old until the answer is there, so the form is sent then.
-  const around = useContext(Around);
-  // "agreed": the user has answered yes to the question of the form.
-  const [queued, setQueued] = useTheirs<"asked" | "agreed" | null>(null);
-  useEffect(() => {
-    if (queued === null || around.asking || right === "waiting") return;
-    setQueued(null);
-    // The row could not be read: the error is above it, and what was typed is still here.
-    if (!around.failed && right === "yes") send(queued === "agreed");
-  }, [queued, around.asking, around.failed, right]);
-  const left = useRef(() => {});
-  left.current = () => {
-    if (queued !== null) ui.report(where, { code: "left" });
-  };
-  useEffect(() => () => left.current(), []);
-  /** Sends the form when the row it takes its values from is the one the service has. */
-  const sendWhenRead = (agreed: boolean) => {
-    if (queued !== null || running.busy || uploading > 0 || stuck) return;
-    if (right === "no" || right === "failed") return;
-    if (!around.asking && !around.failed && right === "yes") {
-      send(agreed);
-      return;
+    // The row is being asked for again, such as after the save before. What the form takes from it
+    // is old until the answer is there, so the form is sent then.
+    const around = useContext(Around);
+    // "agreed": the user has answered yes to the question of the form.
+    const [queued, setQueued] = useTheirs<"asked" | "agreed" | null>(null);
+    useEffect(() => {
+      if (queued === null || around.asking || right === "waiting") return;
+      setQueued(null);
+      // The row could not be read: the error is above it, and what was typed is still here.
+      if (!around.failed && right === "yes") send(queued === "agreed");
+    }, [queued, around.asking, around.failed, right]);
+    const left = useRef(() => {});
+    left.current = () => {
+      if (queued !== null) ui.report(where, { code: "left" });
+    };
+    useEffect(() => () => left.current(), []);
+    /** Sends the form when the row it takes its values from is the one the service has. */
+    const sendWhenRead = (agreed: boolean) => {
+      if (queued !== null || running.busy || uploading > 0 || stuck) return;
+      if (right === "no" || right === "failed") return;
+      if (!around.asking && !around.failed && right === "yes") {
+        send(agreed);
+        return;
+      }
+      if (!around.asking && around.failed) around.retry();
+      setQueued(agreed ? "agreed" : "asked");
+    };
+    const submit = (event: FormEvent) => {
+      event.preventDefault();
+      sendWhenRead(false);
+    };
+    /** That the row got another value for a field the user has changed. Saving writes over it. */
+    const noteOf = (input: string) => {
+      const from = first[input];
+      if (from?.hidden && !Object.hasOwn(typed, input)) return ui.words.unseen;
+      if (!from || !changedUnder(typed[input], from)) return undefined;
+      const field = fieldOf(input);
+      const options = props.fields.find((f) => f.input === input)?.options;
+      // An id says nothing to the user.
+      if (options || field.choice_set) return ui.words.changedToo;
+      const value = holdsNothing(from.value, field)
+        ? ui.words.noValue
+        : formatValue(from.value, field, ui);
+      const short = value.length > LONG_TEXT ? `${value.slice(0, LONG_TEXT)}…` : value;
+      return fill(ui.words.changedTo, { value: short });
+    };
+    const change = (input: string, state: unknown) => {
+      setTyped((now) => typeOver(now, input, state, first[input], running.busy));
+      setMistakes(({ [input]: _, ...rest }) => rest);
+      setMended((now) => (now.includes(input) ? now : [...now, input]));
+    };
+
+    const form = (
+      <>
+        <form
+          className="vui-form"
+          onSubmit={submit}
+          noValidate
+          aria-busy={running.busy || queued !== null || undefined}
+          aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
+        >
+          {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
+          {several && wrong.length > 0 && (
+            <WrongFields
+              title={ui.words.fixFields}
+              errors={wrong.map((field) => ({
+                id: `${id}-${field.input}`,
+                label: labelOf(field.input),
+                text: messagesOf(field.input).join(" "),
+              }))}
+            />
+          )}
+          {fields.map((field) => (
+            <Field
+              key={field.input}
+              id={`${id}-${field.input}`}
+              label={labelOf(field.input)!}
+              help={field.help ? ui.t(field.help) : undefined}
+              errors={messagesOf(field.input)}
+              note={noteOf(field.input)}
+              field={fieldOf(field.input)}
+              state={states[field.input]}
+              onChange={(state) => change(field.input, state)}
+              options={field.options}
+              upload={{ command: props.command, input: field.input }}
+              onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
+            />
+          ))}
+          {/* The view says it too, and that is behind the dialog the form is in. */}
+          {folded && around.failed && <Failure error={around.error} onRetry={around.retry} />}
+          {others.length > 0 && (
+            <ul className="vui-error" role="alert">
+              {others.map((e, index) => (
+                <li key={`${index} ${e.field}`}>{fieldErrorText(e, fieldOf(e.field), ui)}</li>
+              ))}
+            </ul>
+          )}
+          {/* What the answer says of single fields is said at them, and not once more here. */}
+          {invalid.length === 0 && !settledSince && (
+            <CommandFailure running={running} retry={again()} label={labelOf} />
+          )}
+          {/* The service says no by now. What the user has typed is theirs to copy. */}
+          {right === "no" && <p className="vui-note">{ui.words.noLonger}</p>}
+          {offers && (
+            <>
+              <button
+                type="submit"
+                ref={sendButton}
+                className={button(props.emphasis, false, label)}
+                // A button that is disabled loses the keyboard. `submit` sends nothing while it is busy.
+                disabled={uploading > 0 || stuck}
+                aria-disabled={running.busy || undefined}
+                aria-busy={running.busy || queued !== null || undefined}
+                aria-describedby={stuck ? `${id}--stuck` : undefined}
+              >
+                {label}
+              </button>
+              {stuck && <Stuck id={`${id}--stuck`} why={blockedText(props.values, ui.words)} />}
+            </>
+          )}
+        </form>
+        <ConfirmDialog
+          open={asking && props.confirm !== undefined}
+          title={name}
+          text={props.confirm ?? ""}
+          emphasis={props.emphasis}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            // The row may have been asked for again while the question was open.
+            sendWhenRead(true);
+          }}
+        />
+      </>
+    );
+    const opener = useRef<HTMLButtonElement>(null);
+    useKeepsKeyboard(opener, offers);
+    useKeepsKeyboard(sendButton, offers);
+    const unreadable = unread !== null && <RightsFailure error={unread} />;
+    // What the user has written stays, also when it can no longer be sent.
+    const holds = Object.keys(typed).length > 0 || running.error !== null;
+    if (!folded) {
+      return (
+        <>
+          {unreadable}
+          {(offers || holds) && form}
+        </>
+      );
     }
-    if (!around.asking && around.failed) around.retry();
-    setQueued(agreed ? "agreed" : "asked");
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    sendWhenRead(false);
-  };
-  /** That the row got another value for a field the user has changed. Saving writes over it. */
-  const noteOf = (input: string) => {
-    const from = first[input];
-    if (from?.hidden && !Object.hasOwn(typed, input)) return ui.words.unseen;
-    if (!from || !changedUnder(typed[input], from)) return undefined;
-    const field = fieldOf(input);
-    const options = props.fields.find((f) => f.input === input)?.options;
-    // An id says nothing to the user.
-    if (options || field.choice_set) return ui.words.changedToo;
-    const value = holdsNothing(from.value, field)
-      ? ui.words.noValue
-      : formatValue(from.value, field, ui);
-    const short = value.length > LONG_TEXT ? `${value.slice(0, LONG_TEXT)}…` : value;
-    return fill(ui.words.changedTo, { value: short });
-  };
-  const change = (input: string, state: unknown) => {
-    setTyped((now) => typeOver(now, input, state, first[input], running.busy));
-    setMistakes(({ [input]: _, ...rest }) => rest);
-    setMended((now) => (now.includes(input) ? now : [...now, input]));
-  };
-
-  const form = (
-    <>
-      <form
-        className="vui-form"
-        onSubmit={submit}
-        noValidate
-        aria-busy={running.busy || queued !== null || undefined}
-        aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
-      >
-        {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
-        {several && wrong.length > 0 && (
-          <WrongFields
-            title={ui.words.fixFields}
-            errors={wrong.map((field) => ({
-              id: `${id}-${field.input}`,
-              label: labelOf(field.input),
-              text: messagesOf(field.input).join(" "),
-            }))}
-          />
-        )}
-        {fields.map((field) => (
-          <Field
-            key={field.input}
-            id={`${id}-${field.input}`}
-            label={labelOf(field.input)!}
-            help={field.help ? ui.t(field.help) : undefined}
-            errors={messagesOf(field.input)}
-            note={noteOf(field.input)}
-            field={fieldOf(field.input)}
-            state={states[field.input]}
-            onChange={(state) => change(field.input, state)}
-            options={field.options}
-            upload={{ command: props.command, input: field.input }}
-            onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
-          />
-        ))}
-        {/* The view says it too, and that is behind the dialog the form is in. */}
-        {folded && around.failed && <Failure error={around.error} retry={around.retry} />}
-        {others.length > 0 && (
-          <ul className="vui-error" role="alert">
-            {others.map((e, index) => (
-              <li key={`${index} ${e.field}`}>{fieldErrorText(e, fieldOf(e.field), ui)}</li>
-            ))}
-          </ul>
-        )}
-        {/* What the answer says of single fields is said at them, and not once more here. */}
-        {invalid.length === 0 && !settledSince && (
-          <CommandFailure running={running} retry={again()} label={labelOf} />
-        )}
-        {/* The service says no by now. What the user has typed is theirs to copy. */}
-        {right === "no" && <p className="vui-note">{ui.words.noLonger}</p>}
-        {offers && (
-          <>
-            <button
-              type="submit"
-              ref={sendButton}
-              className={button(props.emphasis, false, label)}
-              // A button that is disabled loses the keyboard. `submit` sends nothing while it is busy.
-              disabled={uploading > 0 || stuck}
-              aria-disabled={running.busy || undefined}
-              aria-busy={running.busy || queued !== null || undefined}
-              aria-describedby={stuck ? `${id}--stuck` : undefined}
-            >
-              {label}
-            </button>
-            {stuck && <Stuck id={`${id}--stuck`} why={blockedText(props.values, ui.words)} />}
-          </>
-        )}
-      </form>
-      <ConfirmDialog
-        open={asking && props.confirm !== undefined}
-        title={name}
-        text={props.confirm ?? ""}
-        emphasis={props.emphasis}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => {
-          setAsking(false);
-          // The row may have been asked for again while the question was open.
-          sendWhenRead(true);
-        }}
-      />
-    </>
-  );
-  const opener = useRef<HTMLButtonElement>(null);
-  useKeepsKeyboard(opener, offers);
-  useKeepsKeyboard(sendButton, offers);
-  const unreadable = unread !== null && <RightsFailure error={unread} />;
-  // What the user has written stays, also when it can no longer be sent.
-  const holds = Object.keys(typed).length > 0 || running.error !== null;
-  if (!folded) {
+    // In a dialog the form asks for nothing, such as the rows to choose from, before it is opened.
+    // What was typed is kept here, and is there again when it is opened again.
     return (
       <>
         {unreadable}
-        {(offers || holds) && form}
+        {!menu && offers && (
+          <button
+            type="button"
+            ref={opener}
+            className={button(props.emphasis, true, name)}
+            aria-haspopup="dialog"
+            aria-label={inRow(name, row)}
+            aria-busy={(running.busy && !open) || undefined}
+            onClick={(event) => {
+              // Not every browser gives the keyboard to a button that is clicked.
+              event.currentTarget.focus();
+              show();
+            }}
+          >
+            {name}
+          </button>
+        )}
+        <Dialog open={open} onClose={() => setOpen(false)} title={where}>
+          {form}
+        </Dialog>
+        {missed !== null && <Failure error={missed} label={labelOf} />}
       </>
     );
-  }
-  // In a dialog the form asks for nothing, such as the rows to choose from, before it is opened.
-  // What was typed is kept here, and is there again when it is opened again.
-  return (
-    <>
-      {unreadable}
-      {!menu && offers && (
-        <button
-          type="button"
-          ref={opener}
-          className={button(props.emphasis, true, name)}
-          aria-haspopup="dialog"
-          aria-label={inRow(name, row)}
-          aria-busy={(running.busy && !open) || undefined}
-          onClick={(event) => {
-            // Not every browser gives the keyboard to a button that is clicked.
-            event.currentTarget.focus();
-            show();
-          }}
-        >
-          {name}
-        </button>
-      )}
-      <Dialog open={open} onClose={() => setOpen(false)} title={where}>
-        {form}
-      </Dialog>
-      {missed !== null && <Failure error={missed} label={labelOf} />}
-    </>
-  );
-}
+  },
+  ({ command, values }: FormProps) => ({ kind: "command", command, values }),
+);
 
 // --- action -------------------------------------------------------------------------------------
 
@@ -1110,106 +1177,109 @@ export interface ActionProps {
   after?: After;
 }
 
-export function Action(props: ActionProps) {
-  const ui = useUi();
-  const { right, shown: offers, error: unread } = useCommandRight(props);
-  const id = useId();
-  const folded = useContext(InRow);
-  const row = useContext(RowName);
-  const known = Object.hasOwn(ui.meta.commands, props.command);
-  const inputs = known ? ui.meta.commands[props.command]!.input : {};
-  const [asking, setAsking] = useTheirs(false);
-  const main = useRef<HTMLButtonElement>(null);
-  useKeepsKeyboard(main, offers);
-  const label = ui.t(props.label);
-  const where = inRow(label, row);
-  const running = useCommand(props.command, { name: label, where }, props.after);
-  const run = () => {
-    setAsking(false);
-    if (right !== "yes") return;
-    void running.send(commandBody(inputs, props.values).body);
-  };
-  const stuck = blocked(inputs, props.values);
-  const why = blockedText(props.values, ui.words);
-  // While the service is asked about the row as it is now, the button waits.
-  const waits = running.busy || right !== "yes";
-  const press = () => {
-    if (waits) return;
-    if (props.confirm) setAsking(true);
-    else run();
-  };
-  const menu = useRowMenu(
-    offers
-      ? {
-          label,
-          icon: props.icon,
-          danger: props.emphasis === "danger",
-          why: stuck ? why : undefined,
-          busy: running.busy,
-          onSelect: press,
-        }
-      : null,
-  );
-  const rest = (
-    <>
-      <ConfirmDialog
-        open={asking && offers && props.confirm !== undefined}
-        title={label}
-        text={props.confirm ?? ""}
-        emphasis={props.emphasis}
-        onConfirm={run}
-        onCancel={() => setAsking(false)}
-      />
-      <CommandFailure
-        running={running}
-        retry={
-          offers
-            ? () => {
-                if (menu) menu.focus();
-                else main.current?.focus();
-                void running.retry();
-              }
-            : undefined
-        }
-      />
-    </>
-  );
-  // Without its button there is still what the last try said.
-  if (menu || !offers) {
-    return (
+export const Action = /* @__PURE__ */ isPart(
+  function Action(props: ActionProps) {
+    const ui = useUi();
+    const { right, shown: offers, error: unread } = useCommandRight(props);
+    const id = useId();
+    const folded = useContext(InRow);
+    const row = useContext(RowName);
+    const known = Object.hasOwn(ui.meta.commands, props.command);
+    const inputs = known ? ui.meta.commands[props.command]!.input : {};
+    const [asking, setAsking] = useTheirs(false);
+    const main = useRef<HTMLButtonElement>(null);
+    useKeepsKeyboard(main, offers);
+    const label = ui.t(props.label);
+    const where = inRow(label, row);
+    const running = useCommand(props.command, { name: label, where }, props.after);
+    const run = () => {
+      setAsking(false);
+      if (right !== "yes") return;
+      void running.send(commandBody(inputs, props.values).body);
+    };
+    const stuck = blocked(inputs, props.values);
+    const why = blockedText(props.values, ui.words);
+    // While the service is asked about the row as it is now, the button waits.
+    const waits = running.busy || right !== "yes";
+    const press = () => {
+      if (waits) return;
+      if (props.confirm) setAsking(true);
+      else run();
+    };
+    const menu = useRowMenu(
+      offers
+        ? {
+            label,
+            icon: props.icon,
+            danger: props.emphasis === "danger",
+            why: stuck ? why : undefined,
+            busy: running.busy,
+            onSelect: press,
+          }
+        : null,
+    );
+    const rest = (
       <>
-        {unread !== null && <RightsFailure error={unread} />}
-        {rest}
+        <ConfirmDialog
+          open={asking && offers && props.confirm !== undefined}
+          title={label}
+          text={props.confirm ?? ""}
+          emphasis={props.emphasis}
+          onConfirm={run}
+          onCancel={() => setAsking(false)}
+        />
+        <CommandFailure
+          running={running}
+          retry={
+            offers
+              ? () => {
+                  if (menu) menu.focus();
+                  else main.current?.focus();
+                  void running.retry();
+                }
+              : undefined
+          }
+        />
       </>
     );
-  }
-  return (
-    <span className="vui-action">
-      <button
-        type="button"
-        ref={main}
-        className={button(props.emphasis, folded, label)}
-        disabled={stuck}
-        // A button that is disabled loses the keyboard, and the user their place in the list.
-        aria-disabled={waits || undefined}
-        aria-busy={running.busy || undefined}
-        aria-label={inRow(label, row)}
-        aria-describedby={stuck ? `${id}-stuck` : undefined}
-        title={stuck ? why : undefined}
-        onClick={press}
-      >
-        <Icon name={props.icon} />
-        {label}
-      </button>
-      {stuck && (
-        <span id={`${id}-stuck`} className="vui-hidden">
-          {why}
-        </span>
-      )}
-      {rest}
-    </span>
-  );
-}
+    // Without its button there is still what the last try said.
+    if (menu || !offers) {
+      return (
+        <>
+          {unread !== null && <RightsFailure error={unread} />}
+          {rest}
+        </>
+      );
+    }
+    return (
+      <span className="vui-action">
+        <button
+          type="button"
+          ref={main}
+          className={button(props.emphasis, folded, label)}
+          disabled={stuck}
+          // A button that is disabled loses the keyboard, and the user their place in the list.
+          aria-disabled={waits || undefined}
+          aria-busy={running.busy || undefined}
+          aria-label={inRow(label, row)}
+          aria-describedby={stuck ? `${id}-stuck` : undefined}
+          title={stuck ? why : undefined}
+          onClick={press}
+        >
+          <Icon name={props.icon} />
+          {label}
+        </button>
+        {stuck && (
+          <span id={`${id}-stuck`} className="vui-hidden">
+            {why}
+          </span>
+        )}
+        {rest}
+      </span>
+    );
+  },
+  ({ command, values }: ActionProps) => ({ kind: "command", command, values }),
+);
 
 // --- group, text and link -----------------------------------------------------------------------
 
@@ -1225,7 +1295,12 @@ export interface GroupProps {
  * Some components under a title. It is not shown when it holds something else than texts, and the
  * service says that the caller can use none of it.
  */
-export function Group({ title, layout = "stack", uses, children }: GroupProps) {
+export const Group = /* @__PURE__ */ holdsParts(function Group({
+  title,
+  layout = "stack",
+  uses,
+  children,
+}: GroupProps) {
   const ui = useUi();
   const id = useId();
   const [holds] = useHolds([{ children, uses }]);
@@ -1245,12 +1320,18 @@ export function Group({ title, layout = "stack", uses, children }: GroupProps) {
       </div>
     </section>
   );
-}
+});
 
 /** One tab of `Tabs`. Its title names the tab. */
-export function Tab({ children }: { title: TextValue; uses?: Uses; children: ReactNode }) {
+export const Tab = /* @__PURE__ */ holdsParts(function Tab({
+  children,
+}: {
+  title: TextValue;
+  uses?: Uses;
+  children: ReactNode;
+}) {
   return <>{children}</>;
-}
+});
 
 export interface TabsProps {
   /** The name of the component on its screen. With it, the tab that was open is open again. */
@@ -1264,7 +1345,7 @@ export interface TabsProps {
  * as it is when another one is shown, with what the user typed in it. The arrow keys, Home and
  * End move between the tabs.
  */
-export function Tabs({ name, title, children }: TabsProps) {
+export const Tabs = /* @__PURE__ */ holdsParts(function Tabs({ name, title, children }: TabsProps) {
   const ui = useUi();
   const id = useId();
   const tabs = Children.toArray(children).filter(isValidElement) as ReactElement<{
@@ -1345,24 +1426,27 @@ export function Tabs({ name, title, children }: TabsProps) {
       </Below>
     </section>
   );
-}
+});
 
 export interface TextProps {
   text: TextValue;
   tone?: "normal" | "muted" | "warning";
 }
 
-export function Text({ text, tone = "normal" }: TextProps) {
-  const ui = useUi();
-  // A text in a closed group is about what is not there.
-  if (useContext(Closing)) return null;
-  return (
-    <p className={`vui-text vui-tone-${tone}`}>
-      {tone === "warning" && <Icon name="warning" />}
-      {ui.t(text)}
-    </p>
-  );
-}
+export const Text = /* @__PURE__ */ isPart(
+  function Text({ text, tone = "normal" }: TextProps) {
+    const ui = useUi();
+    // A text in a closed group is about what is not there.
+    if (useContext(Closing)) return null;
+    return (
+      <p className={`vui-text vui-tone-${tone}`}>
+        {tone === "warning" && <Icon name="warning" />}
+        {ui.t(text)}
+      </p>
+    );
+  },
+  () => ({ kind: "text" }),
+);
 
 export interface LinkProps {
   label: TextValue;
@@ -1374,26 +1458,19 @@ export interface LinkProps {
  * A way to another screen. A way with a `null` for a param is not offered, and neither is one to a
  * screen that the caller cannot use.
  */
-export function Link({ label, icon, to }: LinkProps) {
-  const ui = useUi();
-  const row = useContext(RowName);
-  const said = ui.t(label);
-  const menu = useRowMenu(ui.leads(to) ? { label: said, icon, to } : null);
-  if (menu || !ui.leads(to)) return null;
-  return (
-    <a className={`vui-link${wraps(said, 32)}`} href={address(to)} aria-label={inRow(said, row)}>
-      <Icon name={icon} />
-      {said}
-    </a>
-  );
-}
-
-// What each component is, to the group and the row it stands in.
-for (const holder of [Group, Tabs, Tab]) holdsParts(holder);
-isPart(Text, () => ({ kind: "text" }));
-isPart(List, ({ view }: ListProps) => ({ kind: "views", name: view }));
-isPart(Detail, ({ view }: DetailProps) => ({ kind: "views", name: view }));
-isPart(ChoiceSet, ({ set }: { set: string }) => ({ kind: "choice_sets", name: set }));
-isPart(Form, ({ command, values }: FormProps) => ({ kind: "command", command, values }));
-isPart(Action, ({ command, values }: ActionProps) => ({ kind: "command", command, values }));
-isPart(Link, ({ to }: LinkProps) => ({ kind: "way", to }));
+export const Link = /* @__PURE__ */ isPart(
+  function Link({ label, icon, to }: LinkProps) {
+    const ui = useUi();
+    const row = useContext(RowName);
+    const said = ui.t(label);
+    const menu = useRowMenu(ui.leads(to) ? { label: said, icon, to } : null);
+    if (menu || !ui.leads(to)) return null;
+    return (
+      <a className={`vui-link${wraps(said, 32)}`} href={address(to)} aria-label={inRow(said, row)}>
+        <Icon name={icon} />
+        {said}
+      </a>
+    );
+  },
+  ({ to }: LinkProps) => ({ kind: "way", to }),
+);

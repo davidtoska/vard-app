@@ -24,12 +24,11 @@ import {
   mistakeText,
   orderChanges,
   suggestKey,
-  type Text,
 } from "./core.ts";
+import { type AnyField, Framed } from "./framed.tsx";
 import { Failure, Field, focusField } from "./inputs.tsx";
 import { Dialog } from "./overlay.tsx";
-import { Listed } from "./rights.tsx";
-import { Labelled } from "./tags.tsx";
+import { isPart, Listed } from "./rights.tsx";
 import { Waiting } from "./values.tsx";
 
 // --- The colour ---------------------------------------------------------------------------------
@@ -46,29 +45,27 @@ export const COLORS = {
   grey: "#7b838d",
 } as const;
 
-export interface ColorFieldProps {
-  label: Text;
-  help?: Text;
+export interface ColorFieldProps extends Omit<AnyField, "readOnly"> {
   /** `#` and six hexadecimal digits, or `null` for no colour. */
   value: string | null;
   /** What the user chose, or has written so far: see `onChange` of a field. */
   onChange(value: string | null): void;
-  errors?: readonly string[];
-  disabled?: boolean;
 }
 
 /**
  * A colour: one of a few that are ready, or one that the user writes. What is written is given on
  * as it is, and is an error at the field until it is a colour. It is never used in a style before.
  */
-export function ColorField({ value, onChange, errors = [], ...frame }: ColorFieldProps) {
+export function ColorField({ value, onChange, ...frame }: ColorFieldProps) {
   const { words } = useBase();
   // The text is an error when the user has left it, and not for each letter on the way.
   const [left, setLeft] = useState(value !== null && !isColor(value));
   const wrong = left && value !== null && !isColor(value);
   const chosen = value?.toLowerCase() ?? null;
+  // What the page says is wrong comes before what is seen here.
+  const given = Array.isArray(frame.error) ? frame.error.length > 0 : Boolean(frame.error);
   return (
-    <Labelled {...frame} errors={wrong && errors.length === 0 ? [words.badColor] : errors}>
+    <Framed {...frame} error={wrong && !given ? words.badColor : frame.error} several>
       {(names) => (
         // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look and a name of its own.
         <div
@@ -118,7 +115,7 @@ export function ColorField({ value, onChange, errors = [], ...frame }: ColorFiel
           </label>
         </div>
       )}
-    </Labelled>
+    </Framed>
   );
 }
 
@@ -128,13 +125,16 @@ export function ColorField({ value, onChange, errors = [], ...frame }: ColorFiel
  * All the options of a choice set, also the archived ones, for who manages it. It is not there when
  * the service says that the caller does not. An option is never deleted: rows still refer to it.
  */
-export function ChoiceSet({ set }: { set: string }) {
-  return (
-    <Listed list="choice_sets" name={set} waiting={<Waiting />}>
-      <Manager key={set} set={set} />
-    </Listed>
-  );
-}
+export const ChoiceSet = /* @__PURE__ */ isPart(
+  function ChoiceSet({ set }: { set: string }) {
+    return (
+      <Listed list="choice_sets" name={set} waiting={<Waiting />}>
+        <Manager key={set} set={set} />
+      </Listed>
+    );
+  },
+  ({ set }: { set: string }) => ({ kind: "choice_sets", name: set }),
+);
 
 /** The longest label and the longest key that the service takes. */
 const MOST_LABEL = 200;
@@ -284,7 +284,7 @@ function Manager({ set }: { set: string }) {
     <div className="vui-choice-set" aria-busy={read.loading || undefined}>
       {read.loading && <Waiting quiet />}
       {read.data === null && read.loading && <Skeleton quiet />}
-      {read.error !== null && <Failure error={read.error} retry={read.retry} />}
+      {read.error !== null && <Failure error={read.error} onRetry={read.retry} />}
       {read.data !== null && total === 0 && <p className="vui-empty">{words.noOptions}</p>}
       {total > 0 && (
         <ol ref={list} className="vui-options">
@@ -327,7 +327,7 @@ function Manager({ set }: { set: string }) {
                   onClick={() => archive(option)}
                 />
               </ButtonGroup>
-              {failed?.id === option.id && <Failure small error={failed.error} />}
+              {failed?.id === option.id && <Failure size="small" error={failed.error} />}
             </li>
           ))}
         </ol>
@@ -542,7 +542,7 @@ function AddOption(props: { set: string; options: readonly Option[]; onDone(): v
           setErrors((now) => ({ ...now, key: [] }));
         }}
       />
-      <ColorField label={words.color} value={color} onChange={setColor} errors={shown.color} />
+      <ColorField label={words.color} value={color} onChange={setColor} error={shown.color} />
     </OptionForm>
   );
 }
@@ -610,7 +610,7 @@ function EditOption(props: { set: string; option: Option; onDone(): void }) {
           setErrors((now) => ({ ...now, label: [] }));
         }}
       />
-      <ColorField label={words.color} value={color} onChange={setColor} errors={shown.color} />
+      <ColorField label={words.color} value={color} onChange={setColor} error={shown.color} />
     </OptionForm>
   );
 }

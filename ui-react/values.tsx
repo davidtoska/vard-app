@@ -99,9 +99,9 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
       </button>
       {error !== null && (
         <Failure
-          small
+          size="small"
           error={error}
-          retry={() => {
+          onRetry={() => {
             button.current?.focus();
             void download();
           }}
@@ -335,7 +335,7 @@ function ViewStat({ view, field, params = {}, ...about }: StatView) {
   if (closed) return null;
   return (
     <Figure {...about}>
-      {rows.error !== null && <Failure small error={rows.error} retry={rows.retry} />}
+      {rows.error !== null && <Failure size="small" error={rows.error} onRetry={rows.retry} />}
       {rows.state === "waiting" && <Waiting />}
       {rows.state === "empty" && <NoValue />}
       {row && (

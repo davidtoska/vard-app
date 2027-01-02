@@ -44,6 +44,8 @@
   --vui-shadow-above: 0 8px 30px rgb(0 0 0 / 0.25);
   /* What the pointer is over. */
   --vui-hover: color-mix(in srgb, var(--vui-text) 6%, transparent);
+  /* How wide the menu is when it stands at the side. */
+  --vui-side-width: 15rem;
   /* The widest a field of a form gets, and the narrowest a card of a list gets. */
   --vui-field-width: 28rem;
   --vui-card-width: 240px;
@@ -140,10 +142,10 @@
 }
 .vui-nav {
   display: flex;
-  flex: 1;
+  flex: 1 1 12rem;
   flex-wrap: wrap;
   gap: calc(var(--vui-space) * 0.25);
-  min-width: 0;
+  min-width: min(12rem, 100%);
 }
 .vui-nav a {
   display: inline-flex;
@@ -178,25 +180,323 @@
   font: inherit;
   font-size: 0.9em;
 }
-/* On a narrow screen the menu is one line below the name, and moves sideways. */
+/* What opens something in the bar: a group of the menu, the whole menu, and who is signed in. */
+.vui-nav > .vui-nav-group,
+.vui-menu-button,
+.vui-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: color-mix(in srgb, var(--vui-header-text) 70%, transparent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+span.vui-account {
+  cursor: inherit;
+}
+.vui-nav > .vui-nav-group::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  margin: -0.2em 0 0 0.15em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.vui-nav > .vui-nav-group:hover,
+.vui-menu-button:hover,
+button.vui-account:hover {
+  background: color-mix(in srgb, var(--vui-header-text) 8%, transparent);
+  color: var(--vui-header-text);
+}
+.vui-nav > .vui-nav-group[aria-current] {
+  background: color-mix(in srgb, var(--vui-header-text) 14%, transparent);
+  color: var(--vui-header-text);
+  font-weight: 600;
+}
+.vui-menu-button {
+  border: 1px solid color-mix(in srgb, var(--vui-header-text) 40%, transparent);
+  color: var(--vui-header-text);
+}
+/* A word of it is only divided when it is wider than the window. */
+.vui-name {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+/* What is at the end of the bar stays at its end, also when it takes a line of its own. */
+.vui-header-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--vui-space) * 0.5);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.vui-header-end > .vui-field {
+  width: auto;
+}
+.vui-account {
+  max-width: 16rem;
+  color: var(--vui-header-text);
+}
+.vui-account-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.vui-account-note {
+  color: color-mix(in srgb, var(--vui-header-text) 75%, transparent);
+  font-size: 0.85em;
+}
+.vui-shell-notice {
+  padding: calc(var(--vui-space) * 0.5) var(--vui-space);
+  border-bottom: 1px solid var(--vui-border);
+  background: var(--vui-surface);
+}
+
+/* The menu at the side, and the same lines in the drawer of a narrow screen. */
+.vui-shell-body.vui-has-side {
+  display: flex;
+  align-items: flex-start;
+}
+.vui-has-side > .vui-main {
+  flex: 1;
+  min-width: 0;
+}
+/* It stays in sight while the page is scrolled, and scrolls by itself when it is longer than that. */
+.vui-has-side > .vui-side-nav {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: var(--vui-side-width);
+  max-height: 96vh;
+  padding: var(--vui-space) calc(var(--vui-space) * 0.5);
+  overflow-y: auto;
+}
+.vui-side-nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-side-nav ul ul {
+  margin-block-end: calc(var(--vui-space) * 0.5);
+  padding-inline-start: calc(var(--vui-space) * 1.4);
+}
+.vui-side-nav a,
+.vui-side-nav .vui-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-side-nav .vui-nav-group {
+  color: var(--vui-muted);
+  font-weight: 600;
+}
+.vui-side-nav .vui-nav-group > span {
+  flex: 1;
+}
+.vui-side-nav .vui-nav-group::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.vui-side-nav .vui-nav-group[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+.vui-side-nav :is(a, .vui-nav-group):hover {
+  background: var(--vui-hover);
+}
+/* A line at the start says it too, for who does not see the background. */
+.vui-side-nav a[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
+  font-weight: 600;
+}
+.vui-app .vui-side-nav :focus-visible {
+  outline-offset: -2px;
+}
+.vui-drawer-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--vui-space);
+  margin-top: var(--vui-space);
+  padding-top: var(--vui-space);
+  border-top: 1px solid var(--vui-border);
+}
 @media (max-width: 640px) {
   .vui-name {
     flex: 1;
   }
-  .vui-nav {
-    order: 3;
-    flex: none;
-    flex-wrap: nowrap;
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: thin;
+  /* The name is still read: it is in the label of the button. */
+  .vui-account-name {
+    display: none;
   }
+}
+
+/* A person: the first letters of the name, or a picture. */
+.vui-avatar {
+  --vui-avatar: 2.25rem;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vui-avatar);
+  height: var(--vui-avatar);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: calc(var(--vui-avatar) * 0.38);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+.vui-avatar-small {
+  --vui-avatar: 1.75rem;
+}
+.vui-avatar-large {
+  --vui-avatar: 4rem;
+}
+.vui-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The head of a page. */
+.vui-page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  gap: calc(var(--vui-space) * 0.25) var(--vui-space);
+  align-items: start;
+  margin-bottom: calc(var(--vui-space) * 1.25);
+}
+.vui-page-head > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+}
+.vui-page-head > .vui-title:not(:last-child) {
+  grid-column: 1;
+}
+.vui-page-head > .vui-title:has(+ .vui-lead-text:last-child) {
+  grid-column: 1 / -1;
+}
+.vui-page-head > .vui-actions {
+  grid-column: 2;
+  grid-row: var(--vui-title-row, 1);
+}
+.vui-breadcrumbs + .vui-title ~ .vui-actions {
+  --vui-title-row: 2;
+}
+.vui-lead-text {
+  max-width: 65ch;
+  color: var(--vui-muted);
+}
+.vui-breadcrumbs > ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9em;
+}
+.vui-breadcrumbs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-breadcrumbs li:not(:last-child)::after {
+  content: "/";
+  content: "/" / "";
+  margin-inline: 0.5rem;
+  color: var(--vui-muted);
+}
+.vui-breadcrumbs a {
+  color: var(--vui-primary);
+}
+@media (max-width: 640px) {
+  .vui-page-head > * {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+  .vui-page-head > .vui-actions {
+    margin-top: calc(var(--vui-space) * 0.5);
+  }
+}
+
+/* Goes somewhere by its name. */
+.vui-palette > input {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-palette > [role="listbox"] {
+  position: relative;
+  /* It does not move the field while the lines become fewer. */
+  min-height: 9rem;
+  max-height: 50vh;
+  margin-top: calc(var(--vui-space) * 0.5);
+  overflow-y: auto;
+}
+.vui-palette > p:not(.vui-hidden) {
+  margin: calc(var(--vui-space) * 0.5) 0 0;
+}
+.vui-palette-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--vui-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.vui-palette-line:hover {
+  background: var(--vui-hover);
+}
+.vui-palette-line[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
 }
 
 .vui-main {
   max-width: var(--vui-width);
   margin: 0 auto;
   padding: calc(var(--vui-space) * 1.5) var(--vui-space);
+}
+/* The parts of a screen, or of a card, that is written by hand. A generated one has a group. */
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(div, section, article, form, ul, ol, dl, p)
+  + :is(div, section, article, form, ul, ol, dl, p) {
+  margin-top: var(--vui-space);
 }
 .vui-app :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--vui-font-heading);
@@ -1341,7 +1641,7 @@ ul.vui-error {
 .vui-size-small {
   --vui-dialog-width: 24rem;
 }
-.vui-size-medium {
+.vui-size-normal {
   --vui-dialog-width: 36rem;
 }
 .vui-size-large {
@@ -2132,6 +2432,7 @@ div.vui-divider::after {
 }
 .vui-days-head > strong {
   flex: 1;
+  font-size: min(1em, 4.6vw);
   min-width: 0;
   text-align: center;
   overflow-wrap: anywhere;
@@ -2151,16 +2452,17 @@ div.vui-divider::after {
   text-align: center;
 }
 .vui-days th {
-  min-width: 1.9rem;
+  /* With large text on a phone, the seven days still have room beside each other. */
+  min-width: min(1.9rem, 8vw);
   color: var(--vui-muted);
-  font-size: 0.8em;
+  font-size: min(0.8em, 3.4vw);
   font-weight: 500;
 }
 .vui-days tbody th {
   padding-right: 0.25rem;
 }
 .vui-day {
-  width: 2.35rem;
+  width: min(2.35rem, 9.5vw);
   height: 2.35rem;
   padding: 0;
   border: 1px solid transparent;
@@ -2168,6 +2470,7 @@ div.vui-divider::after {
   background: none;
   color: var(--vui-text);
   font: inherit;
+  font-size: min(1em, 4.6vw);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -2487,10 +2790,359 @@ div.vui-divider::after {
   font: inherit;
 }
 
+/* Steps, one after the other. On a narrow screen they stand under each other. */
+.vui-steps {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: calc(var(--vui-space) * 0.5) var(--vui-space);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-steps > li {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding-top: 0.5rem;
+  border-top: 3px solid var(--vui-border);
+}
+.vui-steps > li:is([data-state="done"], [data-state="now"]) {
+  border-top-color: var(--vui-primary);
+}
+.vui-steps > li[data-state="failed"] {
+  border-top-color: var(--vui-danger);
+}
+@media (max-width: 40rem) {
+  /* Under each other, with the line along the side. */
+  .vui-steps {
+    flex-flow: column nowrap;
+    gap: 0;
+  }
+  .vui-steps > li {
+    flex: none;
+    padding: 0.25rem 0 0.25rem var(--vui-space);
+    border-top: 0;
+    border-inline-start: 3px solid var(--vui-border);
+  }
+  .vui-steps > li:is([data-state="done"], [data-state="now"]) {
+    border-inline-start-color: var(--vui-primary);
+  }
+  .vui-steps > li[data-state="failed"] {
+    border-inline-start-color: var(--vui-danger);
+  }
+}
+.vui-step {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vui-muted);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.vui-step > span:last-child {
+  position: relative;
+  min-width: 0;
+}
+button.vui-step {
+  color: var(--vui-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+[data-state="done"] > span.vui-step {
+  color: var(--vui-text);
+}
+:is([data-state="now"], [data-state="failed"]) > .vui-step {
+  color: var(--vui-text);
+  font-weight: 600;
+}
+.vui-step-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+[data-state="now"] > .vui-step > .vui-step-mark {
+  border-color: var(--vui-primary);
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+}
+[data-state="failed"] > .vui-step > .vui-step-mark {
+  border-color: var(--vui-danger);
+  background: var(--vui-danger);
+  color: var(--vui-on-danger);
+}
+.vui-step-note {
+  display: block;
+  padding-inline-start: 2rem;
+  color: var(--vui-muted);
+  font-size: 0.9em;
+}
+.vui-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--vui-space);
+}
+.vui-part-head > :is(h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.vui-app .vui-part-head:focus-visible {
+  outline: none;
+}
+.vui-form-fields[hidden] {
+  display: none;
+}
+
+/* What has happened: a line down through the marks. */
+.vui-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-timeline > li {
+  position: relative;
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: var(--vui-space);
+}
+.vui-timeline > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 1.6rem;
+  bottom: 0;
+  left: calc(0.8rem - 1px);
+  border-left: 2px solid var(--vui-border);
+}
+.vui-timeline-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 2px solid var(--vui-tone, var(--vui-field-border));
+  border-radius: 50%;
+  background: var(--vui-surface);
+  color: var(--vui-tone, var(--vui-muted));
+  font-size: 0.8em;
+}
+.vui-timeline-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-by {
+  display: block;
+  font-size: 0.9em;
+}
+.vui-comments > ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vui-space);
+  margin: 0 0 var(--vui-space);
+  padding: 0;
+  list-style: none;
+}
+.vui-comments li {
+  display: flex;
+  gap: 0.75rem;
+}
+.vui-comments li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* As it was written, with its lines. */
+.vui-comments li p {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+}
+.vui-comments > form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--vui-space) * 0.5);
+}
+
+/* Things inside each other. */
+.vui-tree-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding-block: 0.3rem;
+  padding-inline-end: 0.5rem;
+  border-radius: var(--vui-radius);
+  cursor: pointer;
+}
+.vui-tree-line > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-tree-line > .vui-icon {
+  margin-top: 0.15em;
+}
+.vui-tree-line:hover {
+  background: var(--vui-hover);
+}
+.vui-tree-line[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
+  font-weight: 600;
+}
+.vui-app .vui-tree-line:focus-visible {
+  outline-offset: -2px;
+}
+.vui-tree-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.45em;
+  color: var(--vui-muted);
+}
+.vui-tree-fold[data-open="true"] > .vui-icon {
+  transform: rotate(90deg);
+}
+
+/* A list with its detail beside it. */
+.vui-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--vui-space);
+  align-items: start;
+}
+.vui-split > [hidden] {
+  display: none;
+}
+.vui-split > section:focus-visible {
+  outline-offset: 4px;
+}
+.vui-back {
+  margin-bottom: calc(var(--vui-space) * 0.75);
+}
+@media (max-width: 640px) {
+  .vui-split {
+    display: block;
+  }
+}
+
+/* Bars: a table with a bar under each name. */
+/* Numbers that are wider than the window, with large text, move inside it. The page does not. */
+.vui-chart {
+  position: relative;
+  overflow-x: auto;
+}
+.vui-chart > table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vui-chart caption {
+  padding-bottom: 0.5rem;
+  font-weight: 600;
+  text-align: start;
+}
+.vui-chart :is(th, td) {
+  padding: 0.35rem 0;
+  font-weight: inherit;
+  text-align: start;
+  vertical-align: top;
+}
+.vui-chart thead th {
+  color: var(--vui-muted);
+  font-size: 0.9em;
+}
+.vui-chart th:first-child {
+  position: relative;
+  width: 100%;
+  min-width: 5rem;
+  overflow-wrap: anywhere;
+}
+.vui-chart .vui-number {
+  padding-inline-start: var(--vui-space);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.vui-chart-room {
+  position: relative;
+  display: block;
+  height: 0.75rem;
+  margin-top: 0.2rem;
+}
+.vui-chart-room > span {
+  position: absolute;
+  inset-block: 0;
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+  background: var(--vui-primary);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+/* Below zero the end that is rounded is the other one. */
+.vui-chart-room > [data-below] {
+  border-radius: 4px 0 0 4px;
+}
+@media (forced-colors: active) {
+  .vui-chart-room > span {
+    background: CanvasText;
+  }
+}
+
+/* A page for paper. */
+.vui-paper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vui-space);
+  max-width: 50rem;
+}
+.vui-sheet {
+  padding: calc(var(--vui-space) * 1.5);
+  border: 1px solid var(--vui-border);
+  background: var(--vui-surface);
+}
+.vui-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--vui-space);
+  margin-bottom: var(--vui-space);
+}
+.vui-sheet-head > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-sheet-foot {
+  margin-top: var(--vui-space);
+  padding-top: var(--vui-space);
+  border-top: 1px solid var(--vui-border);
+}
+
 @media (pointer: coarse) {
   .vui-button,
   .vui-button.vui-small,
   .vui-nav a,
+  .vui-nav-group,
+  .vui-menu-button,
+  .vui-account,
+  .vui-side-nav a,
+  .vui-palette-line,
+  .vui-palette > input,
+  .vui-tree-line,
+  button.vui-step,
   .vui-tabs button,
   .vui-language,
   .vui-sort,
@@ -2511,6 +3163,9 @@ div.vui-divider::after {
   .vui-tag > button,
   .vui-icon-button {
     min-width: var(--vui-target);
+  }
+  button.vui-step {
+    align-items: center;
   }
   .vui-tag > button {
     align-items: center;
@@ -2558,7 +3213,15 @@ div.vui-divider::after {
 
 /* On paper there is what the screen says, and nothing to press. */
 @media print {
+  /* Paper is light, whatever the screen is: light letters on it cannot be read. */
+  :root {
+    --vui-scheme: light !important;
+  }
   .vui-header,
+  .vui-side-nav,
+  .vui-shell-notice,
+  .vui-comments > form,
+  .vui-back,
   .vui-skip,
   .vui-notices,
   .vui-tooltip,
@@ -2588,5 +3251,31 @@ div.vui-divider::after {
   .vui-scroll {
     max-height: none;
     overflow: visible;
+  }
+  /* When there is something made for paper, that is all there is on it. */
+  .vui-main:has(.vui-paper) > :not(.vui-paper, :has(.vui-paper)) {
+    display: none;
+  }
+  .vui-main:has(.vui-paper) {
+    max-width: none;
+    padding: 0;
+  }
+  .vui-paper {
+    max-width: none;
+  }
+  .vui-sheet {
+    padding: 0;
+    border: 0;
+  }
+  /* A line of a table is not parted, and a title is not left alone at the foot of a page. */
+  :is(.vui-table, .vui-chart) tr,
+  .vui-timeline > li,
+  .vui-comments li,
+  .vui-stat,
+  .vui-sheet-foot {
+    break-inside: avoid;
+  }
+  .vui-app :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
   }
 }

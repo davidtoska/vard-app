@@ -606,7 +606,12 @@ export function Table(props: TableProps) {
         <div className={frame}>{table}</div>
       )}
       {found !== null && found.error !== null && (
-        <Failure small about={`${totals.label}:`} error={found.error} retry={found.retry} />
+        <Failure
+          size="small"
+          about={`${totals.label}:`}
+          error={found.error}
+          onRetry={found.retry}
+        />
       )}
       {note && (
         <p id={note} className="vui-muted vui-total-note">
@@ -661,7 +666,7 @@ export function ViewRows({ rows, empty, ...table }: ViewRowsProps) {
       {(rows.state === "waiting" || rows.asking) && <Waiting quiet />}
       {rows.state === "waiting" && <Skeleton quiet />}
       {/* The rows that are shown stay when they could not be asked for again. */}
-      {rows.error !== null && <Failure error={rows.error} retry={rows.retry} />}
+      {rows.error !== null && <Failure error={rows.error} onRetry={rows.retry} />}
       {rows.state === "empty" && (
         <p className="vui-empty">{empty ? ui.t(empty) : ui.words.noRows}</p>
       )}
@@ -677,7 +682,7 @@ export function ViewRows({ rows, empty, ...table }: ViewRowsProps) {
       {rows.moreError !== null && (
         <Failure
           error={rows.moreError}
-          retry={() => {
+          onRetry={() => {
             moreButton.current?.focus();
             more();
           }}
