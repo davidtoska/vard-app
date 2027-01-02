@@ -46,7 +46,7 @@ import {
   type Uses,
   WAITING,
 } from "./core.ts";
-import type { Leaving } from "./leaving.ts";
+import { type Leaving, writtenNow } from "./leaving.ts";
 import { BaseProvider } from "./provider.tsx";
 import { Rights } from "./rights.ts";
 import type { WordsByLanguage } from "./words.ts";
@@ -951,6 +951,11 @@ export interface Running {
   /** Sends the last request once more, with the same idempotency key. */
   retry(): Promise<boolean>;
   clear(): void;
+  /**
+   * What is written on the page is what was sent, and it is on its way, or saved and the user is
+   * being moved. `useLeaveGuard` asks it, so that nobody is asked about what is not lost.
+   */
+  isSent(): boolean;
 }
 
 type Result = { data: object; invalidates: string[] };
@@ -991,10 +996,14 @@ export function useCommand(
   const using = useRef(client);
   using.current = client;
   const asked = useRef(client);
+  // What was written when the last request was sent, and whether that request has it.
+  const written = useRef("");
+  const holds = useRef(false);
 
   const follow = async (request: Promise<Result> | null): Promise<boolean> => {
     if (!request) return false;
     asked.current = client;
+    holds.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -1003,23 +1012,29 @@ export function useCommand(
       refresh(result.invalidates);
       announce(`${words.done}: ${name}`);
       if (!shown.current) return true;
+      // When the user stays, the page clears what was sent, and what is written then is new.
+      const stays = (here: boolean) => {
+        holds.current = false;
+        then.current.onStay?.(here);
+      };
       if (using.current !== client) {
         // The next one is not moved by it. What was sent is done with, and is not theirs to send.
-        if (asked.current === client) then.current.onStay?.(false);
+        if (asked.current === client) stays(false);
         return true;
       }
-      const { after, onStay, leads } = then.current;
+      const { after, leads } = then.current;
       if (after === "back") back();
-      else if (after === "stay") onStay?.(true);
+      else if (after === "stay") stays(true);
       else {
         const to = after(result.data as Row);
         // A way to the screen the user is at, or to one they cannot use, is no way: they stay, and
         // what was sent is done with.
         if (leads(to) && address(to) !== address(place.current)) go(to);
-        else onStay?.(true);
+        else stays(true);
       }
       return true;
     } catch (failure) {
+      holds.current = false;
       // An answer that refuses is an answer too: what can be done now may be something else.
       if (errorCode(failure) !== null) rights.again();
       if (shown.current) {
@@ -1037,8 +1052,13 @@ export function useCommand(
   return {
     busy,
     error,
-    send: (body) => follow(sender.send(body)),
+    send: (body) => {
+      const request = sender.send(body);
+      if (request) written.current = writtenNow();
+      return follow(request);
+    },
     retry: () => follow(sender.again()),
     clear: () => setError(null),
+    isSent: () => holds.current && written.current === writtenNow(),
   };
 }

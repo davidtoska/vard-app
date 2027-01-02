@@ -1297,6 +1297,34 @@ test("what stays while a table is scrolled covers what goes under it, and prints
   assert.match(paper, /\.vui-scroll \{\s+max-height: none;\s+overflow: visible/);
 });
 
+test("the error of an action in a row is below its buttons, and does not press them together", () => {
+  const body = (selector: string) => {
+    const start = css.indexOf(`\n${selector} {`);
+    assert.ok(start >= 0, selector);
+    return css.slice(start, css.indexOf("}", start));
+  };
+  const failed = ":has(> .vui-error, > .vui-action > .vui-error)";
+  const line = body(`.vui-row-actions > .vui-actions${failed}`);
+  assert.match(line, /flex-wrap: wrap/);
+  assert.match(line, /min-width: 16rem/);
+  // An action with a button of its own has its error inside it: then that is taken apart.
+  assert.match(
+    body(".vui-row-actions > .vui-actions > .vui-action:has(> .vui-error)"),
+    /display: contents/,
+  );
+  const error = body(
+    ".vui-row-actions > .vui-actions > .vui-error,\n.vui-row-actions > .vui-actions > .vui-action > .vui-error",
+  );
+  assert.match(error, /order: 1;[^}]*min-width: 100%/);
+  // As a card the row has the width of the screen, and no more.
+  const narrow = css.slice(css.indexOf("\n  .vui-table td.vui-row-actions {"));
+  assert.ok(narrow.includes(`\n  .vui-row-actions > .vui-actions${failed} {\n    width: auto;`));
+  assert.match(
+    body(`.vui-table.vui-cards .vui-row-actions > .vui-actions${failed}`),
+    /width: auto/,
+  );
+});
+
 test("what is hidden inside something that scrolls does not make the page wider", () => {
   // A hidden text is absolute: without this it is placed from the page, and is not cut off.
   for (const name of ["scroll", "dialog-body"]) {

@@ -414,10 +414,22 @@ test("the first and the last day are chosen one after the other, and change toge
 
   const last = fieldOf(host, "To");
   await write(last, "1/2/2027");
-  assert.deepEqual(said.at(-1), { from: "2027-01-18", to: "2027-01-02" });
+  // A range that is turned is none to send, and the page is not given it as one.
+  assert.deepEqual(said.at(-1), { from: "2027-01-18", to: undefined });
+  assert.ok("to" in said.at(-1)! && last.value === "1/2/2027");
   assert.deepEqual(alerts(host), ["The last day is before the first one."]);
   assert.equal(last.getAttribute("aria-invalid"), "true");
   assert.equal(fieldOf(host, "From").getAttribute("aria-invalid"), null);
+  await write(last, "1/3/2027");
+  assert.equal(last.value, "1/3/2027");
+  assert.deepEqual(alerts(host), ["The last day is before the first one."]);
+  // The first day is moved instead: the last one is still there, and is right by now.
+  await write(fieldOf(host, "From"), "1/2/2027");
+  assert.deepEqual(said.at(-1), { from: "2027-01-02", to: "2027-01-03" });
+  assert.deepEqual(alerts(host), []);
+  await write(fieldOf(host, "From"), "1/18/2027");
+  assert.deepEqual(said.at(-1), { from: "2027-01-18", to: undefined });
+  assert.equal(last.value, "1/3/2027");
   await write(last, "1/2");
   await leave(last);
   assert.deepEqual(alerts(host), ["Write the whole date, such as 01/31/2027."]);

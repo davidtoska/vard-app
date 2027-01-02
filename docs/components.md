@@ -778,26 +778,34 @@ import {
   Button,
   DecimalField,
   ErrorSummary,
+  Failure,
   FieldGroup,
   FormLayout,
   NumberField,
   SearchField,
   TextArea,
   TextField,
+  useCommand,
   useLeaveGuard,
 } from "../gen/ui/lib/components.tsx";
 
-export function Agreement({ send }: { send(name: string, rent: string): void }) {
+export function Agreement() {
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [months, setMonths] = useState<number | null | undefined>(12);
   const [rent, setRent] = useState<string | null | undefined>(null);
   const [attempt, setAttempt] = useState(0);
-  // Asks before the user leaves, in the app and when the page is closed.
-  useLeaveGuard(name !== "" || note !== "");
+  const create = useCommand("agreement.create", { name: "Agreement" }, "back");
+  // Asks before the user leaves, in the app and when the page is closed. What `create` has sent is
+  // not lost, so it goes back without a question.
+  useLeaveGuard(name !== "" || note !== "" || months !== 12 || rent !== null, create);
   const errors = [
     ...(name === "" ? [{ id: "name", label: "Name", text: "Write the name." }] : []),
     ...(rent ? [] : [{ id: "rent", label: "Rent", text: "Write the rent." }]),
+    // Half a number is `undefined`. It would be left out without a word.
+    ...(months === undefined
+      ? [{ id: "months", label: "Months", text: "Write a whole number, or none." }]
+      : []),
   ];
   return (
     <FormLayout
@@ -805,15 +813,23 @@ export function Agreement({ send }: { send(name: string, rent: string): void }) 
       columns={2}
       onSubmit={() => {
         setAttempt(attempt + 1);
-        if (rent && errors.length === 0) send(name, rent);
+        if (rent && errors.length === 0) create.send({ name, note, months, rent });
       }}
-      actions={<Button label="Send" type="submit" emphasis="primary" />}
+      actions={<Button label="Send" type="submit" emphasis="primary" busy={create.busy} />}
     >
+      {create.error ? <Failure error={create.error} onRetry={create.retry} /> : null}
       <ErrorSummary errors={attempt > 0 ? errors : []} attempt={attempt} />
       <TextField id="name" label="Name" required value={name} onChange={setName} maxLength={80} />
       <TextArea label="Note" value={note} onChange={setNote} />
       <FieldGroup title="Terms" help="As in the contract." beside>
-        <NumberField label="Months" value={months} onChange={setMonths} min={1} max={60} />
+        <NumberField
+          id="months"
+          label="Months"
+          value={months}
+          onChange={setMonths}
+          min={1}
+          max={60}
+        />
         <DecimalField id="rent" label="Rent" required value={rent} onChange={setRent} scale={2} />
       </FieldGroup>
     </FormLayout>
@@ -828,7 +844,7 @@ export function Search({ onSearch }: { onSearch(text: string): void }) {
 
 - `FormLayout` is the form with its fields, in one column or as many as there is room for, up to three. `FieldGroup` is a fieldset with a legend.
 - `ErrorSummary` lists what is wrong, with a link to the field that has the `id`. Each new `attempt` moves the keyboard to it, so that it is read out. A generated form with several errors has one too.
-- `useLeaveGuard(changed)` asks before what is typed is lost: when the user goes to another screen, and through the browser's own question when the page is closed. It returns a function for other ways to leave: `leave(close)` closes a dialog at once when nothing is typed, and asks otherwise. A generated form does all this itself.
+- `useLeaveGuard(changed, sentBy)` asks before what is typed is lost: when the user goes to another screen, and through the browser's own question when the page is closed. `sentBy` is the `useCommand` that sends what is typed, or a list of them: what it has sent is not lost, so nobody is asked when its `after` leads away. What is typed while it runs, and what it could not send, is still asked about. It is `null` when no `useCommand` sends it. When the user stays on the screen, clear the fields when `send` has resolved to `true`. It returns a function for other ways to leave: `leave(close)` closes a dialog at once when nothing is typed, and asks otherwise. A generated form does all this itself.
 
 ## Choices
 
@@ -884,7 +900,8 @@ export function Settings({ places }: { places: { value: string; label: string }[
 
 A date is written, or chosen in the calendar behind the button or the arrow down. It is written in the language of the screen, whatever the browser has: `31.01.2027` in Norwegian, `01/31/2027` in English. The form `2027-01-31` is always read. Nothing is guessed, so a year of two digits is an error.
 
-- A day is a text such as `"2027-01-31"`, with no time and no time zone. `undefined` is half a date, or a day that cannot be chosen.
+- A day is a text such as `"2027-01-31"`, with no time and no time zone. `undefined` is half a date, or a day that cannot be chosen. It must not be sent.
+- In a `DateRangeField`, `to` is also `undefined` while the last day is before the first one. The field says so, and keeps what is written.
 - `min` and `max` are the first and the last day, and `closed` says which days between them cannot be chosen.
 - Today is the day at the service, when it has said it. On a page without a service, give `today`, or no day is marked.
 - The numbers of the weeks are there when the week starts on a Monday, or with `weekNumbers`.
@@ -987,7 +1004,7 @@ export function Labels() {
 
 `Steps` shows where a case is. `current` is the number of the step it is at, from 0, and one more than the last when all is done. `failed` says that it stopped there. Each state is said in words too. With `onStep`, the steps that are done are ways back.
 
-`FormSteps` is a form in parts. `check` of a part says what is wrong in it, each with the `id` of its field, and the next part is shown when there is nothing. What is filled in is kept by your page. `onSubmit` is called once, after the last part, when every part is checked again: send one command from it, so that a case is never half made.
+`FormSteps` is a form in parts. `check` of a part says what is wrong in it, each with the `id` of its field, and the next part is shown when there is nothing. What is filled in is kept by your page, and so is the question before it is lost: give it `useLeaveGuard`. `onSubmit` is called once, after the last part, when every part is checked again: send one command from it, so that a case is never half made.
 
 ```tsx
 import { useState } from "react";

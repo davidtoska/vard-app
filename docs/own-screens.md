@@ -11,6 +11,7 @@ It is a component in `web/`, with a `Screen` in it. Everything it needs is in [`
 - `List`, `Detail`, `Form`, `Action`, `DataTable`, `Stat` and `BarChart` read and send by themselves. Use them as far as they go.
 - `useRows` reads a view, for rows that you show in another way. It reads again when a command has changed them. It takes `params`, `limit`, `sort_by` and `count`. Show its `error` too: without it, a list that could not be read looks empty.
 - `useCommand` runs a command, for a form that you write. It sends once, reads again what the command changed, and tells the user that it went well. `error` is for `Failure`.
+- `useLeaveGuard` asks before what is typed is lost. Give it the command that sends it. A generated form asks by itself, and no other form does: not `FormSteps`, and not `FormLayout`.
 
 ```tsx
 // web/NewTask.tsx
@@ -24,6 +25,7 @@ import {
   Screen,
   TextField,
   useCommand,
+  useLeaveGuard,
   useRows,
 } from "../gen/ui/lib/components.tsx";
 
@@ -33,6 +35,8 @@ export function NewTask() {
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<Filled<string>>(null);
   const create = useCommand("task.create", { name: "New task" }, () => ({ screen: "projects" }));
+  // Asks before what is typed is lost, and not when `create` has saved it.
+  useLeaveGuard(project !== null || title !== "" || due !== null, create);
   const needed = (id: string, label: string, there: unknown) =>
     there ? [] : [{ id, label, text: "This is needed." }];
   return (

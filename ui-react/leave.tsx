@@ -1,6 +1,7 @@
 // Asks before the user leaves what they have typed.
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useBase } from "./base.tsx";
+import type { Running } from "./context.tsx";
 import type { Text } from "./core.ts";
 import { ConfirmDialog } from "./overlay.tsx";
 
@@ -35,20 +36,34 @@ export function useGuard(active: boolean, holds: () => boolean, text?: Text): vo
   }, [active, leaving]);
 }
 
+/** A command as `useCommand` gives it. */
+type Sent = Pick<Running, "isSent">;
+
 /**
- * Asks the user before what they have typed is lost: `useLeaveGuard(changed)`. It asks when they go
- * to another screen in the app, and the browser asks when the page is closed. A `Form` does this
- * itself.
+ * Asks the user before what they have typed is lost: `useLeaveGuard(changed, sentBy)`. It asks when
+ * they go to another screen in the app, and the browser asks when the page is closed. A `Form` does
+ * this itself.
+ *
+ * `sentBy` is the `useCommand` that sends what is typed, or several of them. What it has sent is not
+ * lost, so nobody is asked when it leads to another screen. It is `null` when no command does.
  *
  * For what is lost in another way, such as a dialog with fields that is closed, use what is
  * returned: `leave(close)` closes at once when nothing is typed, and asks otherwise.
  */
-export function useLeaveGuard(changed: boolean, text?: Text): (go: () => void) => void {
+export function useLeaveGuard(
+  changed: boolean,
+  sentBy: Sent | readonly Sent[] | null,
+  text?: Text,
+): (go: () => void) => void {
   const { leaving } = useBase();
-  const now = useRef(changed);
-  now.current = changed;
-  useGuard(changed, () => now.current, text);
-  return useCallback((go) => (now.current ? leaving.ask(go) : go()), [leaving]);
+  const now = useRef({ changed, sentBy });
+  now.current = { changed, sentBy };
+  const holds = useCallback(() => {
+    const { changed, sentBy } = now.current;
+    return changed && ![sentBy ?? []].flat().some((command) => command.isSent());
+  }, []);
+  useGuard(changed, holds, text);
+  return useCallback((go) => (holds() ? leaving.ask(go) : go()), [leaving, holds]);
 }
 
 /** The question, when it is asked. */

@@ -18,6 +18,23 @@ export interface Leave {
   go(): void;
 }
 
+/** What a field shows of its value: itself, or a tag or a file in its list. */
+const WRITTEN =
+  "input, select, textarea, [contenteditable], .vui-tag, .vui-file-name > :first-child";
+
+/**
+ * What is written on the page now. A command keeps it from when it was sent, so that what was
+ * written later is known from what is on its way.
+ */
+export function writtenNow(): string {
+  return JSON.stringify(
+    Array.from(document.querySelectorAll(WRITTEN), (one) => {
+      const { type, checked, value } = one as HTMLInputElement;
+      return type === "checkbox" || type === "radio" ? checked : (value ?? one.textContent);
+    }),
+  );
+}
+
 export class Leaving {
   /** The question that is open. */
   asked: Leave | null = null;

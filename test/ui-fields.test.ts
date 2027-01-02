@@ -759,7 +759,7 @@ test("a page of the app's own asks before its values are lost, also when a dialo
   const api = serviceOf({});
   function Page() {
     const [text, setText] = useState("");
-    const leaveIt = lib.useLeaveGuard(text !== "", "The note is not saved.");
+    const leaveIt = lib.useLeaveGuard(text !== "", null, "The note is not saved.");
     return h(
       "div",
       null,
@@ -779,6 +779,111 @@ test("a page of the app's own asks before its values are lost, also when a dialo
   assert.match(textOf(question(host)!), /The note is not saved\./);
   await press(host, "Leave");
   assert.equal(left, 2);
+  await close();
+  dom.open("");
+});
+
+test("nobody is asked about what a command of the page has saved, and what is typed later is kept", async () => {
+  let answer = later();
+  const api = serviceOf({ command: () => answer.promise });
+  for (const way of ["other", "back"] as const) {
+    dom.open("#/other");
+    function Page() {
+      const [text, setText] = useState("");
+      const draft = lib.useCommand("task.touch", { name: "Draft" });
+      const create = lib.useCommand(
+        "task.create",
+        { name: "New task" },
+        way === "back" ? "back" : () => ({ screen: "other" }),
+      );
+      const [other, setOther] = useState("");
+      lib.useLeaveGuard(text !== "", [draft, create]);
+      // What this one guards is sent by nobody.
+      lib.useLeaveGuard(other !== "", null, "The note is not saved.");
+      return h(
+        lib.FormLayout,
+        { onSubmit: () => void create.send({ title: text }) },
+        h(lib.TextField, { label: "Title", value: text, onChange: setText }),
+        h(lib.TextField, { label: "Note", value: other, onChange: setOther }),
+        h(lib.Button, { label: "Once more", onClick: () => void create.retry() }),
+      );
+    }
+    const { host, close } = await showApp(
+      { home: screen("Home", () => h(Page)), other: screen("Other", () => null) },
+      api.client,
+    );
+    const finish = async (act: () => void) => {
+      act();
+      answer = later();
+      await settle(5);
+    };
+    await act(async () => dom.go("#/home"));
+    await write(fieldOf(host, "Title"), "twice");
+    assert.equal(dom.closing(), true);
+    await submit(host);
+    // On its way it is not lost, and how it went is said wherever the user is.
+    assert.equal(dom.closing(), false);
+    const failed = answer;
+    await finish(() => failed.reject(problem("TaskLocked", "Locked.")));
+    // It failed: what is typed is only here.
+    assert.equal(dom.closing(), true);
+    // The same is sent once more, and not what was typed since.
+    await write(fieldOf(host, "Title"), "twice, and more");
+    await press(host, "Once more");
+    assert.equal(dom.closing(), true);
+    await write(fieldOf(host, "Title"), "twice");
+    assert.equal(dom.closing(), false);
+    // What is typed while it runs was not sent.
+    await write(fieldOf(host, "Title"), "twice, later");
+    const first = answer;
+    await finish(() => first.resolve({ data: {}, invalidates: [] }));
+    assert.equal(nameOf(question(host)!), "Leave without saving?");
+    await press(host, "Stay");
+    assert.equal(title(host), "Home");
+
+    // Something else on the screen is still asked about.
+    await write(fieldOf(host, "Note"), "x");
+    await submit(host);
+    const second = answer;
+    await finish(() => second.resolve({ data: {}, invalidates: [] }));
+    assert.match(textOf(question(host)!), /The note is not saved\./);
+    await press(host, "Stay");
+    await write(fieldOf(host, "Note"), "");
+
+    await submit(host);
+    const last = answer;
+    await finish(() => last.resolve({ data: {}, invalidates: [] }));
+    assert.equal(question(host), null);
+    assert.equal(title(host), "Other");
+    await close();
+  }
+  dom.open("");
+});
+
+test("what is typed after a command that leaves the user where they are is guarded as new", async () => {
+  dom.open("#/home");
+  function Page() {
+    const [text, setText] = useState("");
+    const create = lib.useCommand("task.create", { name: "New task" });
+    lib.useLeaveGuard(text !== "", create);
+    return h(
+      lib.FormLayout,
+      { onSubmit: async () => void ((await create.send({ title: text })) && setText("")) },
+      h(lib.TextField, { label: "Title", value: text, onChange: setText }),
+    );
+  }
+  const { host, close } = await showApp(
+    { home: screen("Home", () => h(Page)) },
+    serviceOf({}).client,
+  );
+  for (let round = 0; round < 2; round++) {
+    await write(fieldOf(host, "Title"), "The same");
+    assert.equal(dom.closing(), true);
+    await submit(host);
+    await settle(5);
+    assert.equal(fieldOf(host, "Title").value, "");
+    assert.equal(dom.closing(), false);
+  }
   await close();
   dom.open("");
 });
@@ -914,8 +1019,17 @@ test("the screen in docs/own-screens.md works against a real service, and sends 
     command: (name, input) =>
       answer(caller.command(name as never, JSON.parse(JSON.stringify(input)) as never)),
   });
-  const { host, close } = await show(h(NewTask), api.client);
+  dom.open("#/new");
+  const { host, close } = await showApp(
+    {
+      new: { component: NewTask, params: {} },
+      home: screen("Home", () => null),
+      projects: screen("Projects", () => null),
+    },
+    api.client,
+  );
   await settle(20);
+  assert.equal(dom.closing(), false);
   // A list that could not be read says so, and does not look empty.
   assert.match(alerts(host).join(), /^The service did not answer\./);
   down = false;
@@ -929,6 +1043,10 @@ test("the screen in docs/own-screens.md works against a real service, and sends 
   await act(async () => all(host, '[role="option"]')[0]!.click());
   await submit(host);
   await write(fieldOf(host, "Title"), "Half date");
+  // What is typed is not lost without a question.
+  await act(async () => dom.go("#/home"));
+  assert.equal(nameOf(question(host)!), "Leave without saving?");
+  await press(host, "Stay");
   await write(fieldOf(host, "Due"), "01/31");
   await submit(host);
   await settle(20);
@@ -948,6 +1066,10 @@ test("the screen in docs/own-screens.md works against a real service, and sends 
     caller.view("task.list", { params: { project_id: project.id } } as never),
   );
   assert.equal(rows.items[0].due_on, "2027-01-31");
+  // It is saved: the command leads on, and nobody is asked.
+  assert.equal(question(host), null);
+  assert.equal(title(host), "Projects");
   await close();
+  dom.open("");
   t.close();
 });

@@ -30,6 +30,7 @@ import {
   TextArea,
   TextField,
   TimeField,
+  useCommand,
   useLeaveGuard,
 } from "../../ui-react/components.tsx";
 import type { Entry } from "./entries.tsx";
@@ -147,7 +148,7 @@ function WholeForm() {
   ].filter((one) => !one.ok);
   const errorOf = (id: string) =>
     attempt > 0 && wrong.some((one) => one.id === id) ? needed : undefined;
-  useLeaveGuard(!saved && (name !== "" || amount !== null || place !== null));
+  useLeaveGuard(!saved && (name !== "" || amount !== null || place !== null), null);
   return (
     <FormLayout
       title={{ en: "New agreement", nb: "Ny avtale" }}
@@ -217,7 +218,7 @@ function WholeForm() {
 function Guarded() {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
-  const leave = useLeaveGuard(text !== "");
+  const leave = useLeaveGuard(text !== "", null);
   const close = () =>
     leave(() => {
       setText("");
@@ -236,6 +237,21 @@ function Guarded() {
         <TextArea label={{ en: "Note", nb: "Notat" }} value={text} onChange={setText} />
       </Dialog>
     </>
+  );
+}
+
+/** What is typed is sent by a command that leads away. */
+function Sending() {
+  const [text, setText] = useState("");
+  const create = useCommand("task.done", { name: "New task" }, () => ({ screen: "done" }));
+  useLeaveGuard(text !== "", create);
+  return (
+    <FormLayout
+      onSubmit={() => void create.send({})}
+      actions={<Button type="submit" label={{ en: "Save", nb: "Lagre" }} busy={create.busy} />}
+    >
+      <TextField label={{ en: "Title", nb: "Tittel" }} value={text} onChange={setText} />
+    </FormLayout>
   );
 }
 
@@ -666,6 +682,6 @@ export const inputEntries: Entry[] = [
   {
     name: "leave-guard",
     of: ["useLeaveGuard"],
-    states: { "with a dialog": <Guarded /> },
+    states: { "with a dialog": <Guarded />, "a command that leads away": <Sending /> },
   },
 ];

@@ -395,7 +395,7 @@ function OptionForm(props: {
   const typed = held !== (sent ?? JSON.stringify(props.first));
   const latest = useRef(typed);
   latest.current = typed;
-  const leave = useLeaveGuard(typed);
+  const leave = useLeaveGuard(typed, null);
   const shown = useShown();
   const busy = sent !== null;
   const [checked, setChecked] = useState(0);

@@ -542,7 +542,10 @@ export function DateField(props: DateFieldProps) {
   );
 }
 
-/** A first and a last day. Each is as the value of a `DateField`. */
+/**
+ * A first and a last day. Each is as the value of a `DateField`. `to` is also `undefined` when the
+ * last day that is written is before the first one: a range that is turned is none to send.
+ */
 export interface DateRange {
   from: Filled<string>;
   to: Filled<string>;
@@ -557,17 +560,23 @@ export interface DateRangeFieldProps extends AnyDate {
 export function DateRangeField(props: DateRangeFieldProps) {
   const { value, onChange, min, max, closed, weekNumbers, today, ...frame } = props;
   const { words } = useBase();
+  const [, again] = useState(0);
   const limits = { min, max, closed };
   const check = (day: string) => wrongDay(day, limits);
+  // What is written, of each value the page was given in its place: the newest first. The page may
+  // still have the one before.
+  const given = useRef<{ said: DateRange; written: DateRange }[]>([]);
+  const written = given.current.find(({ said }) => same(said, value))?.written ?? value;
   // Both may change at once, and the page hears of it once.
-  const next = useRef(value);
-  next.current = value;
+  const next = useRef(written);
+  next.current = written;
   const say = (name: "from" | "to") => (day: Filled<string>) => {
     next.current = { ...next.current, [name]: day };
   };
-  const from = useWritten(value.from, say("from"), DATE, check);
-  const to = useWritten(value.to, say("to"), DATE, check);
-  const turned = Boolean(value.from && value.to && value.to < value.from);
+  const from = useWritten(written.from, say("from"), DATE, check);
+  const to = useWritten(written.to, say("to"), DATE, check);
+  const isTurned = ({ from, to }: DateRange) => Boolean(from && to && to < from);
+  const turned = isTurned(written);
   return (
     <Framed
       {...frame}
@@ -591,7 +600,12 @@ export function DateRangeField(props: DateRangeFieldProps) {
           onState={(state) => {
             if (!same(state.from, from.state)) from.onState(state.from);
             if (!same(state.to, to.state)) to.onState(state.to);
-            if (!same(next.current, value)) onChange(next.current);
+            const now = next.current;
+            if (same(now, written)) return;
+            const said = isTurned(now) ? { ...now, to: undefined } : now;
+            given.current = [{ said, written: now }, ...given.current.slice(0, 1)];
+            if (same(said, value)) again((n) => n + 1);
+            else onChange(said);
           }}
           limits={limits}
           weekNumbers={weekNumbers}
