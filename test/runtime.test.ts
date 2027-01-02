@@ -695,6 +695,8 @@ test("a database changed by hand as docs/changing-a-service.md says is one the s
             visibility: { row: allow.authenticated(), open: ["job_id"] },
           }),
         ],
+        views: [],
+        commands: [],
       }),
     );
   const before = service({
