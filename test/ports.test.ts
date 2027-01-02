@@ -1,6 +1,9 @@
 // A port whose answer must be stored, or that is slow: called after the commit, for an event, and
 // the answer is stored by a command that only the application runs.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { StoredEvent } from "../runtime/runtime.ts";
@@ -82,6 +85,46 @@ test("an event that is given again after the answer was stored does not change i
     s.app.run("document.sent", { document_id: id, reference: "m-9" }, { key: "DocumentSending:1" }),
     { code: "IdempotencyKeyReused" },
   );
+});
+
+test("an event whose port was down is given again by itself, and after a restart", async () => {
+  const db = new DatabaseSync(":memory:");
+  let calls = 0;
+  const s = sender(() => {
+    if (++calls === 1) throw new Error("down");
+    return { reference: `m-${calls}` };
+  }, db);
+  const { id } = await s.make();
+  await s.post("/commands/document.send", { document_id: id });
+  await until(() => s.logged.length);
+  assert.deepEqual(s.logged, ["event_delivery_failed: down"]);
+  assert.equal((await s.document()).reference, null);
+  // No other command runs.
+  await until(async () => (await s.document()).reference === "m-2");
+
+  // The server stops while the port is down, and another one starts.
+  const dir = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const open = () => new DatabaseSync(join(dir, "a.db"));
+  const before = sender(() => {
+    throw new Error("down");
+  }, open());
+  const after = { id: (await before.make()).id };
+  await before.post("/commands/document.send", { document_id: after.id });
+  await until(() => before.logged.length);
+  before.db.close();
+  const next = sender(() => ({ reference: "m-1" }), open());
+  try {
+    await until(async () => (await next.document()).reference === "m-1");
+  } finally {
+    next.db.close();
+    rmSync(dir, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("a port that was removed from the service and is still given does not stop the server", () => {
+  const ports = { Mail: { ping: () => ({}), send: () => ({}) }, Gone: { x: () => ({}) } };
+  const { app } = start({ ports });
+  assert.deepEqual(Object.keys(app.ports), ["Mail"]);
 });
 
 test("the port has the types of a call, also in the app that it is made in", () => {

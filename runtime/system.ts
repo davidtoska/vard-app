@@ -46,9 +46,15 @@ export async function runAsSystem(
   key?: string,
 ): Promise<Record<string, any>> {
   const values = systemInput(rt, name, input);
-  checkKey(rt.doc.commands[name], key);
+  const command = rt.doc.commands[name];
+  // Over HTTP it is ignored. Here the one who gives it counts on that the work is done once.
+  if (key !== undefined && command.idempotency === "none") {
+    throw new Error(
+      `${name} has idempotency "none", so it would run again each time, also with the same key. Write idempotency: "optional" on it in the service, or leave the key out.`,
+    );
+  }
+  checkKey(command, key);
   const reply = await rt.exclusive(() => runCommand(rt, systemCaller(now()), name, key, values));
-  void rt.deliverEvents();
   return reply.json.data;
 }
 
@@ -60,7 +66,11 @@ export interface Job {
   input?: unknown;
   /** What the job is called in the database and in the log. Default: the command. */
   name?: string;
-  /** Counted from midnight in UTC, so that every process has the same times: 15 is :00, :15 ... */
+  /**
+   * From 1 to 1440, counted from each midnight in UTC, so that every process has the same times:
+   * 15 is :00, :15 ... One that does not divide a day begins again at midnight: 50 is at 23:20,
+   * 00:00 and 00:50.
+   */
   everyMinutes?: number;
   /** `"06:00"`, together with `timeZone`. */
   at?: string;
@@ -83,6 +93,7 @@ const TABLE = `CREATE TABLE IF NOT EXISTS "_vard_schedule" (
 ) STRICT;`;
 
 const MINUTE = 60_000;
+const DAY = 1440 * MINUTE;
 /** The longest sleep, so that a clock that is set, or a machine that slept, is noticed. */
 const LONGEST_SLEEP = MINUTE / 2;
 const LONGEST_WAIT = 60 * MINUTE;
@@ -96,8 +107,9 @@ interface Planned {
   /** The last time at or before a moment, and the first after it. */
   last(now: number): number;
   next(now: number): number;
-  /** After a failure: how many, and when to try again. */
+  /** After a failure: how many, the time it was for, and when to try that one again. */
   failed: number;
+  slot: string;
   again: number;
 }
 
@@ -111,7 +123,7 @@ function planned(rt: Runtime, job: Job): Planned {
     throw wrong("its name must have 1 to 80 of A-Z a-z 0-9 . _ : -");
   }
   const input = systemInput(rt, job.command, job.input);
-  const common = { name, command: job.command, input, failed: 0, again: 0 };
+  const common = { name, command: job.command, input, failed: 0, slot: "", again: 0 };
   const { everyMinutes, at, timeZone } = job;
   if ((everyMinutes === undefined) === (at === undefined)) {
     throw wrong("give it either everyMinutes, or at with timeZone.");
@@ -120,9 +132,16 @@ function planned(rt: Runtime, job: Job): Planned {
     if (!Number.isInteger(everyMinutes) || everyMinutes < 1) {
       throw wrong("everyMinutes must be a whole number, 1 or more.");
     }
+    if (everyMinutes > 1440) {
+      throw wrong(
+        "everyMinutes is at most 1440, a day. Run it each day, and let the command find what is due.",
+      );
+    }
     const step = everyMinutes * MINUTE;
-    const last = (now: number) => Math.floor(now / step) * step;
-    return { ...common, plan: `every ${everyMinutes}`, last, next: (now) => last(now) + step };
+    const midnight = (now: number) => Math.floor(now / DAY) * DAY;
+    const last = (now: number) => now - ((now - midnight(now)) % step);
+    const next = (now: number) => Math.min(last(now) + step, midnight(now) + DAY);
+    return { ...common, plan: `every ${everyMinutes}`, last, next };
   }
   if (timeZone === undefined) throw wrong('at needs a timeZone, such as "Europe/Oslo".');
   const on = (day: string) => Date.parse(dates.at(day, at!, timeZone));
@@ -153,7 +172,7 @@ const TAKEN = Symbol("another process did it");
  * Runs commands at their times, until it is stopped. A job that is new, or has got other times,
  * starts at its next time. One that was missed while no server ran is done once when one starts.
  * When a command fails nothing of it is stored, and it is tried again after a minute, and then
- * after longer and longer, up to an hour.
+ * after longer and longer, up to an hour. It is always tried at its next time.
  */
 export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule {
   const all = jobs.map((job) => planned(rt, job));
@@ -192,7 +211,8 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
   async function runOne(job: Planned): Promise<boolean> {
     const { name, command } = job;
     const slot = new Date(job.last(time())).toISOString();
-    if (job.again > time() || !(await rt.exclusive(() => isOpen(name, slot)))) return false;
+    const waits = job.slot === slot && job.again > time();
+    if (waits || !(await rt.exclusive(() => isOpen(name, slot)))) return false;
     // The time is taken inside the transaction of the command: both are stored, or neither.
     const handler = rt.handlers[command];
     if (!handler) throw new Error(`There is no handler for ${command}.`);
@@ -208,14 +228,13 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       const caller = systemCaller(now());
       await rt.exclusive(() => runCommand(claiming, caller, command, key, job.input));
       Object.assign(job, { failed: 0, again: 0 });
-      void rt.deliverEvents();
       return true;
     } catch (error) {
       if (error === TAKEN) return false;
       if (isBusy(error) || stopped || !rt.db.isOpen) throw error;
       const wait = Math.min(2 ** job.failed * MINUTE, LONGEST_WAIT);
-      Object.assign(job, { failed: job.failed + 1, again: time() + wait });
-      const reason = `The job ${name} failed, and nothing of it is stored. It is tried again in ${wait / MINUTE} minute(s), or at its next time.`;
+      Object.assign(job, { failed: job.failed + 1, slot, again: time() + wait });
+      const reason = `The job ${name} failed, and nothing of it is stored. It is tried again in ${wait / MINUTE} minute(s), or at its next time when that is sooner.`;
       rt.log({ level: "error", event: "scheduled_run_failed", operation: command, reason, error });
       return false;
     }

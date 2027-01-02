@@ -10,7 +10,8 @@ export interface LogEntry {
   level: "info" | "error";
   /**
    * `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`, and `unknown_caller`
-   * when what `authenticate` gave names no client, role or user of the service.
+   * when what `authenticate` gave names no client, role or user of the service. `invariant_broken`
+   * is information, and has the name of the invariant.
    */
   event: string;
   operation?: string;
@@ -40,7 +41,11 @@ export interface RuntimeOptions {
   /** What the commands call outside. A method gets its input, and a reader of the files in it. */
   ports?: Record<string, Record<string, (input: any, files: any) => unknown>>;
   log?: (entry: LogEntry) => void;
-  /** Called after the transaction, at least once per event. Throw to get the event again. */
+  /**
+   * Called after the transaction, at least once per event, and with one event at a time. Throw to
+   * get the event again: after a second, and then after longer and longer, up to five minutes. A
+   * command that ends in between is also a reason to try.
+   */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
   /**
    * The time of a request, as a timestamp with a time zone: `2027-03-01T09:00:00.000Z`. Default:
@@ -48,6 +53,10 @@ export interface RuntimeOptions {
    */
   now?: () => string;
 }
+
+/** How long to wait, in milliseconds, before an event that failed is delivered again. */
+const FIRST_WAIT = 1000;
+const LONGEST_WAIT = 300_000;
 
 type Row = Record<string, any>;
 type Params = Record<string, any>;
@@ -66,7 +75,8 @@ export interface Runtime extends RuntimeOptions {
     info(id: string | null): FileInfo | null;
   };
   options: { get(id: string): Row | undefined };
-  deliverEvents(): Promise<void>;
+  /** Delivers what is waiting, without waiting for it. Called when no command has unsaved changes. */
+  deliverEvents(): void;
 }
 
 /** Only the values that the SQL names, since SQLite rejects the ones it does not know. */
@@ -92,6 +102,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
+  /** The next attempt, while one is planned. */
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let wait = FIRST_WAIT;
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
@@ -138,30 +151,63 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         return option && { ...option, set: option.set_name, active: Boolean(option.active) };
       },
     },
-    async deliverEvents() {
-      if (!rt.onEvent || delivering) return;
+    deliverEvents() {
+      if (!rt.onEvent || delivering || !db.isOpen) return;
       delivering = true;
-      try {
-        const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq"`;
-        for (const e of rt.all(sql)) {
-          await rt.onEvent({
-            seq: e.seq,
-            name: e.name,
-            payload: JSON.parse(e.payload),
-            created_at: e.created_at,
-          });
-          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-            at: new Date().toISOString(),
-            seq: e.seq,
-          });
-        }
-      } catch (error) {
-        rt.log({ level: "error", event: "event_delivery_failed", error });
-      } finally {
-        delivering = false;
-      }
+      void deliver();
     },
   };
+
+  /**
+   * The oldest event that is not delivered. It is only read and marked when no command is running,
+   * since the event of a running command may still be rolled back.
+   */
+  const undelivered = () => {
+    const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
+    const e = rt.get(sql);
+    // Said here, and not after an await: the next command may store an event before that.
+    if (!e) delivering = false;
+    return e;
+  };
+  async function deliver() {
+    try {
+      let e = undelivered();
+      while (e) {
+        const { seq, name, payload, created_at } = e;
+        await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
+        clearTimeout(retry);
+        retry = undefined;
+        wait = FIRST_WAIT;
+        e = await rt.exclusive(() => {
+          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
+            at: new Date().toISOString(),
+            seq,
+          });
+          return undelivered();
+        });
+      }
+    } catch (error) {
+      delivering = false;
+      // The application has stopped. The event is delivered when it starts again.
+      if (!db.isOpen) return;
+      rt.log({ level: "error", event: "event_delivery_failed", error });
+      // A command that tried before the planned attempt does not move it, and the wait is not
+      // longer for it: otherwise a busy second would put the next attempt minutes away.
+      if (retry) return;
+      deliverLater(wait);
+      wait = Math.min(wait * 2, LONGEST_WAIT);
+    }
+  }
+  function deliverLater(ms: number) {
+    retry = setTimeout(() => {
+      retry = undefined;
+      void rt.exclusive(() => rt.deliverEvents());
+    }, ms);
+    // A process that is done does not stay for this.
+    retry.unref();
+  }
+  // What an earlier run did not deliver. Not at once: onEvent may use the app that is being made.
+  if (rt.onEvent) deliverLater(0);
   return rt;
 }
 
@@ -258,7 +304,12 @@ function checkInvariants(rt: Runtime, entity: string, id: string): void {
   const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${c.binder.bind(id)}`;
   const row = rt.get(sql, c.binder.params) ?? {};
   for (const [name] of invariants) {
-    if (row[name]) throw new Problem(422, "InvariantViolation", ruleBroken(name));
+    if (!row[name]) continue;
+    // The user gets the name as words. The developer finds the rule by the name it has.
+    const reason = `The invariant ${name} of ${entity} does not hold.`;
+    rt.log({ level: "info", event: "invariant_broken", operation: entity, reason });
+    const detail = ruleBroken(name);
+    throw new Problem(422, "InvariantViolation", detail, undefined, `${detail} (${name})`);
   }
 }
 

@@ -108,7 +108,7 @@ onEvent: async (event) => {
 },
 \`\`\`
 
-- An event is given at least once: again when \`onEvent\` throws, and when the server stopped before it was done. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
+- An event is given at least once. When \`onEvent\` throws it is given again after a second, and then after longer and longer, up to five minutes. When the server stopped before it was done, it is given again when one starts. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
 - Throw only for what may go well later, such as a service that is down: the events after this one wait for it. An answer that will never be yes is stored, as \`invoice.refused\` does. Let the port give it as a part of its output.
 - Give each call a time limit in \`src/ports.ts\`: \`fetch(url, { signal: AbortSignal.timeout(10_000) })\`.
 - A port that is quick, and whose answer the user must have now, can be called in the handler: declare it in \`uses_ports\`. Do every check first, call it last, and after it only store the answer. When it throws, the user is told \`InternalError\`: catch it, and \`return ctx.fail(...)\` with an error the command declares.
@@ -126,7 +126,7 @@ vard.schedule([
 
 - Each time is done once, also with two servers on one database. What was missed while no server ran is done once when one starts. A new job starts at its next time.
 - The command finds what is due itself, from \`ctx.now\`: \`ctx.tx.Booking.find({ status: "held", held_until: { lt: ctx.now } })\`. Never count on that it ran at the exact minute.
-- When it fails nothing is stored, \`scheduled_run_failed\` is logged, and it is tried again after a minute, and then after longer and longer.
+- When it fails nothing is stored, \`scheduled_run_failed\` is logged, and it is tried again after a minute, and then after longer and longer, and always at its next time.
 - A test sets the clock with \`createTestApp({ now })\`, and runs the command with \`await t.app.run("booking.expire", {})\`, which gives its output. \`vard.run\` does the same in the application.
 - A command that people run too is refused. Share the code between the two in \`src/lib/\`.
 

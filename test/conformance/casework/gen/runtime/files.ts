@@ -143,7 +143,8 @@ export const systemFiles = (rt: Runtime, now: string) => ({
 /** The ports for the application itself: after an event, when no command is waiting for them. */
 export const systemPorts = (rt: Runtime, now: () => string): Record<string, any> =>
   Object.fromEntries(
-    Object.keys(rt.ports).map((port) => [
+    // Only those of the service: src/ports.ts may still have one that was removed from it.
+    Object.keys(rt.doc.ports ?? {}).map((port) => [
       port,
       callPort(rt, port, (id) => systemFiles(rt, now()).read(id)),
     ]),

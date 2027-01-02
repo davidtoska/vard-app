@@ -545,7 +545,7 @@ export type Job = {
 }[SystemCommand] &
   (
     | {
-        /** Counted from midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        /** From 1 to 1440, counted from each midnight in UTC: 15 is at :00, :15, :30 and :45. */
         everyMinutes: number;
         at?: never;
       }

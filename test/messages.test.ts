@@ -157,3 +157,26 @@ test("a sort order without a direction is told that it lacks one", async () => {
   const other = await post("/views/product.list", { sort_by: [{ field: "price", dir: "asc" }] });
   assert.equal(other.errors[0].message, "Not a sort order this view offers.");
 });
+
+test("the developer finds the rule that is broken by its name", async () => {
+  const said: string[] = [];
+  const own = createApp({
+    doc: shop,
+    db: new DatabaseSync(":memory:"),
+    authenticate: () => null,
+    handlers: {},
+    log: (entry) => said.push(`${entry.level} ${entry.event}: ${entry.reason}`),
+  });
+  const wrong = { sku: "BLT-0042", size: "M", price: "1.00", to_day: 1 };
+  await assert.rejects(
+    own.system((tx) => tx.Product.create(wrong)),
+    (err: any) => {
+      assert.match(String(err), /\(ends_after_start\)$/);
+      assert.doesNotMatch(err.detail, /ends_after_start/);
+      return true;
+    },
+  );
+  assert.deepEqual(said, [
+    "info invariant_broken: The invariant ends_after_start of Product does not hold.",
+  ]);
+});

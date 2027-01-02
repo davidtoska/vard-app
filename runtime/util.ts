@@ -17,8 +17,15 @@ export class Problem extends Error {
   code: string;
   detail: string;
   errors: FieldError[] | undefined;
-  constructor(status: number, code: string, detail: string, errors?: FieldError[]) {
-    super(detail);
+  /** `detail` is for the user, and `message` for the developer, when it says more. */
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    errors?: FieldError[],
+    message = detail,
+  ) {
+    super(message);
     this.status = status;
     this.code = code;
     this.detail = detail;

@@ -196,6 +196,50 @@ test("a job that fails stores nothing, is logged, and is tried again after longe
   jobs.stop();
 });
 
+test("a job that failed is tried at its next time, also while it waits for the last one", async () => {
+  let fails = true;
+  const s = clock("2027-03-01T00:00:00.000Z", { fail: () => fails });
+  const jobs = s.app.schedule([{ command: EXPIRE, everyMinutes: 5 }]);
+  await jobs.runDue();
+  const tried: number[] = [];
+  for (let minute = 5; minute < 30; minute++) {
+    s.set(new Date(Date.parse("2027-03-01T00:00:00Z") + minute * 60_000).toISOString());
+    const before = s.logged.length;
+    await jobs.runDue();
+    if (s.logged.length > before) tried.push(minute);
+  }
+  // After 1 and 2 minutes, and then each time it is due, however long the wait has become.
+  assert.deepEqual(tried, [5, 6, 8, 10, 15, 20, 25]);
+  fails = false;
+  s.set("2027-03-01T00:30:00.000Z");
+  assert.deepEqual(await jobs.runDue(), [EXPIRE]);
+  jobs.stop();
+});
+
+test("everyMinutes is counted from midnight, also when it does not divide a day", async () => {
+  const s = clock("2027-01-10T22:31:00.000Z");
+  const jobs = s.app.schedule([{ command: EXPIRE, everyMinutes: 50 }]);
+  for (let minute = 0; minute < 200; minute++) {
+    s.set(new Date(Date.parse("2027-01-10T22:31:00Z") + minute * 60_000).toISOString());
+    await jobs.runDue();
+  }
+  assert.deepEqual(
+    s.ran.map((time) => time.slice(11)),
+    ["23:20", "00:00", "00:50", "01:40"],
+  );
+  jobs.stop();
+});
+
+test("a key is refused for a command that would not remember it", async () => {
+  const doc = structuredClone(depot);
+  doc.commands[EXPIRE].idempotency = "none";
+  let ran = 0;
+  const { app } = start({ doc, handlers: { [EXPIRE]: () => ({ gone: ++ran }) } });
+  await assert.rejects(app.run(EXPIRE, {}, { key: "k" }), /booking\.expire has idempotency "none"/);
+  assert.equal(ran, 0);
+  assert.deepEqual(await app.run(EXPIRE, {}), { gone: 1 });
+});
+
 test("while another process writes, a job waits for its turn and is no failure", async () => {
   const dir = mkdtempSync(join(tmpdir(), "vard-app-"));
   const other = new DatabaseSync(join(dir, "a.db"));
@@ -271,6 +315,7 @@ test("a schedule that cannot be is refused when the application starts", () => {
     [[{ command: EXPIRE }], /give it either everyMinutes, or at with timeZone/],
     [[{ ...at, at: "06:00", everyMinutes: 5 }], /give it either/],
     [[{ command: EXPIRE, everyMinutes: 0.5 }], /a whole number, 1 or more/],
+    [[{ command: EXPIRE, everyMinutes: 1441 }], /at most 1440, a day/],
     [[{ ...at, at: "6:00" }], /"6:00" is not a time of day/],
     [[{ ...at, at: "06:00", timeZone: "Oslo" }], /"Oslo" is not a time zone/],
     [[{ command: EXPIRE, at: "06:00" }], /at needs a timeZone/],

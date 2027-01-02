@@ -91,7 +91,7 @@ export async function runCommand(
       );
     }
     rt.db.exec("COMMIT");
-    void rt.deliverEvents();
+    rt.deliverEvents();
     return { json, replayed: false };
   } catch (err) {
     if (rt.db.isTransaction) rt.db.exec("ROLLBACK");

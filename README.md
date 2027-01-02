@@ -131,7 +131,7 @@ A command with `clients: []` can be reached by no request, and the application i
 
 | | |
 |---|---|
-| `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer |
+| `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer. A command with `idempotency: "none"` refuses a key |
 | `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
 | `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }` |
 
@@ -197,7 +197,7 @@ The tests do not cover everything, and neither does this generator:
 - **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside.
 - **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table that exists. A database whose tables differ from the document is refused at startup, with a list of what differs. What to do then is in [changing a service that is in use](docs/changing-a-service.md).
 - **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
-- **Events** are stored with the changes and given to `onEvent` afterwards, again after a restart only when another command runs.
+- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. When it throws, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails.
 - **Only SQLite.** Decimals are compared and sorted by functions written in JavaScript, so an index cannot be used for them.
 

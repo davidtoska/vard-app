@@ -207,7 +207,8 @@ export interface App extends Omit<RuntimeApp, "system" | "run" | "ports" | "sche
    * Runs a command as the application itself, and gives its output. Only a command with
    * \`clients: []\` can be run so: no request can reach it, and its \`access\` is never asked. It throws
    * a \`Problem\` with a \`code\` when the command is refused. With a \`key\`, a second call with the
-   * same key and input does nothing, and gives the first answer.
+   * same key and input does nothing, and gives the first answer: a command with
+   * \`idempotency: "none"\` refuses one.
    */
   run<C extends SystemCommand>(
     command: C,
