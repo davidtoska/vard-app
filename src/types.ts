@@ -450,19 +450,23 @@ export type SystemRows = {
     "export type EntityName = keyof Rows;",
     "",
   );
-  return { text: out.join("\n"), warnings, taken: namesTwice(out.join("\n")) };
+  return { text: out.join("\n"), warnings, taken: namesTaken(doc, out.join("\n")) };
 }
 
+/** Types of TypeScript itself that the file uses: an enum of the same name would be used instead. */
+const BUILT_IN = ["NonNullable", "Omit", "Partial", "Pick", "Promise"];
+
 /**
- * The names that the file would declare twice. A valid document can give them: an enum called
- * Role beside the roles of the service, or a view and a command that become the same name.
+ * The names that the file would declare twice, or use for two things. A valid document can give
+ * them: an enum called Role beside the roles of the service, or a view and a command that become
+ * the same name.
  */
-function namesTwice(text: string): string[] {
+function namesTaken(doc: Doc, text: string): string[] {
   const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const [, name] of text.matchAll(/^export (?:type|interface) (\w+)/gm)) {
-    if (seen.has(name!)) twice.add(name!);
+  const taken = new Set(Object.keys(doc.types ?? {}).filter((name) => BUILT_IN.includes(name)));
+  for (const [, name] of text.matchAll(/^(?:export )?(?:type|interface) (\w+)/gm)) {
+    if (seen.has(name!)) taken.add(name!);
     seen.add(name!);
   }
-  return [...twice];
+  return [...taken];
 }

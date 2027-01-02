@@ -12,7 +12,7 @@ The types are a railing, not a cage. Judge a change by whether it makes the righ
 
 ## Where things are
 
-- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `dev` and `reset`. `guide.ts` is the `AGENTS.md` a new app starts with.
+- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `approve`, `dev` and `reset`. `review.ts` keeps what nobody has approved yet. `guide.ts` is the `AGENTS.md` a new app starts with.
 - `template/`: the small app that `vard-app new` starts an app with: a service, its handlers, tests and a screen. It must stay whole: a test starts an app from it, and runs its `gen`, its types and its tests. Every command of an app is a script in the `package.json` that `startFiles` writes, and `guide.ts` names each of them.
 - `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. `ui.css` gets an addition on the way, so that `npm run build` keeps its colours: see `builtSafely` in `src/ui.ts`. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
@@ -49,6 +49,6 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 
 - Putting a rule in `gen/meta.ts`: visibility, access, invariants, `where`, or a field that no view returns. The file is sent to browsers.
 - Editing anything under a `gen/` folder, or a `vard.json`, by hand.
-- A change that `vard diff` reports as `review`, in any app.
+- A change that `vard diff` reports as `review`, in any app, and running `vard-app approve --by` for it.
 - Making a check on the caller, the client or a policy weaker in `runtime/`.
 - Turning on `conformance: true` outside tests. It opens the whole database.

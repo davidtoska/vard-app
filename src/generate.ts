@@ -46,16 +46,21 @@ export class InvalidDocument extends Error {
   }
 }
 
-/** A document that is valid, with names that become the same name in gen/types.ts. */
+/** A document that is valid, with names that are taken in gen/types.ts. */
 export class NamesTaken extends Error {
   constructor(doc: Doc, names: string[]) {
     const lines = names.map((name) => {
-      const enumOfName = doc.types?.[name] ? `the enum ${name}` : null;
-      const what = enumOfName ?? `"${name}"`;
-      return `  ${name}: gen/types.ts would have two types of this name. Give ${what} another name in the service${name === "Role" ? ', such as "UserRole": Role is the roles of the service' : ""}.`;
+      if (doc.types?.[name]) {
+        const why =
+          name === "Role" ? "Role is the type of the roles of the service" : "it is taken";
+        const other =
+          name === "Role" ? "UserRole" : `${doc.service.id.split("_").map(pascal).join("")}${name}`;
+        return `  ${name}: gen/types.ts would have two types of this name. Give the enum ${name} another name in the service, such as "${other}": ${why}.`;
+      }
+      return `  ${name}: gen/types.ts would have two types of this name. Give "${name}" another name in the service.`;
     });
     super(
-      `The service is valid, and cannot be generated from: two of its names become the same name in the generated types.\n${lines.join("\n")}`,
+      `The service is valid, and cannot be generated from: a name in it is taken in the generated types.\n${lines.join("\n")}`,
     );
   }
 }
@@ -853,6 +858,7 @@ export function startFiles(name: string, version: string): Record<string, string
           // Every command of an app is here, so that nobody has to know what is behind one.
           gen: "vard-app gen",
           check: `vard-app check && tsc --noEmit && ${TEST}`,
+          approve: "vard-app approve",
           test: TEST,
           "test:watch": TEST.replace("--test ", "--test --watch "),
           typecheck: "tsc --noEmit",

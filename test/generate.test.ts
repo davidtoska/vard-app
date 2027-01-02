@@ -333,6 +333,23 @@ test("a valid service whose names become one name in the generated types is refu
   );
 });
 
+test("every name that is taken in the generated types is refused, and not only Role", () => {
+  // A type that is not exported, one of TypeScript itself, one of every app, one of an entity.
+  for (const name of ["Creates", "Promise", "Actor", "TaskRow"]) {
+    const doc = structuredClone(taskhub);
+    doc.types[name] = { values: ["a"] };
+    assert.throws(
+      () => generate(doc),
+      (err: Error) =>
+        err instanceof NamesTaken &&
+        err.message.includes(
+          `Give the enum ${name} another name in the service, such as "Taskhub${name}"`,
+        ),
+      name,
+    );
+  }
+});
+
 test("a first test is written with a new handler, and is not missed later", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
@@ -496,6 +513,7 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     assert.deepEqual(Object.keys(scripts), [
       "gen",
       "check",
+      "approve",
       "test",
       "test:watch",
       "typecheck",

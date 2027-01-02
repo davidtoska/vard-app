@@ -42,6 +42,7 @@ Every command of an app is a script in its `package.json`:
 |---|---|
 | `npm run gen` | Checks the service and the screens, and writes everything generated |
 | `npm run check` | Fails when a generated file is not up to date, and runs the types and the tests |
+| `npm run approve` | Shows what nobody has approved yet: who may see or do more than before |
 | `npm test`, `npm run test:watch` | Only the tests, once or each time a file changes |
 | `npm run typecheck` | Only the types |
 | `npm run dev` | The server on port 3000 and the screens on port 5173, with a sign-in for development |
@@ -61,6 +62,8 @@ vard-app new [folder]     Starts an app in the folder: a small app that runs, an
                           --empty: only the packages and the guide.
 vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
 vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+vard-app approve [folder] Shows what nobody has approved yet: who may see or do more than
+                          before. --by "<name>": a person, who approves it.
 vard-app dev [folder]     Runs the server and the screens for development: a request says
                           itself who it is from. --api: only the server.
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.

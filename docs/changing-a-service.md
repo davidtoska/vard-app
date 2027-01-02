@@ -6,7 +6,7 @@ There is no tool for migrations yet. It is on the [roadmap](roadmap.md), and how
 
 ## What `npm run gen` says about a change
 
-`gen` compares the service as it was with the service as it is now, and prints the changes that need attention. They are the levels of [`vard diff`](https://github.com/davidtoska/vard-spec/blob/main/docs/diff.md):
+`gen` compares the service as a person last approved it with the service as it is now, and prints the changes that need attention. They are the levels of [`vard diff`](https://github.com/davidtoska/vard-spec/blob/main/docs/diff.md):
 
 | Level | Means | What to do |
 |---|---|---|
@@ -15,7 +15,16 @@ There is no tool for migrations yet. It is on the [roadmap](roadmap.md), and how
 | `breaking` | A client that was written for the old service no longer fits: an input that is gone, a view that returns less | Change the screens and every other client. `npm run check` finds the ones in the app |
 | `info` | Everything else | Nothing |
 
-`gen` prints `review` and `data`. To see every change between two documents, with `breaking` and `info`:
+`gen` prints `review` and `data`, and keeps them in `vard-review.json`. They are said each time, also when a run fails or the change is made in several steps, until a person has approved them:
+
+```sh
+npm run approve                                # shows what waits, and approves nothing
+npx vard-app approve --by "Kari Nordmann"      # a person has read it, and says yes
+```
+
+The file holds the service as it was approved, and who approved it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, and the service it then had counts as approved.
+
+To see every change between two documents, with `breaking` and `info`:
 
 ```sh
 git show HEAD:vard.json > old.json

@@ -14,6 +14,7 @@ Every command is a script in \`package.json\`.
 |---|---|
 | \`npm run gen\` | Checks the service and the screens, and writes everything generated. Run it after a change in \`service.vard.ts\` or \`interface.vard-ui.ts\` |
 | \`npm run check\` | Fails when a generated file is not up to date, and runs the types and the tests. Run it before you say that something is done |
+| \`npm run approve\` | Shows what nobody has approved yet: who may see or do more than before. See the rules at the end |
 | \`npm test\` | Only the tests. \`npm run test:watch\` runs them again when a file changes |
 | \`npm run typecheck\` | Only the types. It names every place that does not fit, when \`gen\` says too little |
 | \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. It prints a line to paste into the sign-in |
@@ -39,6 +40,7 @@ web/App.tsx, web/main.tsx     the start of the screens
 web/dev-sign-in.tsx           the sign-in for development: choose who to be, at the top of the page
 
 vard.json, service.ts, vard-ui.json, gen/      generated. Never edit them
+vard-review.json                               what a person has approved, and what waits. Never edit it
 data/, dist/                                   the database for development, and the built screens
 \`\`\`
 
@@ -74,7 +76,7 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 
 ## Signing in, and calling the service
 
-- Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`.
+- Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`. Call its enum \`UserRole\`: \`Role\` is taken.
 - \`npm run dev\` turns on the sign-in for development: a request says itself who it is from, in the header \`Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}\`. The server prints such a line when it starts, listens only on this machine, and the screens let you choose who to be at the top of the page.
 - \`src/main.ts\` makes the first user, since no command can. Give it the values of a real person, and the role that can make the others.
 - The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
@@ -96,15 +98,17 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 | \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
 | A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies and compares |
 | A test with a role the service does not have shows that a rule refuses | It is answered \`Unauthorized\`, and shows nothing. Use a role the service has |
+| An enum can have any name | \`gen/types.ts\` has types of its own, such as \`Role\`, \`Actor\`, \`Commands\` and \`<Entity>Row\`. \`gen\` refuses a name that is taken, writes nothing, and says what to change |
 
 The error codes there are, with what each means, are the type \`ErrorCode\` in \`gen/types.ts\`.
 
 ## Rules
 
-- Never edit \`gen/\`, \`vard.json\`, \`service.ts\` or \`vard-ui.json\` by hand.
+- Never edit \`gen/\`, \`vard.json\`, \`service.ts\`, \`vard-ui.json\` or \`vard-review.json\` by hand.
 - Who may see and do what is said in the service, and nowhere else. A screen that hides something protects nothing.
 - A screen shows only what a view returns, and runs only a command the service has. When a screen lacks something, add it to the service.
-- Ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than before.
+- Before anyone else uses the app, a person approves its first version: \`npm run approve\` shows what it lets people do. Until then \`gen\` says nothing of it, so that you can build in peace.
+- After that, ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than what was approved. It is kept in \`vard-review.json\` and said each time, until it is approved with \`npx vard-app approve --by "<name of the person>"\`. Never run that without a yes from the person it names.
 - Ask a person before anyone but you can reach the server: \`npm run dev\` lets a request say itself who it is from.
 - When a library is in the way, report it as an issue in its repository, and do not work around it. See "Reporting what was in the way" in \`node_modules/vard-ui-spec/docs/guide.md\`.
 `;

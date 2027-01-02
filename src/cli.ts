@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -11,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -27,6 +29,21 @@ import {
 } from "./generate.ts";
 import { appGuide } from "./guide.ts";
 import { CSS_TARGET } from "./react.ts";
+import {
+  APPROVE,
+  approvedBy,
+  type Change,
+  type Diff,
+  firstVersion,
+  isKept,
+  keepReview,
+  newReview,
+  REVIEW_FILE,
+  ReviewUnreadable,
+  reviewOf,
+  waitingText,
+  withService,
+} from "./review.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -38,12 +55,14 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
                             yours, with a guide in AGENTS.md. --empty: without the small app.
   vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
   vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+  vard-app approve [folder] Shows what nobody has approved yet: who may see or do more than
+                            before. --by "<name>": a person, who approves it.
   vard-app dev [folder]     Runs the app for development: the server, where a request says itself
                             who it is from, and the screens. --api: only the server.
   vard-app reset [folder]   Removes the database for development, data/<service id>.db. It is
                             made again, empty, when the server starts.
 
-  In an app these are scripts of package.json: npm run gen, check, dev and db:reset.
+  In an app these are scripts of package.json: npm run gen, check, approve, dev and db:reset.
 
   You write service.vard.ts, the handlers in src/handlers, interface.vard-ui.ts and
   web/styles.css. gen writes the rest: vard.json, service.ts, vard-ui.json and gen/, and once
@@ -373,41 +392,21 @@ const readJson = (path: string): Record<string, any> | null => {
   }
 };
 
-/**
- * What changed in the service since the document was last written, of the kinds that must not
- * pass without a word: what a person should approve, and what stored rows need.
- */
-async function reportChanges(dir: string, before: Record<string, any>, after: Record<string, any>) {
-  let changes: { level: string; code: string; path: string; message: string }[];
-  try {
-    const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
-    changes = language.diff(before, after);
-  } catch {
-    // The document before is of an older format, or not valid. "vard diff" says why.
-    return;
-  }
-  const said = (level: string) =>
-    changes
-      .filter((c) => c.level === level)
-      .map((c) => `    ${c.code} ${c.path}\n      ${c.message}`);
-  const review = said("review");
-  const data = said("data");
-  if (review.length) {
-    console.error(
-      [
-        "review: someone may see or do more than before. Ask a person to approve this before you go on:",
-        ...review,
-      ].join("\n"),
-    );
-  }
-  if (data.length) {
-    console.error(
-      [
-        "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
-        ...data,
-      ].join("\n"),
-    );
-  }
+/** The function that compares two services, from the packages of the app when it has them. */
+async function languageDiff(dir: string): Promise<Diff> {
+  const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
+  return language.diff;
+}
+
+/** What waits for a person, and how it is approved. */
+function sayWaiting(waiting: Change[]) {
+  if (waiting.length === 0) return;
+  console.error(
+    [
+      ...waitingText(waiting),
+      `  This is said each time, and is kept in ${REVIEW_FILE}, until a person has approved it: ${APPROVE}`,
+    ].join("\n"),
+  );
 }
 
 /** The database the server of the app uses for development, when it does not fit the document. */
@@ -443,6 +442,43 @@ async function reportDatabase(dir: string, doc: Record<string, any>) {
   );
 }
 
+/**
+ * Writes vard.json from service.vard.ts, or nothing at all: also when the service is valid, and
+ * the generator refuses it, as for an enum with a name that is taken.
+ */
+function buildService(dir: string, document: string): number {
+  const aside = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    const built = join(aside, "vard.json");
+    const { status, stdout } = spawnSync(
+      process.execPath,
+      [languageCli("vard-spec", dir), "build", "service.vard.ts", "--out", built],
+      { cwd: dir, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" },
+    );
+    // What the service itself prints is shown. Where the file is for now is not.
+    process.stdout.write(stdout.replace(/^Wrote .*vard\.json\r?\n/m, ""));
+    if (status !== 0) {
+      console.error(
+        'Nothing was generated. When the message does not say enough, "npx tsc --noEmit" names every place in service.vard.ts that does not fit the language.',
+      );
+      return status ?? 1;
+    }
+    const text = readFileSync(built, "utf8");
+    try {
+      generate(JSON.parse(text));
+    } catch (err) {
+      if (!(err instanceof InvalidDocument || err instanceof NamesTaken)) throw err;
+      console.error(`${err.message}\nNothing was written.`);
+      return 1;
+    }
+    writeFileSync(document, text);
+    console.log("Wrote vard.json");
+    return 0;
+  } finally {
+    rmSync(aside, { recursive: true, force: true });
+  }
+}
+
 /** Steps 2, 3, 6 and 7 of the workflow for the app in a folder, in that order. */
 async function flow(args: string[], check: boolean): Promise<number> {
   if (args.length > 1 || args[0]?.startsWith("-")) {
@@ -463,20 +499,31 @@ async function flow(args: string[], check: boolean): Promise<number> {
       stdio: "inherit",
     }).status ?? 1;
   const document = join(dir, "vard.json");
-  const before = check ? null : readJson(document);
-
-  // Step 2: the service becomes vard.json.
-  let status = run("vard-spec", "build", "service.vard.ts", "--out", "vard.json");
-  if (status !== 0) {
-    if (!check) {
-      console.error(
-        'Nothing was generated. When the message does not say enough, "npx tsc --noEmit" names every place in service.vard.ts that does not fit the language.',
-      );
-    }
-    return status;
+  let review: ReturnType<typeof reviewOf>;
+  try {
+    // The service as it was last generated. vard.json can be of a run that failed.
+    review = reviewOf(dir, readJson(join(dir, "gen/vard.json")) ?? readJson(document));
+  } catch (err) {
+    if (!(err instanceof ReviewUnreadable)) throw err;
+    console.error(err.message);
+    return 2;
   }
+
+  // Step 2: the service becomes vard.json. It is written when it can be generated from.
+  let status = check
+    ? run("vard-spec", "build", "service.vard.ts", "--out", "vard.json")
+    : buildService(dir, document);
+  if (status !== 0) return status;
   const service = readJson(document) ?? {};
-  if (before) await reportChanges(dir, before, service);
+  // What nobody has approved is kept before anything else can fail.
+  review = withService(review, await languageDiff(dir), service);
+  const kept = isKept(dir, review);
+  if (!check) keepReview(dir, review);
+  sayWaiting(review.waiting);
+  if (check && !kept) {
+    console.error(`not up to date: ${REVIEW_FILE}\nRun "vard-app gen" again.`);
+    return 1;
+  }
   // Step 3: the names of the service, for the client of the browser when it is called web.
   const client = service.clients?.web ? ["--client", "web"] : [];
   status = run("vard-ui-spec", "types", "vard.json", ...client, "--out", "service.ts");
@@ -515,6 +562,80 @@ async function flow(args: string[], check: boolean): Promise<number> {
   return status;
 }
 
+/**
+ * A person approves what waits. The tool cannot see who runs it, so it asks for the name: an AI
+ * shows the list, and runs this only when a person has said yes.
+ */
+async function approve(args: string[]): Promise<number> {
+  let by: string | undefined;
+  let rest: string[];
+  try {
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { by: { type: "string" } },
+    });
+    by = parsed.values.by?.trim();
+    rest = parsed.positionals;
+  } catch (err: any) {
+    console.error(`${err.message}\n\n${USAGE}`);
+    return 2;
+  }
+  if (rest.length > 1 || by === "") {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(rest[0] ?? ".");
+  const service = readJson(join(dir, "vard.json"));
+  if (!service?.commands || !existsSync(join(dir, REVIEW_FILE))) {
+    console.error(
+      `There is no ${REVIEW_FILE} with a vard.json in ${dir}. Run "vard-app gen" there first.`,
+    );
+    return 2;
+  }
+  // Never approve another service than the one that is written.
+  const upToDate = spawnSync(
+    process.execPath,
+    [languageCli("vard-spec", dir), "build", "service.vard.ts", "--out", "vard.json", "--check"],
+    { cwd: dir, stdio: "ignore" },
+  );
+  if (upToDate.status !== 0) {
+    console.error(
+      'service.vard.ts has changed since vard.json was written. Run "vard-app gen" first, and read what it says.',
+    );
+    return 1;
+  }
+  const diff = await languageDiff(dir);
+  let review: ReturnType<typeof reviewOf>;
+  try {
+    review = withService(reviewOf(dir, null), diff, service);
+  } catch (err) {
+    if (!(err instanceof ReviewUnreadable)) throw err;
+    console.error(err.message);
+    return 2;
+  }
+  const isFirst = review.service === null;
+  const waiting = isFirst ? firstVersion(diff, service) : review.waiting;
+  if (!isFirst && waiting.length === 0) {
+    console.log("Nothing waits for approval.");
+    return 0;
+  }
+  const list = isFirst
+    ? [
+        "The first version of the service. Everything in it is new, and service.vard.ts says who may see and do what:",
+        ...waiting.map((c) => `    ${c.code} ${c.path}\n      ${c.message}`),
+      ]
+    : waitingText(waiting);
+  console.log(list.join("\n"));
+  if (by === undefined) {
+    console.log(`\nNothing was approved. When a person has read this and says yes: ${APPROVE}`);
+    return 1;
+  }
+  keepReview(dir, approvedBy(service, by));
+  console.log(`\nApproved by ${by}. ${REVIEW_FILE} says so: keep it with the code.`);
+  return 0;
+}
+
 /** What a package.json lacks of the scripts, the packages and the settings an app starts with. */
 export function withStart(existing: string, start: string): string {
   const have = JSON.parse(existing);
@@ -550,6 +671,7 @@ function newApp(args: string[]): number {
   const files: Record<string, string> = {
     ...startFiles(name, "0.1.0"),
     "AGENTS.md": appGuide(name),
+    [REVIEW_FILE]: newReview(),
     ...(empty ? {} : templateFiles(basename(dir))),
   };
   // A package.json that is there, as after "npm init", keeps what it has and gets what it lacks.
@@ -690,6 +812,7 @@ export async function main(args: string[]): Promise<number> {
   if (command === "new") return newApp(rest);
   if (command === "gen") return flow(rest, false);
   if (command === "check") return flow(rest, true);
+  if (command === "approve") return approve(rest);
   if (command === "dev") return dev(rest);
   if (command === "reset") return reset(rest);
   if (command === "generate") return generateApp(rest);
