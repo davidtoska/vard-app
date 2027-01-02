@@ -10,6 +10,8 @@ Nobody can sign in to a new app. There is no default password, and no open page 
 npm run user add ada@example.com role=admin "name=Ada Strand"
 ```
 
+The server prints this command, with the fields of your service, as long as nobody can sign in. The role must be the one that may make the other users. Where the service does not say which one that is, the command has `role=...`, and you choose.
+
 It makes the `User` and an account, and prints a link. Ada opens the link, chooses a password, and is signed in. The link works once, for 7 days.
 
 | Command | What it does |
@@ -50,7 +52,7 @@ export const authenticate = defineSignIn({
 | `client` | The client that the screens are, and every session is of. Only one that people sign in through: its rules, and `actor.kind`, rest on it |
 | `managers` | The roles that may invite, reset and close accounts. **Each of them can become any user**, by making a link for that user. They also see the name, the login and the role of every user, whatever the service lets them see. A person decides who they are |
 | `role` | `(user) => role`, when the role is not `User.role`. Null is no access |
-| `session` | `{ idleHours: 12, maxDays: 7 }`: a session ends after so long without use, and after so long in any case |
+| `session` | `{ idleHours: 12, maxDays: 7 }`: a session ends after so long without use, and after so long in any case. Use is written every 5 minutes, or every tenth of `idleHours` when that is less, so a session can end that much early |
 | `otherwise` | Who a request is from when it has no session cookie: see "API keys" |
 
 ### The role
@@ -78,7 +80,8 @@ Whoever can write `User.role` can become anything. Let only the highest role run
 - It must be https, since a password and a session would otherwise be sent in the open. `http` is accepted for `localhost` only. When something in front of the server handles https, give the address that people see.
 - With a wrong `PUBLIC_URL` every sign-in is refused with `OtherSite`, and the log says which address it should have been.
 - The page should be sent with `Referrer-Policy: same-origin`, and **not** `no-referrer`: a browser then sends `Origin: null` on some requests from the page itself, and they are refused.
-- Behind a proxy the server sees the address of the proxy, and not of the caller. Attempts are then only limited for each login, and the log says `unknown_address`. To count them for each address, give `vard.fetch` the address that your own proxy added last, and take the header away. Only do it for a proxy that you know sets it:
+- **Your proxy must send `X-Forwarded-For`.** Many do not by themselves: in nginx it is `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The server sees the address of the proxy, and not of the caller. Without the header it cannot tell them apart, and counts everybody as one address: 100 wrong passwords from anyone then stop everybody from signing in for 15 minutes. The log says `unknown_address` at the first attempt.
+- With the header, attempts are only limited for each login, and the log says `unknown_address` too. To count them for each address, give `vard.fetch` the address that your own proxy added last, and take the header away. Only do it for a proxy that you know sets it:
 
 ```ts
 // The app is only reached through our own proxy, which adds the caller last.
@@ -170,7 +173,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 - **Sessions.** The cookie has 32 random bytes, and only their hash is stored. It is `HttpOnly`, `SameSite=Strict`, and `Secure` with the prefix `__Host-` when the app is on https. A new sign-in and a new password give a new one. A new password ends every session of the user.
 - **Requests from other sites.** A request that is let in by the cookie, and every `POST` under `/auth`, must come from the page of the app itself: `Origin` and `Sec-Fetch-Site` are checked.
 - **Two users in one browser.** All tabs share one cookie. The page says which user it is for, in the header `Vard-User`, and a request from Ada's page is refused when Bo has signed in in another tab. Give `createClient` the `headers` that `SignIn` gives, and it is done.
-- **Attempts.** 10 in 15 minutes for a login from one address, 50 for a login from all addresses, and 100 for an address. They are counted before the password is checked. Those who are signed in notice nothing.
+- **Attempts.** 10 in 15 minutes for a login from one address, 50 for a login from all addresses, and 100 for an address. They are counted before the password is checked. Changing a password counts in the same way. Otherwise those who are signed in notice nothing.
 - **What an answer tells.** A user name that nobody has, a wrong password and a closed account give the same answer, after the same work.
 - **When a session ends**, the sign-in is shown over the screens, and what the user had typed is there afterwards. When somebody signs out, or another user signs in, the screens are gone at once.
 - **The log** gets `signed_in`, `sign_in_failed`, `sign_in_limited`, `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`, with `user_id` and `address`. Never a password, a link or a session. Only entries with the level `error` are printed by default: give `createApp` a `log` to keep the others.
@@ -194,8 +197,9 @@ They are beside the service, and not under `/api`. All but the two first are `PO
 ## What it does not do
 
 - No second factor, and no email. Use an identity provider when you need the first.
-- Somebody who knows a login can use up its 50 attempts, and keep that user from signing in for 15 minutes at a time. An open session is not affected.
-- Behind a proxy that is not set up, guessing one password for many users is held back only by how many passwords the server checks at once.
+- Somebody who knows a login can use up its 50 attempts, and keep that user from signing in for 15 minutes at a time. An open session goes on, but its user cannot change the password in that time: the current password is counted as an attempt. `npm run user link` makes a link that changes it all the same.
+- Behind a proxy that does not send `X-Forwarded-For`, anyone can stop everybody from signing in: see "Where others use the app".
+- Behind a proxy that sends it and is not set up further, guessing one password for many users is held back only by how many passwords the server checks at once.
 - When more than 20 passwords wait to be checked, the next one is answered `Busy`. A small server is slower than the one this was measured on.
 - While the sign-in waits over the screens of a session that ended, those screens are still in the memory of the browser.
 

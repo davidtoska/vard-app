@@ -469,6 +469,22 @@ test("the use of a session is not written at every request", async () => {
   t.close();
 });
 
+test("a session with a short idle time goes on while it is used, and ends when it is not", async () => {
+  for (const minutes of [1, 3, 5, 6, 15]) {
+    const session = { idleHours: minutes / 60 };
+    const { t, clock, ada, signedIn } = await start({}, { session });
+    const browser = await signedIn(ada);
+    const idle = minutes * MINUTE;
+    for (let i = 0; i < 40; i++) {
+      clock.at += idle / 4;
+      ok(await browser.view("note.list"));
+    }
+    clock.at += idle;
+    failed(await browser.view("note.list"), "Unauthorized");
+    t.close();
+  }
+});
+
 test("a session ends at once when it is signed out, closed, or the password or the user is gone", async () => {
   const { t, ada, bo, cy, signedIn } = await start();
   const admin = await signedIn(cy);
@@ -800,6 +816,44 @@ test("without a known address, nobody can stop the others from signing in", asyn
   const spoofed = { remote: "203.0.113.9", headers: { "x-forwarded-for": "1.2.3.4" } };
   for (let i = 0; i < 10; i++) await signIn(t.visitor(spoofed), bo.login, "no");
   failed(await signIn(t.visitor(spoofed), bo.login), "TooManyAttempts");
+  t.close();
+});
+
+test("a proxy that does not say who calls is in the log, since everybody then shares a limit", async () => {
+  const publicUrl = "https://desk.example.com";
+  const headers = { host: "desk.example.com", origin: publicUrl };
+  for (const remote of ["127.0.0.1", "10.0.0.5"]) {
+    const { t, log, ada } = await start({ publicUrl });
+    const said = () => log.filter((entry) => entry.event === "unknown_address");
+    const known = t.visitor({ remote: "203.0.113.7", headers });
+    failed(await signIn(known, ada.login, "no"), "WrongSignIn");
+    assert.equal(said().length, 0);
+    for (let i = 0; i < 2; i++) {
+      failed(await signIn(t.visitor({ remote, headers }), ada.login, "no"), "WrongSignIn");
+    }
+    assert.equal(said().length, 1);
+    assert.equal(said()[0].level, "error");
+    assert.ok(said()[0].reason.includes(`counted for ${remote},`));
+    assert.match(said()[0].reason, /Let the proxy send X-Forwarded-For/);
+    t.close();
+  }
+  // On this machine there is no proxy to set up.
+  const { t, log, ada } = await start();
+  failed(await signIn(t.visitor(), ada.login, "no"), "WrongSignIn");
+  assert.equal(log.filter((entry) => entry.event === "unknown_address").length, 0);
+  t.close();
+});
+
+test("when the attempts of a login are used up, its session goes on, and a link changes the password", async () => {
+  const { t, ada, signedIn } = await start();
+  const browser = await signedIn(ada);
+  failed(await signIn(t.visitor({ remote: "203.0.113.1" }), ada.login, "no"), "WrongSignIn");
+  pretend(t, 49);
+  ok(await browser.view("note.list"));
+  const change = { current: PASSWORD, password: "another long password" };
+  failed(await browser.auth("password", change), "TooManyAttempts");
+  const token = await t.link(ada.id);
+  ok(await t.visitor().auth("set-password", { token, password: "another long password" }));
   t.close();
 });
 

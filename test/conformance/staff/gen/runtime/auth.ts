@@ -119,6 +119,7 @@ export const AUTH_LIMIT = 16 * 1024;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** How old the last use that is written may get. Less when a session ends after a short time. */
 const SEEN_EVERY = 5 * MINUTE;
 const WINDOW = 15 * MINUTE;
 const MOST_SHOWN = 100;
@@ -440,6 +441,8 @@ export function openSignIn(
   if (!(idle >= MINUTE) || !(longest >= MINUTE) || !(longest <= 400 * DAY)) {
     throw new Error("A session must last from a minute to 400 days: see session in defineSignIn.");
   }
+  // Well within the idle time, or a session would end while it is in use.
+  const seenEvery = Math.min(SEEN_EVERY, idle / 10);
   const address = publicAddress(environment.publicUrl, production);
   const development = environment.developmentSignIn === true;
   if (development && (production || !address.local)) {
@@ -475,6 +478,13 @@ export function openSignIn(
         "The app is behind a proxy that is not set up, so the addresses of callers are not known. Attempts to sign in are limited for each user name only.",
       );
       return null;
+    }
+    // Only a proxy handles https, and one that does not say who calls makes everybody one address.
+    if (!address.local && isPrivate(req.remote)) {
+      mistake(
+        "unknown_address",
+        `Attempts to sign in are counted for ${place(req.remote)}, an address of a private network. If it is the one of your proxy, everybody shares one limit, and anyone can use it up and stop all the others from signing in. Let the proxy send X-Forwarded-For: see "Where others use the app" in docs/signing-in.md.`,
+      );
     }
     return place(req.remote);
   }
@@ -618,7 +628,7 @@ export function openSignIn(
     who !== null &&
     who !== "ended" &&
     who.session !== null &&
-    later(who.session.seen_at, SEEN_EVERY) <= rt.now();
+    later(who.session.seen_at, seenEvery) <= rt.now();
 
   const find = (req: Request) =>
     rt.exclusive(async () => {

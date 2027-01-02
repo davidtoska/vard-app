@@ -31,7 +31,7 @@ import {
 import { signInNotes, viteNotes, writeApp } from "../src/cli.ts";
 import { generate } from "../src/generate.ts";
 import { webScaffold } from "../src/react.ts";
-import { ROLE_DRAFT, roleSource, roleWarnings } from "../src/sign-in.ts";
+import { highestRole, ROLE_DRAFT, roleSource, roleWarnings } from "../src/sign-in.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tsc = (dir: string) =>
@@ -152,6 +152,28 @@ test("gen warns about a command that lets more roles than one write a role", () 
     roleWarnings(doc).join(),
     /^callers who are not signed in, member and admin may run user\.update/,
   );
+});
+
+test("the first administrator gets the role that makes the others, and it is never guessed", () => {
+  const roles = ["employee", "owner"];
+  const printed = (parts: Parts) =>
+    generate(service(parts), { scaffold: true })
+      .once["src/main.ts"]!.split("Make the first administrator:")[1]!
+      .split("\n}")[0]!;
+  assert.match(printed({}), / role=admin/);
+  // Only one of them may write a role.
+  assert.match(printed({ roles }), / role=owner"/);
+  assert.doesNotMatch(printed({ roles }), /The role is one of/);
+  // Both perhaps may, so a person chooses.
+  const access = allow.authenticated();
+  assert.equal(highestRole(service({ roles, access })), null);
+  const open = printed({ roles, access });
+  assert.match(open, / role=\.\.\."/);
+  assert.match(
+    open,
+    /The role is one of employee, owner: choose the one that may make the others\./,
+  );
+  assert.match(printed({ roles: ["employee"] }), / role=employee"/);
 });
 
 test("an app that does not say which role a user has does not compile, and its draft lets nobody in", () => {

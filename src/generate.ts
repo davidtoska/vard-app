@@ -9,7 +9,14 @@ import { handlerDraft, handlerPath, sample, testDraft, testPath } from "./drafts
 import { metaFile } from "./meta.ts";
 import { REACT_RUNTIME, webScaffold } from "./react.ts";
 import { LIBRARIES, PACKAGE, ROOT } from "./self.ts";
-import { authDraft, authFile, peopleClients, roleSource, roleWarnings } from "./sign-in.ts";
+import {
+  authDraft,
+  authFile,
+  highestRole,
+  peopleClients,
+  roleSource,
+  roleWarnings,
+} from "./sign-in.ts";
 import { emitTypes, pascal } from "./types.ts";
 import { generateUi } from "./ui.ts";
 
@@ -1189,17 +1196,29 @@ function madeUpUser(doc: Doc, role: string | null = null, nth = 1): string[] | n
   return values;
 }
 
-/** What to run to make the first administrator, with the fields that the service needs. */
-function firstAdministrator(doc: Doc): string {
+/** What to run to make the first administrator, with the fields that the service needs: lines. */
+function firstAdministrator(doc: Doc): string[] {
+  const highest = highestRole(doc);
+  let choose: string[] | null = null;
   const fields = Object.entries<any>(doc.entities.User?.fields ?? {}).flatMap(([name, def]) => {
     if (name === "email" && def.type === "email") return [];
     if (name === "role" && roleSource(doc)?.from === "field") {
-      return [`role=${doc.roles.includes("admin") ? "admin" : doc.roles[0]}`];
+      const values: string[] = doc.types[def.type].values;
+      const known = highest !== null && values.includes(highest);
+      if (!known) choose = values;
+      return [`role=${known ? highest : "..."}`];
     }
     if (def.nullable || def.default !== undefined) return [];
     return [name === "name" ? '"name=Your name"' : `${name}=...`];
   });
-  return ["npm run user add you@example.com", ...fields].join(" ");
+  const command = `  ${["npm run user add you@example.com", ...fields].join(" ")}`;
+  // A guess could be the role that may do the least, and that user can make no others.
+  return choose
+    ? [
+        command,
+        `The role is one of ${(choose as string[]).join(", ")}: choose the one that may make the others.`,
+      ]
+    : [command];
 }
 
 const APP_TEST = "test/app.test.ts";
@@ -1319,7 +1338,9 @@ ${developmentUsers(doc)}
   }
 } else if (!vard.auth?.hasAccounts()) {
   console.log("Nobody can sign in yet. Make the first administrator:");
-  console.log(${JSON.stringify(`  ${firstAdministrator(doc)}`)});
+${firstAdministrator(doc)
+  .map((line) => `  console.log(${JSON.stringify(line)});`)
+  .join("\n")}
 }
 `
       : `

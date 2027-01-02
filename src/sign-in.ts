@@ -23,14 +23,18 @@ export const peopleClients = (doc: Doc): string[] =>
 const and = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join();
 
-/**
- * Commands that write User.role and that more than one role, or somebody who is not signed in, can
- * perhaps run. A rule such as "only your own row" counts as yes for every role: it is the one
- * that lets a user give themselves another role.
- */
-export function roleWarnings(doc: Doc): string[] {
+interface RoleWriter {
+  command: string;
+  /** The roles that can perhaps run it. */
+  roles: string[];
+  /** Somebody who is not signed in can perhaps run it. */
+  anyone: boolean;
+}
+
+/** The commands that write User.role, and who can perhaps run each. */
+function roleWriters(doc: Doc): RoleWriter[] {
   if (roleSource(doc)?.from !== "field") return [];
-  const warnings: string[] = [];
+  const writers: RoleWriter[] = [];
   for (const [name, command] of Object.entries<Doc>(doc.commands)) {
     const { create = [], update = [] } = command.writes?.User ?? {};
     if (![...create, ...update].includes("role")) continue;
@@ -43,14 +47,38 @@ export function roleWarnings(doc: Doc): string[] {
       return canEverAllow(createCtx(doc, caller), command.access);
     };
     const clients: string[] = command.clients;
-    const roles = (doc.roles as string[]).filter((role) => clients.some((c) => may(c, role)));
-    const anyone = clients.some((c) => may(c, null));
-    if (roles.length < 2 && !anyone) continue;
-    warnings.push(
-      `${and([...(anyone ? ["callers who are not signed in"] : []), ...roles])} may run ${name}, which writes User.role. Someone who may run it can perhaps give a user, or themselves, another role. Limit who may run it, or take role out of what it writes.`,
-    );
+    writers.push({
+      command: name,
+      roles: (doc.roles as string[]).filter((role) => clients.some((c) => may(c, role))),
+      anyone: clients.some((c) => may(c, null)),
+    });
   }
-  return warnings;
+  return writers;
+}
+
+/**
+ * The role of the first administrator: the one that alone can give others a role. Null when the
+ * service does not say which one it is, and a person must choose.
+ */
+export function highestRole(doc: Doc): string | null {
+  if (doc.roles.includes("admin")) return "admin";
+  if (doc.roles.length === 1) return doc.roles[0];
+  const roles = new Set(roleWriters(doc).flatMap((writer) => writer.roles));
+  return roles.size === 1 ? [...roles][0]! : null;
+}
+
+/**
+ * Commands that write User.role and that more than one role, or somebody who is not signed in, can
+ * perhaps run. A rule such as "only your own row" counts as yes for every role: it is the one
+ * that lets a user give themselves another role.
+ */
+export function roleWarnings(doc: Doc): string[] {
+  return roleWriters(doc)
+    .filter(({ roles, anyone }) => roles.length > 1 || anyone)
+    .map(
+      ({ command, roles, anyone }) =>
+        `${and([...(anyone ? ["callers who are not signed in"] : []), ...roles])} may run ${command}, which writes User.role. Someone who may run it can perhaps give a user, or themselves, another role. Limit who may run it, or take role out of what it writes.`,
+    );
 }
 
 /** In the draft of src/auth.ts when nothing says the role. As long as it is there, gen says so. */
