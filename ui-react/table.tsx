@@ -1,6 +1,7 @@
 // Rows as a table, with what the user does with them: order, open, read on, and the totals below.
 import {
   Children,
+  createContext,
   Fragment,
   isValidElement,
   type MouseEvent,
@@ -10,6 +11,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -36,6 +38,7 @@ import {
   viewField,
 } from "./core.ts";
 import { Failure } from "./inputs.tsx";
+import { useNarrow } from "./narrow.ts";
 import { MenuButton } from "./overlay.tsx";
 import {
   CheckScope,
@@ -176,9 +179,14 @@ const ROW_BUTTONS = 2;
 /** From so many columns, a table takes the room there is beside the page too. */
 const MANY_COLUMNS = 6;
 
+/** From so many, it takes more of the room than what stands beside it, such as a form. */
+const SOME_COLUMNS = 4;
+
 /** The class of what holds a table with many columns: the page is then wider, also before its rows. */
-export const wideFor = (columns: readonly unknown[], layout?: string) =>
-  columns.length >= MANY_COLUMNS && layout !== "cards" ? " vui-many-columns" : "";
+export function wideFor(columns: readonly unknown[], layout?: string): string {
+  if (layout === "cards" || columns.length < SOME_COLUMNS) return "";
+  return columns.length >= MANY_COLUMNS ? " vui-many-columns" : " vui-some-columns";
+}
 
 /** Whether an action takes something away. */
 const isDanger = (action: ReactNode) =>
@@ -206,7 +214,8 @@ function placesIn(children: ReactNode): number {
 /**
  * What can be done with a row. The first ones have a button each, and the rest are in a menu that
  * is named after the row. In a list with such a menu, what takes something away is always in it: the
- * same action is at the same place in every row, whatever else can be done with them.
+ * same action is at the same place in every row, whatever else can be done with them. In a table that
+ * is wider than its room, all of them are in it: the buttons would hide the columns.
  */
 function RowActions({ name, children }: { name: string; children: ReactNode }) {
   const ui = useUi();
@@ -232,10 +241,12 @@ function RowActions({ name, children }: { name: string; children: ReactNode }) {
     if (part?.kind === "way") return ui.leads(part.to);
     return part?.kind === "command" ? rights[commands.indexOf(part)]!.shown : true;
   };
-  const menus = placesIn(children) > ROW_BUTTONS;
+  const places = placesIn(children);
+  const crowded = useContext(Crowded) && places > 1;
+  const menus = crowded || places > ROW_BUTTONS;
   const buttons = actions
     .filter((action, index) => isShown(parts[index]!) && !(menus && isDanger(action)))
-    .slice(0, ROW_BUTTONS);
+    .slice(0, crowded ? 0 : ROW_BUTTONS);
   const inMenu = [...entries.values()].sort((a, b) => a.index - b.index);
   useKeepsKeyboard(menu, inMenu.length > 0);
   // The key is the place among all the actions: what was typed in one stays with it.
@@ -339,6 +350,172 @@ function PickAll({ picks, rows }: { picks: Picks; rows: readonly Row[] }) {
   );
 }
 
+// --- The room a table has --------------------------------------------------------------------------
+
+/** Whether the table is wider than the room it has with all its buttons. */
+const Crowded = createContext(false);
+
+/** What must be left for the other columns, in pixels, beside the ones that stay in place. */
+const LEFT_TO_SCROLL = 240;
+
+interface Room {
+  /** The table is wider than its frame. */
+  wide: boolean;
+  /** How wide it is, for the scroll bar. */
+  width: number;
+  /** Which columns stay in place: the name and the actions, only the actions, or none. */
+  stays: "all" | "end" | "none";
+  /** How much of each side they take. */
+  start: number;
+  end: number;
+  /** Whether there is more of the table to the left, and to the right. */
+  before: boolean;
+  after: boolean;
+  crowded: boolean;
+}
+
+const ALL_FITS: Room = {
+  wide: false,
+  width: 0,
+  stays: "all",
+  start: 0,
+  end: 0,
+  before: false,
+  after: false,
+  crowded: false,
+};
+
+/**
+ * The frame that a wide table moves sideways in. It shows at its edges that there is more, and its
+ * scroll bar is in sight however many rows there are. What stays in place never takes the room
+ * from the other columns: each of them can be scrolled into sight.
+ */
+function Frame(props: {
+  /** The first column stays. */
+  named: boolean;
+  /** The head stays: the frame has a height, and a scroll bar, of its own. */
+  tall: boolean;
+  labelledBy?: string;
+  children: ReactNode;
+}) {
+  const { named, tall, children } = props;
+  const narrow = useNarrow();
+  const frame = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  /** How wide the table was with all its buttons, when there was no room for them. */
+  const needs = useRef(0);
+  const [room, setRoom] = useState(ALL_FITS);
+
+  const measure = useCallback(() => {
+    const box = frame.current;
+    if (!box?.clientWidth) return;
+    const { clientWidth: has, scrollWidth: width, scrollLeft: at } = box;
+    const wide = width > has + 1;
+    const heads = Array.from(box.querySelector("thead")?.querySelectorAll<HTMLElement>("th") ?? []);
+    const lead = heads.find((head) => head.matches(".vui-lead"))?.offsetWidth ?? 0;
+    const first = heads.find((head) => !head.matches(".vui-lead"))?.offsetWidth ?? 0;
+    const end = heads.find((head) => head.matches(".vui-row-end"))?.offsetWidth ?? 0;
+    const name = named ? lead + first : 0;
+    const stays =
+      has - name - end >= LEFT_TO_SCROLL ? "all" : has - end >= LEFT_TO_SCROLL ? "end" : "none";
+    // A button that the user is at, or a dialog of it, is not moved into the menu meanwhile.
+    const active = document.activeElement?.closest(".vui-row-actions");
+    const held = active != null && box.contains(active);
+    setRoom((now) => {
+      let { crowded } = now;
+      if (!held && !crowded && wide) {
+        crowded = true;
+        needs.current = width;
+      } else if (!held && crowded && has >= needs.current) crowded = false;
+      const next: Room = {
+        wide,
+        width,
+        stays,
+        start: stays === "all" ? name : 0,
+        end: stays === "none" ? 0 : end,
+        before: wide && at > 1,
+        after: wide && at + has < width - 1,
+        crowded,
+      };
+      const same = (Object.keys(next) as (keyof Room)[]).every((key) => next[key] === now[key]);
+      return same ? now : next;
+    });
+  }, [named]);
+  // After every change of the rows, before it is seen.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const box = frame.current;
+    const table = box?.querySelector("table");
+    if (!box || !table || typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    watch.observe(table);
+    return () => watch.disconnect();
+  }, [measure]);
+
+  // As cards nothing is beside anything, and every button has room.
+  const wide = room.wide && !narrow;
+  const crowded = room.crowded && !narrow;
+  const hasBar = wide && !tall;
+  const follow = (from: HTMLElement | null, to: HTMLElement | null) => {
+    if (from && to && Math.abs(from.scrollLeft - to.scrollLeft) > 1)
+      to.scrollLeft = from.scrollLeft;
+  };
+  // A scroll bar that comes back starts where the table is.
+  useLayoutEffect(() => {
+    if (hasBar) follow(frame.current, bar.current);
+  }, [hasBar]);
+  const shared = {
+    className: tall ? "vui-scroll vui-stick-head" : "vui-scroll",
+    "data-stays": wide ? room.stays : undefined,
+    "data-crowded": crowded || undefined,
+    "data-bar": hasBar || undefined,
+    onScroll: () => {
+      follow(frame.current, bar.current);
+      measure();
+    },
+  };
+  return (
+    <Crowded.Provider value={crowded}>
+      <div className="vui-scroll-frame">
+        {tall ? (
+          <section
+            {...shared}
+            ref={frame}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: what can be scrolled can be reached by the keyboard.
+            tabIndex={0}
+            aria-labelledby={props.labelledBy}
+          >
+            {children}
+          </section>
+        ) : (
+          <div {...shared} ref={frame as RefObject<HTMLDivElement | null>}>
+            {children}
+          </div>
+        )}
+        {wide && room.before && (
+          <span className="vui-more-before" style={{ left: room.start }} aria-hidden="true" />
+        )}
+        {wide && room.after && (
+          <span className="vui-more-after" style={{ right: room.end }} aria-hidden="true" />
+        )}
+        {/* The same place in the table as the frame, for the pointer. The keyboard has the frame. */}
+        {hasBar && (
+          <div
+            ref={bar}
+            className="vui-scroll-bar"
+            aria-hidden="true"
+            tabIndex={-1}
+            onScroll={() => follow(bar.current, frame.current)}
+          >
+            <div style={{ width: room.width }} />
+          </div>
+        )}
+      </div>
+    </Crowded.Provider>
+  );
+}
+
 // --- The table ----------------------------------------------------------------------------------
 
 /** Rows as a table: a column for each field, and the label of the column with each value. */
@@ -417,7 +594,6 @@ export function Table(props: TableProps) {
   const named = props.labelledBy ?? (caption === undefined ? undefined : `${id}-caption`);
   const note = totals.lines.length > 0 && !totals.follows ? `${id}-note` : undefined;
   const { found } = totals;
-  const frame = ["vui-scroll", props.stickyHead && "vui-stick-head"].filter(Boolean).join(" ");
   const table = (
     <table
       {...PART.table}
@@ -627,14 +803,9 @@ export function Table(props: TableProps) {
   return (
     <>
       {/* A wide table moves sideways inside its own frame, and the page stays where it is. */}
-      {props.stickyHead ? (
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: what can be scrolled can be reached by the keyboard.
-        <section className={frame} tabIndex={0} aria-labelledby={named}>
-          {table}
-        </section>
-      ) : (
-        <div className={frame}>{table}</div>
-      )}
+      <Frame named={stays} tall={props.stickyHead === true} labelledBy={named}>
+        {table}
+      </Frame>
       {found !== null && found.error !== null && (
         <Failure
           size="small"

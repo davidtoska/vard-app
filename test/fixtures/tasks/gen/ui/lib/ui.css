@@ -65,6 +65,8 @@
   --vui-card-width: 240px;
   /* How high a table gets when its head stays and its rows are scrolled. */
   --vui-table-height: 70vh;
+  /* The shadow where a table goes on outside its frame. */
+  --vui-more: color-mix(in srgb, var(--vui-text) 20%, transparent);
   /* The smallest a button or a field is where the user points with a finger. */
   --vui-target: 44px;
 }
@@ -530,6 +532,10 @@ button.vui-account:hover {
 .vui-main:has(.vui-many-columns) {
   max-width: max(var(--vui-width), var(--vui-wide));
 }
+/* A table with something beside it has less than half of a page, and needs more. */
+.vui-main:has(.vui-columns .vui-some-columns) {
+  max-width: max(var(--vui-width), var(--vui-wide));
+}
 /* The parts of a screen, or of a card, that is written by hand. A generated one has a group. */
 :is(.vui-main, .vui-card, .vui-dialog-body)
   > :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr)
@@ -664,6 +670,24 @@ button.vui-account:hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   align-items: start;
+}
+/* A table with several columns takes more of the room than what is beside it, and a line of its own
+   when there is too little for both. */
+.vui-columns > .vui-children:has(> :is(.vui-some-columns, .vui-many-columns)) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.vui-columns > .vui-children:has(> :is(.vui-some-columns, .vui-many-columns)) > * {
+  flex: 1 1 min(280px, 100%);
+  min-width: 0;
+}
+.vui-columns > .vui-children > .vui-some-columns.vui-some-columns {
+  flex: 3 1 min(36rem, 100%);
+}
+.vui-columns > .vui-children > .vui-many-columns.vui-many-columns {
+  flex: 3 1 min(56rem, 100%);
 }
 .vui-tabs {
   display: flex;
@@ -866,6 +890,58 @@ button.vui-account:hover {
   max-width: 100%;
   overflow-x: auto;
 }
+/* Where a pixel of the page is not one of the screen, the edge is between two of them. The browser
+   then draws what is scrolled on both, and what stays in place on one: the last pixel is cut off. */
+.vui-scroll[data-stays] {
+  clip-path: inset(0 1px 0 0);
+}
+.vui-scroll-frame {
+  position: relative;
+  min-width: 0;
+}
+/* There is more of the table on this side: a shadow along all its rows. */
+.vui-more-before,
+.vui-more-after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1rem;
+  pointer-events: none;
+}
+.vui-more-before {
+  background: linear-gradient(to right, var(--vui-more), transparent);
+}
+.vui-more-after {
+  background: linear-gradient(to left, var(--vui-more), transparent);
+}
+/* The scroll bar of a wide table is at the foot of the window until its last row is there. It is
+   seen also where a scroll bar usually hides. */
+.vui-scroll[data-bar] {
+  scrollbar-width: none;
+}
+.vui-scroll[data-bar]::-webkit-scrollbar {
+  display: none;
+}
+.vui-scroll-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--vui-surface);
+}
+.vui-scroll-bar > div {
+  height: 1px;
+}
+.vui-scroll-bar::-webkit-scrollbar {
+  height: 0.75rem;
+}
+.vui-scroll-bar::-webkit-scrollbar-thumb {
+  border: 2px solid var(--vui-surface);
+  border-radius: 1rem;
+  background: var(--vui-field-border);
+}
 .vui-table {
   width: 100%;
   border-collapse: collapse;
@@ -888,6 +964,10 @@ button.vui-account:hover {
 .vui-table .vui-number {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* There is no room for all of it: what is between the columns gives some. */
+.vui-scroll[data-crowded] > .vui-table:not(.vui-cards) :is(th, td) {
+  padding-inline: 0.4rem;
 }
 /* A long text takes several lines, and a word longer than the column is broken. */
 .vui-table td {
@@ -1040,6 +1120,13 @@ button.vui-account:hover {
   background: linear-gradient(var(--vui-table-head), var(--vui-table-head)), var(--vui-surface);
   box-shadow: inset 0 -1px var(--vui-border);
 }
+/* A long word in it is broken, so that it does not take the room from the other columns. */
+@media (min-width: 641px) {
+  .vui-stick-column:not(.vui-cards, .vui-has-lead) tr > :first-child,
+  .vui-stick-column.vui-has-lead:not(.vui-cards) tr > .vui-lead + * {
+    max-width: 18rem;
+  }
+}
 .vui-stick-column tr > :first-child {
   position: sticky;
   left: 0;
@@ -1051,7 +1138,8 @@ button.vui-account:hover {
 @media (min-width: 641px) {
   .vui-table:not(.vui-cards) tr > .vui-row-end {
     position: sticky;
-    right: 0;
+    /* One pixel past the edge: see [data-stays] above. */
+    right: -1px;
     z-index: 1;
     background: linear-gradient(var(--vui-row-tint), var(--vui-row-tint)), var(--vui-surface);
   }
@@ -1066,13 +1154,12 @@ button.vui-account:hover {
   .vui-table.vui-of-many:not(.vui-cards, .vui-has-lead) tr > :first-child:not(.vui-number, [data-type="date"]),
   .vui-table.vui-of-many.vui-has-lead:not(.vui-cards) tr > .vui-lead + :not(.vui-number, [data-type="date"]) {
     min-width: 14rem;
+    max-width: 32rem;
+    overflow-wrap: anywhere;
   }
-}
-/* There is no room for both the name and the actions to stay. */
-@media (min-width: 641px) and (max-width: 800px) {
-  .vui-of-many.vui-stick-column tr > :is(:first-child, .vui-lead + *) {
-    position: static;
-    box-shadow: none;
+  .vui-scroll[data-crowded] > .vui-table.vui-of-many:not(.vui-cards, .vui-has-lead) tr > :first-child:not(.vui-number, [data-type="date"]),
+  .vui-scroll[data-crowded] > .vui-table.vui-of-many.vui-has-lead:not(.vui-cards) tr > .vui-lead + :not(.vui-number, [data-type="date"]) {
+    min-width: 12rem;
   }
 }
 .vui-stick-column thead tr > :first-child {
@@ -1084,13 +1171,44 @@ button.vui-account:hover {
 }
 .vui-stick-column.vui-has-lead tr > .vui-lead + * {
   position: sticky;
-  left: var(--vui-lead);
+  /* One pixel over the boxes, so that nothing is seen between the two. */
+  left: calc(var(--vui-lead) - 1px);
   z-index: 1;
   background: linear-gradient(var(--vui-row-tint), var(--vui-row-tint)), var(--vui-surface);
   box-shadow: inset -1px 0 var(--vui-border);
 }
 .vui-stick-column.vui-has-lead thead tr > .vui-lead + * {
   z-index: 3;
+}
+/* There is no room for the name to stay and the other columns to be read, or not for the actions
+   either: see Frame in table.tsx. The head may still stay at the top. */
+.vui-scroll:is([data-stays="end"], [data-stays="none"])
+  > .vui-stick-column
+  tr
+  > :is(:first-child, .vui-lead + *) {
+  left: auto;
+  box-shadow: none;
+}
+.vui-scroll[data-stays="none"] > .vui-table.vui-table:not(.vui-cards) tr > .vui-row-end {
+  right: auto;
+  box-shadow: none;
+}
+/* What stays in place is drawn above the ring around its row, and has its own part of it. */
+@media (min-width: 641px) {
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > * {
+    --vui-ring-above: inset 0 2px var(--vui-focus), inset 0 -2px var(--vui-focus);
+    box-shadow: var(--vui-ring-above);
+  }
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > :first-child {
+    box-shadow: inset 2px 0 var(--vui-focus), var(--vui-ring-above);
+  }
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > :last-child {
+    box-shadow: inset -2px 0 var(--vui-focus), var(--vui-ring-above);
+  }
+  /* It goes one pixel past the edge, and one is cut off. */
+  .vui-app .vui-scroll[data-stays] > .vui-table:not(.vui-cards) tr:focus-visible > :last-child {
+    box-shadow: inset -4px 0 var(--vui-focus), var(--vui-ring-above);
+  }
 }
 
 /* What is before the first column: a box to tick, and the button that folds out more. */
@@ -1414,6 +1532,12 @@ button.vui-account:hover {
 .vui-filters .vui-field {
   width: auto;
   min-width: 10rem;
+}
+/* As wide before its choices are there as after: nothing moves when they arrive. */
+@media (min-width: 641px) {
+  .vui-filters .vui-field:has(> select, > .vui-combobox) {
+    width: 13rem;
+  }
 }
 .vui-field > label,
 .vui-field > .vui-label {
@@ -2953,11 +3077,13 @@ div.vui-divider::after {
 .vui-many-bar[data-chosen] {
   border-color: var(--vui-primary);
 }
-.vui-many-bar p {
+/* Its own texts, and not the one of the question that it asks. */
+.vui-many-bar > p,
+.vui-many-bar > [role="status"] > p {
   margin: 0;
   font-size: 0.9em;
 }
-.vui-many-bar p.vui-well {
+.vui-many-bar > [role="status"] > p.vui-well {
   color: var(--vui-success);
 }
 .vui-many-head {
@@ -3515,7 +3641,10 @@ button.vui-step {
   .vui-with-button > .vui-has-tooltip,
   .vui-range > .vui-has-tooltip,
   .vui-search > button,
-  .vui-drop {
+  .vui-drop,
+  .vui-more-before,
+  .vui-more-after,
+  .vui-scroll-bar {
     display: none;
   }
   .vui-scroll {

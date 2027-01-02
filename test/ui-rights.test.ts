@@ -276,6 +276,34 @@ test("an answer that fails is said with a way to try again, and nothing is open 
   await close();
 });
 
+test("the title of the window is never that of the screen before", async () => {
+  const caller = later();
+  const only = { views: ["task.list"] };
+  const first = serviceOf({ known: only, view: () => page(rowsOf("1")) });
+  const none = serviceOf({ known: { actor: { id: "u2" } }, caller: () => caller.promise });
+  const titled = (name: string) => ({
+    component: () => h(lib.Screen, { title: name }, "Inside"),
+    params: {},
+  });
+  const open = { ...titled("Who comes"), uses: { views: ["task.list"] } };
+  const shut = { ...titled("People"), uses: { commands: ["task.create"] } };
+  const { host, close, as } = await app({ home: open, tasks: shut, admin: shut }, first.client);
+  assert.equal(document.title, "Who comes · Tasks");
+  await go("#/tasks");
+  assert.match(textOf(one(host, "main")), /You cannot use this page\./);
+  assert.equal(document.title, "You cannot use this page · Tasks");
+  await go("#/home");
+  assert.equal(document.title, "Who comes · Tasks");
+  // Another user signs in. Until it is known what they can use, no screen is named.
+  await as(none.client);
+  assert.equal(document.title, "Tasks");
+  await act(async () => caller.resolve({}));
+  await settle();
+  assert.match(textOf(one(host, "main")), /There is nothing here that you can use\./);
+  assert.equal(document.title, "There is nothing here that you can use · Tasks");
+  await close();
+});
+
 test("a caller who can use nothing is told so, and can sign in as someone else", async () => {
   const api = serviceOf({ known: { actor: { id: null } } });
   let asked = 0;

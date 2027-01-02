@@ -335,15 +335,32 @@ export { WORDS, type Words, type WordsByLanguage } from "./words.ts";
 
 // --- The application ----------------------------------------------------------------------------
 
+/** The title of the window: what is shown, and then the application. It is never that of the page before. */
+function useWindowTitle(text?: string) {
+  const ui = useUi();
+  const app = ui.t(ui.ui.name);
+  useEffect(() => {
+    document.title = text === undefined ? app : `${text} · ${app}`;
+  }, [text, app]);
+}
+
+/** What the window is called while it is not known which screens there are. */
+function NoTitleYet() {
+  useWindowTitle();
+  return null;
+}
+
 /** Says that the screen of the address is not for this caller, with a way to one that is. */
 function Closed() {
   const { words, home, rights, onSignIn } = useUi();
+  const why = home === null ? words.noScreens : words.closed;
+  useWindowTitle(why.replace(/\.$/, ""));
   // Who is signed in to nothing can use, may be someone who can.
   const signIn = onSignIn && (home === null || rights.answer?.actor.id === null);
   return (
     <div className="vui-empty vui-empty-state">
       <Icon name="lock" />
-      <p>{home === null ? words.noScreens : words.closed}</p>
+      <p>{why}</p>
       <div className="vui-actions">
         {home !== null && (
           <a className="vui-link" href={address({ screen: home })}>
@@ -390,6 +407,7 @@ function Shell(
         busy={!known}
         tools={ui.ui.languages.length > 1 && <LanguageChoice />}
       >
+        {!known && <NoTitleYet />}
         {!known && rights.state === "failed" && <RightsFailure error={rights.error} />}
         {!known && rights.state !== "failed" && <Waiting />}
         {known && Component && (
@@ -476,12 +494,8 @@ export interface ScreenProps extends PageHeaderProps {
 /** One screen: its title, in the page and in the window, and what is in it. */
 export function Screen({ children, ...head }: ScreenProps) {
   const ui = useUi();
-  const text = ui.t(head.title);
-  const app = ui.t(ui.ui.name);
   const [holds] = useHolds([{ children }]);
-  useEffect(() => {
-    document.title = `${text} · ${app}`;
-  }, [text, app]);
+  useWindowTitle(ui.t(head.title));
   return (
     <>
       <PageHeader {...head} />

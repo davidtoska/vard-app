@@ -1205,6 +1205,147 @@ test("with many columns the page is wider, and the name of a row stays beside wh
   assert.deepEqual(await looks(6, { layout: "cards" }), [false, true]);
 });
 
+/** Gives the frame of a table a width, and its columns too: nothing is laid out in these tests. */
+async function laidOut(widths: () => Record<string, number>, run: () => Promise<void>) {
+  const proto = Object.getPrototypeOf(dom.document.body);
+  const widthOf = (name: string) =>
+    function (this: any) {
+      const all = widths();
+      if (name === "offsetWidth") {
+        if (this.matches(".vui-lead")) return all.lead ?? 0;
+        return this.matches(".vui-row-end") ? all.end : all.name;
+      }
+      return all[name] ?? 0;
+    };
+  const names = ["clientWidth", "scrollWidth", "offsetWidth"];
+  for (const name of names)
+    Object.defineProperty(proto, name, { configurable: true, get: widthOf(name) });
+  proto.scrollLeft = 0;
+  try {
+    await run();
+  } finally {
+    for (const name of [...names, "scrollLeft"]) delete proto[name];
+  }
+}
+const wideTable = () =>
+  withService(
+    h(lib.List, {
+      view: "task.list",
+      columns: Array.from({ length: 8 }, () => ({ field: "title" })),
+      rowActions: () => h(Fragment, null, ...actions(null).slice(0, 3)),
+    }),
+    clientOf(rows.slice(0, 1)).client,
+  );
+
+test("a table that is too wide shows that there is more, and has a scroll bar in sight", async () => {
+  const widths = { clientWidth: 700, scrollWidth: 1000, name: 200, end: 50 };
+  await laidOut(
+    () => widths,
+    async () => {
+      const { host, close } = await wideTable();
+      const frame = one(host, ".vui-scroll") as any;
+      assert.equal(frame.getAttribute("data-stays"), "all");
+      assert.equal(one(host, ".vui-more-after").style.right, "50px");
+      assert.equal(host.querySelector(".vui-more-before"), null);
+      const bar = one(host, ".vui-scroll-bar") as any;
+      // The bar and the table are at the same place, whichever of them the user moves.
+      bar.scrollLeft = 120;
+      await act(async () => void fire(bar, "scroll"));
+      assert.equal(frame.scrollLeft, 120);
+      frame.scrollLeft = 300;
+      await act(async () => void fire(frame, "scroll"));
+      assert.equal(bar.scrollLeft, 300);
+      // At the end there is more only on the other side.
+      assert.equal(host.querySelector(".vui-more-after"), null);
+      assert.equal(one(host, ".vui-more-before").style.left, "200px");
+      await close();
+    },
+  );
+  await laidOut(
+    () => ({ clientWidth: 1000, scrollWidth: 1000, name: 200, end: 50 }),
+    async () => {
+      const { host, close } = await wideTable();
+      for (const part of [".vui-more-after", ".vui-more-before", ".vui-scroll-bar"])
+        assert.equal(host.querySelector(part), null, part);
+      await close();
+    },
+  );
+});
+
+test("what stays in place leaves room to read the other columns", async () => {
+  const stays = async (clientWidth: number, name: number, end: number) => {
+    let found: string | null = null;
+    await laidOut(
+      () => ({ clientWidth, scrollWidth: 2000, name, end }),
+      async () => {
+        const { host, close } = await wideTable();
+        found = one(host, ".vui-scroll").getAttribute("data-stays");
+        await close();
+      },
+    );
+    return found;
+  };
+  assert.equal(await stays(704, 224, 240), "all");
+  // The two would leave 32 pixels on a tablet, and nothing beside a name of one long word.
+  assert.equal(await stays(496, 224, 240), "end");
+  assert.equal(await stays(718, 512, 243), "end");
+  assert.equal(await stays(400, 224, 240), "none");
+});
+
+test("the buttons of the rows are in their menu when the table has no room for them", async () => {
+  let clientWidth = 950;
+  const buttons = (host: any) =>
+    all(one(host, ".vui-row-actions"), "button, a")
+      .filter((button) => !button.closest('[role="menu"]'))
+      .map(nameOf);
+  let host: any = null;
+  const widths = () => {
+    const few = host !== null && buttons(host).length === 1;
+    return {
+      clientWidth,
+      scrollWidth: Math.max(clientWidth, few ? 940 : 1200),
+      name: 200,
+      end: 50,
+    };
+  };
+  await laidOut(widths, async () => {
+    const shown = await wideTable();
+    host = shown.host;
+    const frame = one(host, ".vui-scroll");
+    const resize = async (width: number) => {
+      clientWidth = width;
+      await act(async () => void fire(frame, "scroll"));
+    };
+    assert.deepEqual(buttons(host), ["More actions: A secret"]);
+    await resize(950);
+    // It fits now, and stays so: the buttons would not have room.
+    assert.equal(frame.getAttribute("data-stays"), null);
+    assert.deepEqual(buttons(host), ["More actions: A secret"]);
+    await resize(1200);
+    assert.deepEqual(buttons(host), ["Finish: A secret", "Rename: A secret"]);
+    // The button that the user is at stays where it is.
+    buttonOf(host, "Finish: A secret").focus();
+    await resize(950);
+    assert.deepEqual(buttons(host), ["Finish: A secret", "Rename: A secret"]);
+    await shown.close();
+  });
+});
+
+test("the look of a wide table, and of what is beside it", () => {
+  const has = (pattern: RegExp) => assert.match(css, pattern);
+  // A long word in the name of a row does not take the room of the others.
+  has(/min-width: 14rem;\n\s+max-width: 32rem;\n\s+overflow-wrap: anywhere;/);
+  // The ring around a row is drawn on what stays in place too.
+  has(/tr:focus-visible > :first-child \{\n\s+box-shadow: inset 2px 0 var\(--vui-focus\)/);
+  has(/tr:focus-visible > :last-child \{\n\s+box-shadow: inset -2px 0 var\(--vui-focus\)/);
+  // A list beside a form has the wide page, and the larger part of it.
+  has(/\.vui-main:has\(\.vui-columns \.vui-some-columns\) \{\n\s+max-width: max\(.*--vui-wide/);
+  // The width of a filter does not follow its choices.
+  has(/\.vui-filters \.vui-field:has\(> select, > \.vui-combobox\) \{\n\s+width: 13rem;/);
+  // The question of the bar for many rows looks like every other question.
+  assert.doesNotMatch(css, /\.vui-many-bar p\b/);
+});
+
 test("a form in a row that fails after its dialog is closed says so in the row", async () => {
   let answer!: (error: unknown) => void;
   const { client } = clientOf(

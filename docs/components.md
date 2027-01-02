@@ -580,7 +580,7 @@ export function Next() {
 
 ## DataTable
 
-A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. With six columns or more the page is wider, and the first column stays when the rows have actions, unless `stickyColumn` is `false`. What can be done with a row is always in sight at its end. On a narrow screen each row is a card.
+A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. With six columns or more the page is wider, and the first column stays when the rows have actions, unless `stickyColumn` is `false`. What can be done with a row is always in sight at its end. A table that is wider than its room shows with a shadow that there is more, and its scroll bar is at the foot of the window. The buttons of each row are then in its menu, and what stays in place is only what leaves room to read the other columns. On a narrow screen each row is a card.
 
 `totals` are the lines below the rows. Name the view that works them out, or give them. **The table never adds up rows itself**: the rows it has are a page and not all of them, and a decimal that is added up in a browser is no longer exact. When the totals are not of the same rows as the table, the table says so: give `followsFilters` when it cannot see that from the `params`. A total that is left out is "Not shown to you", and never zero.
 
@@ -1145,7 +1145,7 @@ export const receipt = (
 
 ## The look
 
-The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-width` is how wide a page gets, and `--vui-wide` the same for one with a table of many columns. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
+The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-width` is how wide a page gets, and `--vui-wide` the same for one with a table of many columns, or with a table of four or more beside something else. `--vui-more` is the shadow where a table goes on. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
 
 The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there must add it under `build`, or the screens lose their colours in production: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
 
