@@ -3,6 +3,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
 import { type Caller, compile, createCtx } from "./conditions.ts";
+import { explain, inUse, missing, pointsNowhere, ruleBroken, taken } from "./messages.ts";
 import { fromDb, prepareDatabase, q, toDb } from "./schema.ts";
 import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
 
@@ -203,7 +204,10 @@ function storable(rt: Runtime, name: string, def: FieldDef, value: any, current:
     return id;
   }
   const parsed = parseValue(def, value ?? null, rt.doc.types);
-  if (!parsed.ok) throw new Problem(422, "ConstraintViolation", `${name}: ${parsed.message}`);
+  if (!parsed.ok) {
+    const why = explain(def, value, parsed.message, false);
+    throw new Problem(422, "ConstraintViolation", `${name}: ${why}`);
+  }
   return toDb(def, parsed.value);
 }
 
@@ -215,29 +219,28 @@ function write(rt: Runtime, sql: string, params: Params): void {
   }
 }
 
+/** The fields that SQLite names: "UNIQUE constraint failed: User.email, User.team_id". */
+const columnsOf = (err: any): string[] => {
+  const columns = /failed: (.+)$/.exec(String(err.message))?.[1];
+  return columns ? columns.split(", ").map((column) => column.split(".").pop()!) : [];
+};
+
 /** What SQLite refused, as the answer the standard asks for. */
 export function storageProblem(err: any): Problem | null {
   switch (err?.errcode) {
     case 2067: // SQLITE_CONSTRAINT_UNIQUE
     case 1555: {
       // SQLITE_CONSTRAINT_PRIMARYKEY. SQLite names the columns: "... failed: User.email".
-      const columns = /failed: (.+)$/.exec(String(err.message))?.[1] ?? "";
-      const fields = columns.split(", ").map((column) => column.split(".").pop());
-      const named = columns ? `${fields.join(", ")}: ` : "";
-      const text =
-        fields.length > 1
-          ? "These values together must be unique, and are already in use."
-          : "A value that must be unique is already in use.";
-      return new Problem(409, "UniqueConflict", named + text);
+      return new Problem(409, "UniqueConflict", taken(columnsOf(err)));
     }
     case 787: // SQLITE_CONSTRAINT_FOREIGNKEY
       return new Problem(
         422,
         "ReferenceViolation",
-        "A reference points to nothing, or to a row that is still in use.",
+        "This refers to something that is gone, or is still in use by something else.",
       );
     case 1299: // SQLITE_CONSTRAINT_NOTNULL
-      return new Problem(422, "ConstraintViolation", "A value is missing.");
+      return new Problem(422, "ConstraintViolation", missing(columnsOf(err)[0]));
     default:
       return null;
   }
@@ -256,7 +259,7 @@ function checkInvariants(rt: Runtime, entity: string, id: string): void {
   const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${c.binder.bind(id)}`;
   const row = rt.get(sql, c.binder.params) ?? {};
   for (const [name] of invariants) {
-    if (row[name]) throw new Problem(422, "InvariantViolation", `The rule ${name} does not hold.`);
+    if (row[name]) throw new Problem(422, "InvariantViolation", ruleBroken(name));
   }
 }
 
@@ -321,7 +324,7 @@ function namedReference(
     const table = def.references ?? (def.choice_set ? "_vard_options" : undefined);
     if (!table || typeof id !== "string") continue;
     if (!rt.get(`SELECT 1 AS "found" FROM ${q(table)} WHERE "id" = :id`, { id })) {
-      return new Problem(422, "ReferenceViolation", `${name}: points to nothing.`);
+      return new Problem(422, "ReferenceViolation", pointsNowhere(name));
     }
   }
   return err;
@@ -385,7 +388,7 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
               id: referrer.id,
             });
           } else {
-            throw new Problem(422, "ReferenceViolation", `${other} still refers to this.`);
+            throw new Problem(422, "ReferenceViolation", inUse(other));
           }
         }
       }

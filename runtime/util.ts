@@ -2,6 +2,7 @@
 // gen/runtime, so that an app has no dependency on the generator.
 import { randomBytes } from "node:crypto";
 import { compareDecimals, parseValue } from "vard-format";
+import { explain } from "./messages.ts";
 
 export type Doc = Record<string, any>;
 export type FieldDef = Record<string, any> & { type: string };
@@ -50,7 +51,7 @@ export function parseFields(
     if (v === undefined && def.optional) continue;
     const r = parseValue(def, v, doc.types);
     if (r.ok) values[name] = r.value;
-    else errors.push({ field: prefix + name, message: r.message });
+    else errors.push({ field: prefix + name, message: explain(def, v, r.message, true) });
   }
   if (errors.length) throw invalid(errors);
   return values;

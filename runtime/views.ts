@@ -222,6 +222,10 @@ export function runView(rt: Runtime, caller: Caller, name: string, body: Record<
         ["asc", "desc"].includes(s.dir),
     ) &&
     new Set(sort.map((s) => s.field)).size === sort.length;
+  if (!sortOk && Array.isArray(sort) && sort.some((s) => isObject(s) && s.dir === undefined)) {
+    const message = 'Each field needs a dir: { "field": "...", "dir": "asc" }, or "desc".';
+    throw invalid([{ field: "sort_by", message }]);
+  }
   if (!sortOk) throw invalid([{ field: "sort_by", message: "Not a sort order this view offers." }]);
 
   if (!canEverAllow(createCtx(doc, caller), doc.entities[view.from].visibility.row)) {
