@@ -27,6 +27,8 @@ export interface Limits {
   stop: number;
   /** Of that, for a body that is not a file and has not arrived yet. */
   stopBody: number;
+  /** Of that, without one byte of an answer that the caller has taken. */
+  stopAnswer: number;
   /** Between two times that events which were not delivered are tried again, in milliseconds. */
   events: number;
 }
@@ -38,6 +40,7 @@ export const LIMITS: Limits = {
   waiting: 10,
   stop: 25_000,
   stopBody: 5000,
+  stopAnswer: 10_000,
   events: 60_000,
 };
 
@@ -289,13 +292,15 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   /** Closes each connection that has an answer to take, and takes nothing of it. */
   function closeStalled(): void {
     const now = performance.now();
+    // One who reads nothing must not hold a stop to its end.
+    const patience = stopping ? Math.min(limits.answer, limits.stopAnswer) : limits.answer;
     for (const [socket, connection] of connections) {
       const left = socket.writableLength;
       const taken = socket.bytesWritten - left;
       if (left === 0 || taken !== connection.taken) {
         connection.taken = taken;
         connection.at = now;
-      } else if (now - connection.at >= limits.answer) {
+      } else if (now - connection.at >= patience) {
         connection.stalled = true;
         socket.destroy();
       }
@@ -411,7 +416,8 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     onRequest,
   );
   server.on("connection", onConnection);
-  const stalls = setInterval(closeStalled, Math.max(10, limits.answer / 10));
+  const look = Math.min(limits.answer, limits.stopAnswer) / 10;
+  const stalls = setInterval(closeStalled, Math.max(10, look));
   await new Promise<void>((done, failed) => {
     server.once("error", (error) => {
       clearInterval(stalls);
@@ -505,6 +511,8 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     let inBackground = false;
     const work = (async () => {
       await closed;
+      // A request that was cut off is logged a moment after its connection is closed.
+      for (let i = 0; running > 0 && i < 10; i++) await new Promise((done) => setImmediate(done));
       inBackground = true;
       await stopBackground?.();
       inBackground = false;

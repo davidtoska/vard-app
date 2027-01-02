@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, beforeEach, test } from "node:test";
-import { makeBackup } from "../runtime/backup.ts";
+import { fileTime, makeBackup } from "../runtime/backup.ts";
 import { readMigrations } from "../runtime/changes.ts";
 import { createDatabase } from "../runtime/migrate.ts";
 import { readBackup, readCurrent, restoreBackup } from "../runtime/restore.ts";
@@ -434,6 +434,29 @@ test("BACKUP_KEEP says how many backups are left, for the command and for the se
   } finally {
     await server.stop();
   }
+});
+
+test("backups with a time that has not come take no place from the real ones", () => {
+  const folder = a.path("run/future");
+  mkdirSync(folder);
+  const day = (days: number) =>
+    `shelf-${fileTime(new Date(Date.now() + days * 24 * 3_600_000))}.db`;
+  const ahead = [400, 401, 402].map(day);
+  const real = [-1, -2, -3].map(day);
+  for (const name of [...ahead, ...real]) writeFileSync(join(folder, name), "x");
+  const done = a.run(["gen/ops.ts", "backup"], {
+    ...a.production,
+    BACKUP_DIR: folder,
+    BACKUP_KEEP: "3",
+  });
+  assert.equal(done.code, 0, done.err);
+  const left = readdirSync(folder).filter((name) => name.endsWith(".db"));
+  // The new one, and the two before it. Those from the future are neither counted nor removed.
+  assert.equal(left.length, 6, left.join());
+  for (const name of [...ahead, real[0]!, real[1]!]) assert.ok(left.includes(name), name);
+  assert.match(done.out, /Removed 1 older: 3 are kept\. BACKUP_KEEP changes it\./);
+  assert.match(done.out, /Note: 3 backups in this folder have a time that has not come/);
+  assert.ok(done.out.includes(ahead[0]!), done.out);
 });
 
 test("in another folder than BACKUP_DIR nothing is removed, unless --keep says how many", () => {

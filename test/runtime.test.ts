@@ -790,6 +790,35 @@ test("a reference that points at nothing is named by its field", async () => {
   );
 });
 
+test("the input of a handler is an object as any other, also when a field is left out", async () => {
+  const given = structuredClone(doc) as any;
+  given.commands["team.add"].input.note = { type: "string", optional: true };
+  const seen: unknown[] = [];
+  let id = "";
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: {
+      "team.add": (ctx: any) => {
+        // biome-ignore lint/suspicious/noPrototypeBuiltins: a handler may ask in this way.
+        seen.push(ctx.input, ctx.input.hasOwnProperty("note"));
+      },
+    } as any,
+    authenticate: () => ({ client: "web", id, role: "member" }),
+  });
+  ({ id } = await app.system((tx: any) => tx.User.create({ name: "a", email: "a@example.com" })));
+  for (const input of [{ name: "t", note: "x" }, { name: "t" }]) {
+    const reply = await app.call({
+      method: "POST",
+      path: "/commands/team.add",
+      headers: { "content-type": "application/json", "idempotency-key": uuidv7() },
+      body: Buffer.from(JSON.stringify(input)),
+    });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  }
+  assert.deepEqual(seen, [{ name: "t", note: "x" }, true, { name: "t" }, false]);
+});
+
 test("an input named constructor that is left out is not there for the handler", async () => {
   const given = structuredClone(doc) as any;
   given.commands["team.add"].input.constructor = { type: "string", optional: true };

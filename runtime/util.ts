@@ -75,8 +75,11 @@ export function parseFields(
   const errors: FieldError[] = Object.keys(given)
     .filter((k) => !Object.hasOwn(fields, k))
     .map((k) => ({ field: prefix + k, message: "Is not known." }));
-  // A handler asks it for a field that was left out, and must not find what every object has.
-  const values: Record<string, any> = onlyOwn({});
+  // An object as any other, since it is what a handler gets as `ctx.input`. Only where a field that
+  // can be left out has the name of something that every object has, such as `constructor`, is it
+  // one without: a handler that asks for the field must not find that instead.
+  const hidden = Object.entries(fields).some(([name, def]) => def.optional && name in {});
+  const values: Record<string, any> = hidden ? onlyOwn({}) : {};
   const sent = onlyOwn(given);
   for (const [name, def] of Object.entries(fields)) {
     let v = sent[name];

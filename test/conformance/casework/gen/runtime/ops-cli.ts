@@ -2,7 +2,7 @@
 // "node gen/ops.ts": what is done to the database of an app where it runs. It is in the app
 // itself, and runs with Node alone, since vard-app is not there.
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { makeBackup, megabytes } from "./backup.ts";
 import { readMigrations } from "./changes.ts";
@@ -192,6 +192,14 @@ function backup(
   if (made.removed.length) {
     const why = asked === undefined ? "BACKUP_KEEP" : "--keep";
     console.log(`Removed ${made.removed.length} older: ${keep} are kept. ${why} changes it.`);
+  }
+  // Where nothing is removed by number, they are in nobody's way.
+  if (made.ahead.length && keep !== Number.POSITIVE_INFINITY) {
+    const [one] = made.ahead.slice(-1) as [string];
+    const many = made.ahead.length > 1;
+    console.log(
+      `Note: ${made.ahead.length} ${many ? "backups" : "backup"} in this folder ${many ? "have" : "has"} a time that has not come, such as ${basename(one)}. A clock is or was wrong. ${many ? "They are" : "It is"} not among the ${keep} that are kept, and not removed before that day. Remove ${many ? "them" : "it"} yourself if the clock of this machine is right now.`,
+    );
   }
   if (isDaily && keep > setting.keep) {
     console.log(

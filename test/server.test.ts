@@ -803,6 +803,81 @@ test("a connection without a whole request does not hold a stop, and what runs i
 let asked = 0;
 const LARGE = Buffer.alloc(40_000_000, "x");
 
+test("an answer that nobody takes does not hold a stop, and what is taken slowly is finished", () =>
+  small(
+    { stop: 15_000, stopAnswer: 1000 },
+    async ({ url, log, server }) => {
+      const ask = (path: string, count = 1) => {
+        const socket = connect(Number(url.port), url.hostname, () =>
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`.repeat(count)),
+        );
+        socket.on("error", () => {});
+        return socket;
+      };
+      // One that wants one answer, and one that has asked for more of them.
+      const deaf = [ask("/large").pause(), ask("/large", 11).pause()];
+      // One whose answer is made first when the stop has begun.
+      const later = ask("/later").pause();
+      const reader = ask("/large");
+      let size = 0;
+      let taken = 0;
+      reader.on("data", (data) => {
+        size += data.length;
+        taken += data.length;
+        if (taken < 2_000_000) return;
+        taken = 0;
+        reader.pause();
+        setTimeout(() => reader.resume(), 150);
+      });
+      const read = new Promise((done) => reader.on("close", done));
+      await wait(300);
+      const began = performance.now();
+      try {
+        assert.equal(await server.stop("a test"), true);
+      } finally {
+        for (const socket of [...deaf, later]) socket.destroy();
+      }
+      assert.ok(performance.now() - began < 10_000);
+      await read;
+      assert.ok(size > LARGE.length, `it got ${size}`);
+      assert.equal(log.filter((e) => e.event === "stop_forced").length, 0);
+      const codes = log.filter((e) => e.event === "request").map((e) => e.details?.code);
+      assert.equal(codes.filter((code) => code === "AnswerTimeout").length, 3, codes.join());
+      assert.equal(codes.filter((code) => code === undefined).length, 1, codes.join());
+    },
+    (req, res) => {
+      if (req.url === "/later") setTimeout(() => res.end(LARGE), 1000);
+      else res.end(LARGE);
+    },
+  ));
+
+test("the last request that a stop cuts off is logged before the stop is done", () =>
+  small(
+    { stop: 8000, stopAnswer: 500 },
+    async ({ url, log, server }) => {
+      const deaf = connect(Number(url.port), url.hostname, () =>
+        deaf.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n"),
+      ).pause();
+      deaf.on("error", () => {});
+      await wait(200);
+      try {
+        assert.equal(await server.stop("a test"), true);
+      } finally {
+        deaf.destroy();
+      }
+      // The process ends now, and a line that came later could be lost.
+      assert.deepEqual(
+        log.map((e) => [e.event, e.details?.code]),
+        [
+          ["stopping", undefined],
+          ["request", "AnswerTimeout"],
+          ["stopped", undefined],
+        ],
+      );
+    },
+    (_, res) => void res.end(LARGE),
+  ));
+
 test("an answer that nobody takes is cut off, and one that is taken slowly is not", () =>
   small(
     { answer: 1000 },

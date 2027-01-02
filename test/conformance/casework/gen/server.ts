@@ -231,7 +231,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
     background: background && !trial ? () => background(app) : undefined,
     ops: trial ? null : fileURLToPath(new URL("./ops.ts", import.meta.url)),
     // The one who develops starts it again all the time.
-    limits: mode === "production" ? {} : { stop: 2000, stopBody: 500 },
+    limits: mode === "production" ? {} : { stop: 2000, stopBody: 500, stopAnswer: 1000 },
   });
   isReady = server.ready;
   endWithProcess(server, entryLog);

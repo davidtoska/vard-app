@@ -141,7 +141,7 @@ node gen/ops.ts restore <backup>             # says what would happen
 node gen/ops.ts restore <backup> --confirm <service id>
 ```
 
-The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `BACKUP_KEEP=30` keeps more: the server and the command both read it. `backup --keep 30` is for that one run only, and the next backup of the day removes what is above `BACKUP_KEEP` in the same folder. In another folder, given with `backup --to <folder>`, nothing is removed unless `--keep` is given too: see to it yourself that the disk does not get full.
+The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `BACKUP_KEEP=30` keeps more: the server and the command both read it. `backup --keep 30` is for that one run only, and the next backup of the day removes what is above `BACKUP_KEEP` in the same folder. A backup with a time that has not come, made while a clock was wrong, is neither counted nor removed until that day: the command and `backup_made` in the log name one, and you can remove it yourself. In another folder, given with `backup --to <folder>`, nothing is removed unless `--keep` is given too: see to it yourself that the disk does not get full.
 
 **Write the options after `node gen/ops.ts`, and not after `npm run`.** npm keeps `--try`, `--confirm`, `--keep` and `--to` for itself. The command sees it, does nothing, and says how to write it. The same holds for `node gen/migrate.ts`.
 
@@ -216,6 +216,7 @@ One JSON object on each line, on standard output:
 | A command | 30 seconds. `commandTimeout` in `src/main.ts` changes it | 500, and it is undone |
 | `onEvent`, for one event | 30 seconds. `eventTimeout` in `src/main.ts` changes it | It is logged, and the event is sent again. One that ends later after all is not |
 | A body that has not arrived when the server is told to stop, and is no file | 5 seconds more | The connection is closed, and the stop goes on |
+| An answer that the caller takes nothing of when the server is told to stop | 10 seconds. One that is read slowly has the whole time of the stop | The connection is closed, and the stop goes on |
 | A connection with no whole request when the server is told to stop | A moment | It is closed |
 | A stop | 25 seconds for what runs | It is cut off, with exit code 1 |
 
