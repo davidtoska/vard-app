@@ -2536,7 +2536,11 @@ test("a value that may be null can be emptied, and a time nobody changed goes ba
   const due = fieldOf(host, "Due on");
   // A date is text in the language of the screen, and not in the one of the browser.
   assert.deepEqual([due.type, due.value], ["text", "01/15/2027"]);
-  assert.equal(fieldOf(host, "Starts at").type, "datetime-local");
+  const clock = () => dom.document.getElementById(`${fieldOf(host, "Starts at").id}-time`)!;
+  assert.deepEqual(
+    [fieldOf(host, "Starts at").type, fieldOf(host, "Starts at").value, clock().type],
+    ["text", "03/01/2026", "time"],
+  );
   await submit(host);
   assert.deepEqual(api.calls.command[0]!.input, {
     project_id: "p1",
@@ -2549,6 +2553,7 @@ test("a value that may be null can be emptied, and a time nobody changed goes ba
   await write(fieldOf(host, "Done"), "");
   await write(fieldOf(host, "Due on"), "");
   await write(fieldOf(host, "Starts at"), "");
+  await write(clock(), "");
   await submit(host);
   assert.deepEqual(api.calls.command[1]!.input, {
     project_id: "p1",
@@ -3125,6 +3130,17 @@ test("the look keeps the keyboard in sight, follows light and dark, and fits a n
     assert.match(rule(selector), /background: /, selector);
   }
 
+  // A row has one colour over all of it, also where a part of it stays while the rest is scrolled.
+  for (const state of ["tr.vui-opens:hover", "tr[data-chosen]"])
+    assert.match(rule(`.vui-table tbody ${state}`), /--vui-row-tint: /, state);
+  for (const part of ["tr > :first-child", ".vui-has-lead tr > .vui-lead + *"]) {
+    const selector = `.vui-stick-column${part.startsWith(".") ? "" : " "}${part}`;
+    assert.match(rule(selector), /background: linear-gradient\(var\(--vui-row-tint\)/, selector);
+  }
+
+  // A page with a table of many columns takes the room that there is.
+  assert.match(rule(".vui-main:has(.vui-many-columns)"), /max-width: max\(.*--vui-wide/);
+
   // A narrow screen: a field is as wide as its form. The menu is in a drawer: see ui-frame.test.ts.
   const narrow = css.split("@media (max-width: 640px) {").slice(1).join("\n");
   assert.match(narrow, /\.vui-field,\s+\.vui-filters \.vui-field \{[^}]*max-width: none;/);
@@ -3305,16 +3321,20 @@ test("a time that is filled in halfway is an error at the field, and never an em
   const api = fakeService({});
   const form = create([{ input: "starts_at", initial: "2026-03-01T10:00:00Z" }]);
   const { host, close } = await show(form, api.client);
-  const starts = fieldOf(host, "Starts at") as FakeElement & { validity?: object };
+  const day = fieldOf(host, "Starts at");
+  const starts = dom.document.getElementById(`${day.id}-time`) as FakeElement & {
+    validity?: object;
+  };
   const halfway = (bad: boolean) => {
     starts.validity = { badInput: bad };
   };
-  // The user deletes the day: the browser says "" and that what is there cannot be read.
+  // The user deletes the minutes: the browser says "" and that what is there cannot be read.
   halfway(true);
   await write(starts, "");
   await submit(host);
   assert.equal(api.calls.command.length, 0);
-  assert.deepEqual(described(starts), ["This is not a valid value."]);
+  assert.deepEqual(described(starts), ["Fill in the time too."]);
+  assert.deepEqual(described(day), ["Fill in the time too."]);
   // It can be emptied, also in the browser, where the field is not empty yet.
   let emptied = 0;
   Object.defineProperty(starts, "value", {
@@ -3346,7 +3366,10 @@ test("a new date that is filled in halfway is found when the user leaves the fie
     await write(fieldOf(host, "Due on"), "1/5");
     await act(async () => void fire(fieldOf(host, "Due on"), type, init));
     // From empty to halfway there is no event for the value: it is "" before and after.
-    const starts = fieldOf(host, "Starts at") as FakeElement & { validity?: object };
+    const day = fieldOf(host, "Starts at");
+    const starts = dom.document.getElementById(`${day.id}-time`) as FakeElement & {
+      validity?: object;
+    };
     starts.validity = { badInput: true };
     await act(async () => void fire(starts, type, init));
     await submit(host);
@@ -3354,7 +3377,7 @@ test("a new date that is filled in halfway is found when the user leaves the fie
     assert.deepEqual(described(fieldOf(host, "Due on")), [
       "Write the whole date, such as 01/31/2027.",
     ]);
-    assert.deepEqual(described(fieldOf(host, "Starts at")), ["This is not a valid value."]);
+    assert.deepEqual(described(day), ["Write the whole date, such as 01/31/2027."]);
     await close();
   }
 });

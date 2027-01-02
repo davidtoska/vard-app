@@ -289,6 +289,34 @@ test("Ctrl+K opens what can be gone to, and the keyboard finds, chooses and come
   await away(close);
 });
 
+test("a new screen opens at its top, and one the user comes back to is where they left it", async () => {
+  const moved: unknown[][] = [];
+  const before = dom.window.scrollTo;
+  dom.window.scrollTo = (...to: unknown[]) => moved.push(to);
+  dom.open("#/a");
+  const page = (place: string) =>
+    h(lib.UiBase, null, h(lib.AppShell, { title: "App", home: { screen: "a" }, place }, place));
+  const { render, close } = await mount(page("a"));
+  const go = async (place: string) => {
+    dom.go(`#/${place}`);
+    await render(page(place));
+  };
+  assert.deepEqual(moved, [], "the browser says where the first one is");
+  await go("b");
+  assert.deepEqual(moved, [[0, 0]]);
+  await go("c");
+  assert.equal(moved.length, 2);
+  dom.back();
+  await render(page("b"));
+  assert.equal(moved.length, 2);
+  // By a link to a screen they have been at, they come anew.
+  await go("a");
+  assert.equal(moved.length, 3);
+  await close();
+  dom.window.scrollTo = before;
+  dom.open("");
+});
+
 test("the keys are left alone with other keys held, over a dialog, and when it is turned off", async () => {
   const shown = await open(names);
   for (const held of [

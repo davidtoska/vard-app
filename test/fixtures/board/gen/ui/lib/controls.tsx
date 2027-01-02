@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
 } from "react";
@@ -80,7 +81,7 @@ export function NumberInput(props: {
 // --- Times --------------------------------------------------------------------------------------
 
 /**
- * A time, or a date and a time, in a field of the browser. The browser says "" both for an empty
+ * A time in a field of the browser. The browser says "" both for an empty
  * field and for one that is filled in halfway, and only tells them apart in `validity`. What is
  * halfway is `UNREAD`, so that it is never taken for a field that the user emptied.
  */
@@ -147,6 +148,28 @@ export function Clearable(props: {
           {words.clear}
         </button>
       )}
+    </span>
+  );
+}
+
+// --- Files --------------------------------------------------------------------------------------
+
+/**
+ * Where the user chooses a file: the field of the browser under a button of ours. The words of the
+ * browser are in its own language, and it looks like no other field. It is still the one that is
+ * pressed, that has the keyboard, and that a file is dropped on.
+ */
+export function FileChooser({
+  ref,
+  ...props
+}: Omit<ComponentProps<"input">, "type"> & { ref: RefObject<HTMLInputElement | null> }) {
+  const { words } = useBase();
+  return (
+    <span className="vui-choose-file">
+      <input {...props} ref={ref} type="file" />
+      <span className={button()} aria-hidden="true">
+        {props.multiple ? words.chooseFiles : words.chooseFile}
+      </span>
     </span>
   );
 }

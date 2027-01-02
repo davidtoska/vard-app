@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act, type ReactNode, useState } from "react";
 import type { Interface, ScreenDef } from "../ui-react/context.tsx";
-import { fileRefused, type ServiceMeta } from "../ui-react/core.ts";
+import { fileKinds, fileRefused, type ServiceMeta, wordsFor } from "../ui-react/core.ts";
 import { createTestApp } from "./fixtures/tasks/gen/testing.ts";
 import { type FakeElement, fire, textOf } from "./ui-dom.ts";
 import {
@@ -398,6 +398,11 @@ const choose = (input: FakeElement, files: object[]) =>
 
 test("the type and the size of a file are checked before it is sent", () => {
   const pdf = ["application/pdf", "image/*", ".csv"];
+  // They are said as people say them, and one that has no such name as it is.
+  const words = wordsFor("nb");
+  assert.equal(fileKinds(pdf, words), "PDF, bilder, CSV");
+  const more = ["image/png", "text/plain", "application/vnd.ms-excel", "application/x-own-thing"];
+  assert.equal(fileKinds(more, words), "PNG, tekst, Excel, application/x-own-thing");
   assert.equal(fileRefused(file("a.pdf", "application/pdf", 10), pdf, 10), null);
   assert.equal(fileRefused(file("a.pdf", "application/pdf", 11), pdf, 10), "size");
   assert.equal(fileRefused(file("a.png", "image/png", 1), pdf, 10), null);
@@ -453,7 +458,7 @@ test("files are sent one at a time, and each says how it goes", async () => {
   assert.deepEqual(sent, ["a.pdf"]);
   assert.deepEqual(lines(host), [
     "sending: a.pdf10 byte · Sending…",
-    "failed: b.exe10 byteNot sent: This kind of file cannot be used here. It can be: application/pdf",
+    "failed: b.exe10 byteNot sent: This kind of file cannot be used here. It can be: PDF",
     "waiting: c.pdf20 byte · Waiting",
   ]);
   // No per cent is made up: nobody knows how far it has come.
@@ -548,7 +553,10 @@ test("a field for the file of a command takes its rules from the service", async
   const { host, close } = await show(node, api.client);
   const input = fieldOf(host, "Files");
   assert.equal(input.getAttribute("accept"), "application/pdf");
-  assert.match(describedBy(input)[0]!, /^application\/pdf · At most [^·]*[^h]$/);
+  // What is seen is a button of ours, in the language of the screen, and not the one of the browser.
+  const face = one(input.parentElement as FakeElement, ".vui-button");
+  assert.deepEqual([textOf(face), face.getAttribute("aria-hidden")], ["Choose a file", "true"]);
+  assert.match(describedBy(input)[0]!, /^PDF · At most [^·]*[^h]$/);
   await choose(input, [file("big.pdf", "application/pdf", 1001)]);
   assert.match(alerts(host)[0]!, /Not sent/);
   assert.deepEqual(uploads, []);

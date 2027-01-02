@@ -3,8 +3,10 @@
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { button, Icon, useBase } from "./base.tsx";
 import { useService } from "./context.tsx";
+import { FileChooser } from "./controls.tsx";
 import {
   errorText,
+  fileKinds,
   fileRefused,
   fill,
   formatBytes,
@@ -244,7 +246,7 @@ export function FileField(props: FileFieldProps) {
       const refused =
         why &&
         {
-          kind: fill(words.fileWrongKind, { n: accept.join(", ") }),
+          kind: fill(words.fileWrongKind, { n: fileKinds(accept, words) }),
           size: fill(words.fileTooLarge, { n: formatBytes(most ?? 0, language) }),
         }[why];
       return {
@@ -259,7 +261,7 @@ export function FileField(props: FileFieldProps) {
     setHeld((now) => [...now, ...added]);
   };
   const rules = [
-    accept.length ? accept.join(", ") : "",
+    accept.length ? fileKinds(accept, words) : "",
     most === undefined
       ? ""
       : fill(max > 1 ? words.fileMostEach : words.fileMost, { n: formatBytes(most, language) }),
@@ -299,7 +301,7 @@ export function FileField(props: FileFieldProps) {
             >
               <Icon name="upload" />
               <span>{max > 1 ? words.dropFiles : words.dropFile}</span>
-              <input
+              <FileChooser
                 {...shared}
                 aria-describedby={
                   [rules.length ? `${shared.id}-rules` : "", shared["aria-describedby"]]
@@ -308,7 +310,6 @@ export function FileField(props: FileFieldProps) {
                 }
                 readOnly={undefined}
                 ref={input}
-                type="file"
                 multiple={max > 1}
                 accept={accept.join(",") || undefined}
                 aria-disabled={full || undefined}

@@ -44,6 +44,7 @@ Tab goes to each of them and on from it, and is left out here.
 | `Menu`, `MenuButton` | Things to do | arrows, Home, End, a letter, Escape | inside |
 | `Tooltip` | A text about a button | Escape | inside |
 | `useNotify` | Say something at the foot of the page | | |
+| `useText` | A text in the language of the user | | |
 | `Alert` | A message that stays | | |
 | `Failure` | What went wrong, with "Try again" | | inside |
 | `EmptyState` | There is nothing here, and what to do | | |
@@ -73,7 +74,7 @@ Tab goes to each of them and on from it, and is left out here.
 | `ColorField` | A colour | arrows | inside |
 | `DateField`, `DateRangeField` | A day, and two | Alt+Down opens, then as `Calendar` | |
 | `Calendar` | The days of a month | arrows, Home, End, Page Up and Down | inside |
-| `TimeField`, `DateTimeField` | A time | those of the browser | |
+| `TimeField`, `DateTimeField` | A time, and a day with a time | those of `DateField` and of the browser | |
 | `FileField`, `FileList` | Files to send, and how they go | Enter, Space | |
 | `FormLayout`, `FieldGroup` | A form, and fields that belong together | | |
 | `ErrorSummary` | What is wrong in a form, with the way to each | Enter | |
@@ -419,6 +420,23 @@ export function Copy({ text, undo }: { text: string; undo(): void }) {
 }
 ```
 
+## useText
+
+Gives a text in the language of the user, for what a screen writes itself. The components take `{ en: "…", nb: "…" }` as it is, and so does the `name` of `useCommand`.
+
+```tsx
+import { useText } from "../gen/ui/lib/components.tsx";
+
+export function Thanks({ name }: { name: string }) {
+  const text = useText();
+  return (
+    <p>
+      {text({ en: "Thank you", nb: "Takk" })}, {name}.
+    </p>
+  );
+}
+```
+
 ## Alert, EmptyState and Badge
 
 An `Alert` is a message that belongs to what is around it. An `EmptyState` stands where there is nothing yet. A `Badge` is a short word, such as a status. A tone is always said with an icon or a word too, and never by the colour alone: a badge must say itself what it means.
@@ -562,7 +580,7 @@ export function Next() {
 
 ## DataTable
 
-A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. On a narrow screen each row is a card.
+A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. With six columns or more the page is wider, and the first column stays when the rows have actions, unless `stickyColumn` is `false`. What can be done with a row is always in sight at its end. On a narrow screen each row is a card.
 
 `totals` are the lines below the rows. Name the view that works them out, or give them. **The table never adds up rows itself**: the rows it has are a page and not all of them, and a decimal that is added up in a browser is no longer exact. When the totals are not of the same rows as the table, the table says so: give `followsFilters` when it cannot see that from the `params`. A total that is left out is "Not shown to you", and never zero.
 
@@ -908,7 +926,7 @@ A date is written, or chosen in the calendar behind the button or the arrow down
 - Today is the day at the service, when it has said it. On a page without a service, give `today`, or no day is marked.
 - The numbers of the weeks are there when the week starts on a Monday, or with `weekNumbers`.
 - In the calendar the arrows move by a day and a week, Home and End to the ends of the week, Page Up and Page Down by a month, and by a year with Shift.
-- `TimeField` and `DateTimeField` are the browser's own fields inside. A time that nobody changed goes back exactly as it was, with its seconds. An hour that the clocks skip is an error.
+- `TimeField` is the browser's own field inside. A `DateTimeField` is a date as in a `DateField`, with a time beside it, and is `undefined` while only one of them is filled in. A time that nobody changed goes back exactly as it was, with its seconds. An hour that the clocks skip is an error.
 
 ```tsx
 import { useState } from "react";
@@ -942,7 +960,7 @@ export function Booking() {
 
 ## FileField and FileList
 
-Files are chosen or dropped. The type and the size are checked before anything is sent, and then they are sent one at a time. Each says how it goes, and one that failed has "Try again". The client does not tell how much of a file is sent, so no per cent is shown.
+Files are chosen or dropped. The type and the size are checked before anything is sent, and are said as people say them: "PDF", and not `application/pdf`, and then they are sent one at a time. Each says how it goes, and one that failed has "Try again". The client does not tell how much of a file is sent, so no per cent is shown.
 
 A field of the service holds one file. `max` above one is for a screen that sends a command for each file, or that has a service field for each. With `send` as the name of a command and its input, the types and the size are the ones of the service. `onBusy` says that the form must wait: a file is on its way, or was not sent.
 
@@ -1046,7 +1064,7 @@ export function Application({ send }: { send(input: object): void }) {
 
 ## Timeline, CommentList and Avatar
 
-A `Timeline` has what has happened, in the order you give: `at` is a day or a time, with `what`, and `who` when it is known. `tone` is said in words as well.
+A `Timeline` has what has happened, in the order you give: `at` is a day or a time, with `what`, and `who` when it is known. `tone` is said with an icon and in words as well as with a colour.
 
 A `CommentList` shows what people have written as plain text: no markup, and no link is made of an address. With `onSend` there is a field to write in. The text is kept when it could not be sent, and nothing is sent twice. Read the comments again when it is sent.
 
@@ -1127,7 +1145,7 @@ export const receipt = (
 
 ## The look
 
-The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
+The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-width` is how wide a page gets, and `--vui-wide` the same for one with a table of many columns. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
 
 The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there must add it under `build`, or the screens lose their colours in production: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
 
@@ -1144,4 +1162,4 @@ No other value is in an attribute. Change the colours of a badge in pairs, and s
 
 ## In a row
 
-A form in a row, or among the actions of a detail, is a button that opens it in a dialog. A row has room for two buttons. With more actions than that, the rest are in a menu that is named after the row.
+A form in a row, or among the actions of a detail, is a button that opens it in a dialog. A row has room for two buttons. With more actions than that, the rest are in a menu that is named after the row. One with the emphasis `danger` is then always in the menu, so that it is at the same place in every row.

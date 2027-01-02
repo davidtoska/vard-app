@@ -143,6 +143,6 @@ What is hidden is not closed. The service checks every view and command in any c
 
 ## 4. Check it
 
-- Use the texts of the document in each language: a text is `"Save"`, or `{ en: "Save", nb: "Lagre" }`.
+- Use the texts of the document in each language: a text is `"Save"`, or `{ en: "Save", nb: "Lagre" }`. `useText` gives the one of the user, for what is not in a component.
 - Go through it with the keyboard alone, at 375 px, in light and dark, and with the text of the browser at 200 per cent.
 - `npm run check` finds a prop that is wrong. It does not find a view or a field that is no longer in the service: the names are texts here. Take them from `gen/types.ts` when you can, and look at the screen when the service changes.

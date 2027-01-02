@@ -156,6 +156,17 @@ export const fieldOf = (host: FakeElement, label: string) => {
   if (!field) assert.fail(`The label "${label}" is not tied to a field`);
   return field;
 };
+/** The time of a field for a date with a time. The label is the one of its date. */
+export const clockOf = (host: FakeElement, label: string) => {
+  const found = dom.document.getElementById(`${fieldOf(host, label).id}-time`);
+  return found ?? assert.fail(`No time at "${label}"`);
+};
+/** Writes a date with a time, such as "03/02/2026 10:00", as a user does: one after the other. */
+export async function writeMoment(host: FakeElement, label: string, text: string) {
+  const [day = "", time = ""] = text.split(" ");
+  await write(fieldOf(host, label), day);
+  await write(clockOf(host, label), time);
+}
 export const describedBy = (element: FakeElement) =>
   (element.getAttribute("aria-describedby") ?? "")
     .split(" ")

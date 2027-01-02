@@ -316,6 +316,28 @@ export const UNREAD = { unread: true } as const;
 export interface Unread {
   unread: true;
   text?: string;
+  /** What is in each of the two fields of a date with a time. */
+  halves?: Halves;
+}
+
+/** The date and the time of a moment, each as its own field holds it. */
+export interface Halves {
+  day: unknown;
+  time: unknown;
+}
+
+/** The two halves of what a field for a date with a time holds, such as "2027-01-15T08:30". */
+export function halvesOf(state: unknown): Halves {
+  if (isUnread(state)) return state.halves ?? { day: "", time: "" };
+  const [day = "", time = ""] = typeof state === "string" ? state.split("T") : [];
+  return { day, time };
+}
+
+/** What the field holds when its halves are these. Only one of them is no moment yet. */
+export function joinHalves({ day, time }: Halves): string | Unread {
+  if (day === "" && time === "") return "";
+  if (typeof day === "string" && day && typeof time === "string" && time) return `${day}T${time}`;
+  return { unread: true, halves: { day, time } };
 }
 
 export const isUnread = (state: unknown): state is Unread =>
@@ -470,6 +492,8 @@ export type Mistake =
   | "notEmail"
   /** A date that is not whole, or that there is none of. */
   | "badDate"
+  /** A date without its time. */
+  | "noTime"
   /** The clocks are moved past this time where the user is. */
   | "noSuchTime"
   /** A day that is closed for choosing. */
@@ -731,6 +755,49 @@ export function fileRefused(
   return accept.length > 0 && !accept.some(fits) ? "kind" : null;
 }
 
+/** What people call the types of files that are not called by their own last part. */
+const KINDS: Record<string, string> = {
+  "image/svg+xml": "SVG",
+  "image/heic": "HEIC",
+  "text/csv": "CSV",
+  "text/html": "HTML",
+  "text/calendar": "ICS",
+  "text/markdown": "Markdown",
+  "application/msword": "Word",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+  "application/vnd.ms-excel": "Excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
+  "application/vnd.ms-powerpoint": "PowerPoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
+  "application/vnd.oasis.opendocument.text": "ODT",
+  "application/vnd.oasis.opendocument.spreadsheet": "ODS",
+  "application/vnd.oasis.opendocument.presentation": "ODP",
+  "application/x-zip-compressed": "ZIP",
+  "audio/mpeg": "MP3",
+  "video/quicktime": "MOV",
+};
+
+/** The types of files that can be used, as people say them: "PNG, PDF", and not "image/png". */
+export function fileKinds(accept: readonly string[], words: Words): string {
+  const any: Record<string, string> = {
+    "image/*": words.anyImage,
+    "text/*": words.anyText,
+    "text/plain": words.anyText,
+    "audio/*": words.anySound,
+    "video/*": words.anyVideo,
+  };
+  const names = accept.map((one) => {
+    const type = one.trim().toLowerCase();
+    const known = under(any, type) ?? under(KINDS, type);
+    if (known !== undefined) return known;
+    if (type.startsWith(".")) return type.slice(1).toUpperCase();
+    const short = /^\w+\/(?:x-)?([a-z0-9]{2,5})$/.exec(type)?.[1];
+    // What nobody has a name for is said as it is: a wrong name would be worse.
+    return short ? short.toUpperCase() : type;
+  });
+  return [...new Set(names)].join(", ");
+}
+
 export type Sent = { value: unknown } | { empty: true } | { error: Mistake };
 
 /** The value to send for what an input holds. An empty input has no value. */
@@ -745,6 +812,7 @@ export function fromState(state: unknown, field: FieldMeta): Sent {
     return { value: list };
   }
   if (isUnread(state)) {
+    if (state.halves) return { error: isDay(state.halves.day) ? "noTime" : "badDate" };
     return {
       error: field.type === "date" && state.text !== undefined ? "badDate" : "invalidValue",
     };

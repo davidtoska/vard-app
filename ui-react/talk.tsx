@@ -1,7 +1,7 @@
 // What has happened with a case, and what people have said about it.
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Avatar } from "./avatar.tsx";
-import { Icon, type Tone, useBase } from "./base.tsx";
+import { Icon, type Tone, ToneDrawing, useBase } from "./base.tsx";
 import { Button, Skeleton } from "./basic.tsx";
 import { formatValue, type Text } from "./core.ts";
 import { TextArea } from "./fields.tsx";
@@ -50,9 +50,19 @@ export function Timeline({ label, events, empty }: TimelineProps) {
       {events.map((event) => (
         <li key={event.key} className={event.tone && `vui-is-${event.tone}`}>
           <span className="vui-timeline-mark" aria-hidden="true">
-            <Icon name={event.icon} />
+            {event.icon || !event.tone ? (
+              <Icon name={event.icon} />
+            ) : (
+              <ToneDrawing tone={event.tone} />
+            )}
           </span>
           <div className="vui-timeline-body">
+            {/* An icon of its own has taken the place of the one that says the tone. */}
+            {event.tone && event.icon && (
+              <span className="vui-timeline-tone" aria-hidden="true">
+                <ToneDrawing tone={event.tone} />
+              </span>
+            )}
             {event.tone && event.tone !== "information" && (
               <span className="vui-hidden">{`${words[event.tone]}: `}</span>
             )}

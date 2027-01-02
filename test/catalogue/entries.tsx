@@ -53,6 +53,7 @@ import {
   useKnown,
   useNotify,
   useRows,
+  useText,
   VardUi,
 } from "../../ui-react/components.tsx";
 import { Provider, useUi } from "../../ui-react/context.tsx";
@@ -114,6 +115,11 @@ function MenuBesideAnything({ entries }: { entries: MenuEntry[] }) {
       )}
     </Opens>
   );
+}
+
+function OwnText() {
+  const text = useText();
+  return <p>{text({ en: "In the language of the screen", nb: "På språket til skjermen" })}</p>;
 }
 
 function DialogOverDialog() {
@@ -855,6 +861,7 @@ export const entries: Entry[] = [
       ),
     },
   },
+  { name: "own text", of: ["useText"], states: { normal: <OwnText /> } },
   { name: "notify", of: ["useNotify"], states: { normal: <Notices /> } },
   {
     name: "ui-base",

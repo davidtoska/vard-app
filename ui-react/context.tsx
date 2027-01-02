@@ -1049,13 +1049,14 @@ type Result = { data: object; invalidates: string[] };
  */
 export function useCommand(
   command: string,
-  { name, where = name }: { name: string; where?: string },
+  { name, where = name }: { name: Text; where?: Text },
   after: After = "stay",
   /** The command went well and the user stays. Not `here`: someone else is signed in by now. */
   onStay?: (here: boolean) => void,
 ): Running {
   const ui = useUi();
-  const { client, who, meta, here, go, back, refresh, announce, report, words, rights, leads } = ui;
+  const { client, who, meta, here, go, back, refresh, announce, report, words, rights, leads, t } =
+    ui;
   const place = useRef(here);
   place.current = here;
   const [busy, setBusy] = useTheirs(false);
@@ -1093,7 +1094,7 @@ export function useCommand(
       const result = await request;
       rights.again();
       refresh(result.invalidates);
-      announce(`${words.done}: ${name}`);
+      announce(`${words.done}: ${t(name)}`);
       if (!shown.current) return true;
       // When the user stays, the page clears what was sent, and what is written then is new.
       const stays = (here: boolean) => {
@@ -1124,7 +1125,7 @@ export function useCommand(
         setError(failure ?? new Error("failed"));
         // What went well before is not what the user reads now.
         announce(null);
-      } else report(where, failure, () => void follow(sender.again()));
+      } else report(t(where), failure, () => void follow(sender.again()));
       if (errorCode(failure) === "VersionConflict") refresh();
       return false;
     } finally {

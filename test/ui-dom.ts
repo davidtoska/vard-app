@@ -411,6 +411,7 @@ export function installDom(): Dom {
     addEventListener: (type: string, listener: Listener) => heard(type).add(listener),
     removeEventListener: (type: string, listener: Listener) => heard(type).delete(listener),
     getSelection: () => null,
+    scrollTo: () => {},
   };
   document.defaultView = window;
   const go = (hash: string) => {

@@ -159,10 +159,20 @@ test("a timeline says when, who and what, and its tone in words", async () => {
   const { host, close } = await base(h(lib.Timeline, { label: "History", events }));
   const lines = all(one(host, "ol"), "li");
   assert.match(textOf(lines[0]!), /^Error: Turned downAda, Jan 2, 2027/);
+  // Who cannot tell the colours apart sees it too: an icon stands in the circle.
+  assert.ok(one(lines[0]!, ".vui-timeline-mark").querySelector("path"));
+  assert.equal(one(lines[1]!, ".vui-timeline-mark").querySelector("path"), null);
   // A day is the day it is, in every time zone.
   assert.equal(textOf(lines[1]!), "MadeDec 30, 2026");
   assert.equal(one(lines[0]!, "time").getAttribute("datetime"), "2027-01-02T09:30:00Z");
   await close();
+  // One with an icon of its own has both.
+  const own = await base(
+    h(lib.Timeline, { label: "History", events: [{ ...events[0]!, icon: "user" }] }),
+  );
+  assert.ok(one(own.host, ".vui-timeline-mark").querySelector("path"));
+  assert.ok(one(own.host, ".vui-timeline-tone").querySelector("path"));
+  await own.close();
   const none = await base(h(lib.Timeline, { label: "History", events: [] }));
   assert.equal(textOf(none.host), "Nothing has happened yet.");
   await none.close();
@@ -486,6 +496,30 @@ test("bars over a grouped view are a table with the numbers of the service, whol
   assert.equal(all(none.host, "table").length, 0);
   assert.equal(closed.calls.view.length, 0);
   await none.close();
+});
+
+test("what a command is called, and a text of the screen itself, are in the language of the user", async () => {
+  const api = serviceOf({});
+  function Page() {
+    const text = lib.useText();
+    const done = lib.useCommand("task.done", { name: { en: "Complete", nb: "Fullfør" } });
+    return h(
+      "div",
+      null,
+      h("p", null, text({ en: "Ready?", nb: "Klar?" })),
+      h(lib.Button, { label: "OK", onClick: () => void done.send({}) }),
+    );
+  }
+  const { host, close } = await showIn(meta, {
+    name: "Hours",
+    languages: ["en", "nb"],
+    start: "home",
+  })(h(Page), api.client, { language: "nb" });
+  assert.match(textOf(host), /Klar\?/);
+  await press(host, "OK");
+  await settle();
+  assert.match(textOf(host), /Utført: Fullfør/);
+  await close();
 });
 
 test("a screen by hand reads and sends with the same care as a generated one", async () => {

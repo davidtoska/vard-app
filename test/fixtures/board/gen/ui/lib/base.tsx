@@ -57,6 +57,9 @@ const TONE_DRAWINGS: Record<Tone, string> = {
   error: "M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 7.5v5.5M12 16.5v.01",
 };
 
+/** The icon of a tone alone, where its word is said beside it. */
+export const ToneDrawing = ({ tone }: { tone: Tone }) => <Drawing path={TONE_DRAWINGS[tone]} />;
+
 /** The icon of a tone, and its word for a screen reader. */
 export function ToneMark({ tone, silent }: { tone: Tone; silent?: boolean }) {
   const { words } = useBase();
@@ -313,6 +316,15 @@ export function useBase(): Base {
   const base = useContext(BaseContext);
   if (!base) throw new Error("This component must be inside <UiBase> or <VardUi>.");
   return base;
+}
+
+/**
+ * A text in the language of the user: `const text = useText()`, and then
+ * `text({ en: "Done", nb: "Ferdig" })`. The components take such a text as it is. This is for what
+ * a screen writes itself.
+ */
+export function useText(): (text: Text) => string {
+  return useBase().t;
 }
 
 /**

@@ -122,7 +122,7 @@ import {
 } from "./rights.tsx";
 import { useRowMenu } from "./row-menu.ts";
 import { type AppPlaces, AppShell, PageHeader, type PageHeaderProps } from "./shell.tsx";
-import { Table, ViewRows } from "./table.tsx";
+import { Table, ViewRows, wideFor } from "./table.tsx";
 import { DescriptionList, type Shown, useView, Waiting } from "./values.tsx";
 
 export { Avatar, type AvatarProps } from "./avatar.tsx";
@@ -132,6 +132,7 @@ export {
   type Notice,
   type Tone,
   useNotify,
+  useText,
 } from "./base.tsx";
 export {
   Accordion,
@@ -687,7 +688,12 @@ function OpenList(props: ListProps) {
   };
 
   return (
-    <Titled id={`${id}--title`} title={props.title} className="vui-list" busy={!stopped && waiting}>
+    <Titled
+      id={`${id}--title`}
+      title={props.title}
+      className={`vui-list${wideFor(props.columns, props.layout)}`}
+      busy={!stopped && waiting}
+    >
       {shown.length > 0 && (
         <FilterBar
           inPage={inPage}
@@ -1229,7 +1235,7 @@ export const Form = /* @__PURE__ */ isPart(
         </form>
         <ConfirmDialog
           open={asking && props.confirm !== undefined}
-          title={name}
+          title={where}
           text={props.confirm ?? ""}
           emphasis={props.emphasis}
           onCancel={() => setAsking(false)}
@@ -1345,7 +1351,7 @@ export const Action = /* @__PURE__ */ isPart(
       <>
         <ConfirmDialog
           open={asking && offers && props.confirm !== undefined}
-          title={label}
+          title={where ?? label}
           text={props.confirm ?? ""}
           emphasis={props.emphasis}
           onConfirm={run}

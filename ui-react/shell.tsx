@@ -16,6 +16,7 @@ import { AccountPlace, Icon, useBase, Ways } from "./base.tsx";
 import { Button, IconButton } from "./basic.tsx";
 import {
   address,
+  at,
   type Go,
   MOST_AT_TOP,
   type NavEntry,
@@ -209,6 +210,23 @@ export interface AppShellProps extends AppPlaces {
   children: ReactNode;
 }
 
+/** Marks a step in the history of the browser that the user has been at. */
+const BEEN = "vui-been";
+
+/**
+ * A screen that the user has gone to opens at its top. One they come back to is where they left it:
+ * the browser does that, and it is never taken from there.
+ */
+function atItsTop(goes: boolean) {
+  const { state } = window.history;
+  if (at(state, BEEN) === true) return;
+  if (goes) window.scrollTo(0, 0);
+  // A browser may refuse, such as when it is asked too often.
+  try {
+    window.history.replaceState({ ...Object(state), [BEEN]: true }, "");
+  } catch {}
+}
+
 const nothing: readonly NavEntry[] = [];
 const noEntries: readonly PaletteEntry[] = [];
 
@@ -243,7 +261,10 @@ export function AppShell(props: AppShellProps) {
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (busy || shown.current === place) return;
-    if (shown.current !== null) main.current?.focus();
+    const goes = shown.current !== null;
+    // The keyboard is not what moves the page: it would stop as soon as some of the screen is seen.
+    if (goes) main.current?.focus({ preventScroll: true });
+    atItsTop(goes);
     shown.current = place;
   }, [busy, place]);
 

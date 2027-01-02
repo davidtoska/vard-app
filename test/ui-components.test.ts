@@ -1126,12 +1126,83 @@ test("a row has room for two buttons, and the rest of its actions are in a menu 
   fails = true;
   await click(more);
   await click(items()[3]!);
-  assert.equal(nameOf(one(cell, "dialog")), "Delete");
+  // The question says which row it is about, also when the row itself is out of sight.
+  assert.equal(nameOf(one(cell, "dialog")), "Delete: A secret");
   await press(one(cell, "dialog"), "Yes");
   assert.deepEqual(sent, ["task.edit", "task.touch"]);
   assert.match(textOf(one(cell, '[role="alert"]')), /task\.touch is locked/);
   same(active(), more);
   await close();
+});
+
+test("what takes something away is at the same place in every row of a list", async () => {
+  const two = rows.slice(0, 2);
+  const act = (label: string, emphasis?: string) =>
+    h(lib.Action, { command: "task.touch", label, emphasis });
+  const list = (rowActions: (row: any) => ReactNode) =>
+    withService(taskList(rowActions), clientOf(two).client);
+  const named = (host: FakeElement) =>
+    all(host, ".vui-row-actions").map((cell) =>
+      all(cell, "button").map((button) => textOf(button) || "menu"),
+    );
+  // The second row has one action less. Its button for what cannot be undone is not in the open.
+  const some = await list((row) =>
+    h(
+      Fragment,
+      null,
+      h(lib.Link, { label: "Show", to: { screen: row.id === two[0]!.id ? "home" : null } }),
+      act("Edit"),
+      act("Delete", "danger"),
+    ),
+  );
+  assert.deepEqual(named(some.host), [
+    ["Edit", "menu"],
+    ["Edit", "menu"],
+  ]);
+  await some.close();
+  // The same when the screen leaves it out itself.
+  const own = await list((row) =>
+    h(Fragment, null, row.id === "1" && act("Complete"), act("Edit"), act("Delete", "danger")),
+  );
+  assert.deepEqual(named(own.host), [
+    ["Complete", "Edit", "menu"],
+    ["Edit", "menu"],
+  ]);
+  await own.close();
+  // With room for all of them in every row, there is no menu.
+  const few = await list(() => h(Fragment, null, act("Edit"), act("Delete", "danger")));
+  assert.deepEqual(named(few.host)[1], ["Edit", "Delete"]);
+  await few.close();
+});
+
+test("with many columns the page is wider, and the name of a row stays beside what is done with it", async () => {
+  const columns = (n: number) => Array.from({ length: n }, () => ({ field: "title" }));
+  const show = (n: number, more: object = {}) =>
+    withService(
+      h(lib.List, {
+        view: "task.list",
+        columns: columns(n),
+        rowActions: () => h(lib.Action, { command: "task.touch", label: "Edit" }),
+        ...more,
+      }),
+      clientOf(rows.slice(0, 1)).client,
+    );
+  const looks = async (n: number, more?: object) => {
+    const { host, close } = await show(n, more);
+    const found = [
+      host.querySelector(".vui-many-columns") !== null,
+      host.querySelector("table.vui-stick-column") !== null,
+    ];
+    // No class of the table is the one of something else that is not a table.
+    const classes = (one(host, "table").getAttribute("class") ?? "").split(" ");
+    assert.ok(!classes.includes("vui-many"), "a column of fields");
+    assert.ok(host.querySelector("td.vui-row-end"));
+    await close();
+    return found;
+  };
+  assert.deepEqual(await looks(5), [false, false]);
+  assert.deepEqual(await looks(6), [true, true]);
+  assert.deepEqual(await looks(6, { layout: "cards" }), [false, true]);
 });
 
 test("a form in a row that fails after its dialog is closed says so in the row", async () => {

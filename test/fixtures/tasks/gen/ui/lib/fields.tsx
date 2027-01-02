@@ -25,7 +25,7 @@ import {
   toState,
 } from "./core.ts";
 import { type DayLimits, wrongDay } from "./dates.ts";
-import { DayInput, RangeInput } from "./dates.tsx";
+import { DayInput, MomentInput, RangeInput } from "./dates.tsx";
 import { type AnyField, Framed, type SharedProps } from "./framed.tsx";
 import { countOf } from "./inputs.tsx";
 
@@ -636,9 +636,7 @@ export function TimeField({ value, onChange, ...frame }: TimeFieldProps) {
   const { state, onState, own, onLeave } = useWritten(value, onChange, TIME, undefined, show);
   return (
     <Framed {...frame} own={own} onLeave={onLeave}>
-      {({ shared }) => (
-        <Clocked {...frame} shared={shared} type="time" state={state} onState={onState} />
-      )}
+      {({ shared }) => <Clocked {...frame} shared={shared} state={state} onState={onState} />}
     </Framed>
   );
 }
@@ -655,13 +653,13 @@ export interface DateTimeFieldProps extends AnyField {
 
 const MOMENT: FieldMeta = { type: "timestamp" };
 
-/** A date and a time, in the field of the browser. */
+/** A date as in a `DateField`, and a time beside it. */
 export function DateTimeField({ value, onChange, ...frame }: DateTimeFieldProps) {
   const { state, onState, own, onLeave } = useWritten(value, onChange, MOMENT);
   return (
     <Framed {...frame} own={own} onLeave={onLeave}>
       {({ shared }) => (
-        <Clocked {...frame} shared={shared} type="datetime-local" state={state} onState={onState} />
+        <MomentInput shared={shared} state={state} onState={onState} canBeEmpty={!frame.required} />
       )}
     </Framed>
   );
@@ -669,15 +667,14 @@ export function DateTimeField({ value, onChange, ...frame }: DateTimeFieldProps)
 
 function Clocked(props: {
   shared: SharedProps;
-  type: "time" | "datetime-local";
   state: unknown;
   onState(state: unknown): void;
   required?: boolean;
   disabled?: boolean;
   readOnly?: boolean;
 }) {
-  const { shared, type, state, onState, required, disabled, readOnly } = props;
-  const input = <ClockInput {...shared} type={type} state={state} onState={onState} />;
+  const { shared, state, onState, required, disabled, readOnly } = props;
+  const input = <ClockInput {...shared} type="time" state={state} onState={onState} />;
   if (required) return input;
   return (
     <Clearable

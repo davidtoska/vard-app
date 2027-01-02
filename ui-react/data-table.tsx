@@ -29,7 +29,7 @@ import {
 import { csvCell, csvFile, csvValue } from "./csv.ts";
 import { type BulkAction, ManyBar } from "./many.tsx";
 import { Popover } from "./overlay.tsx";
-import { type Column, nameOf, type TableLook, type Totals, ViewRows } from "./table.tsx";
+import { type Column, nameOf, type TableLook, type Totals, ViewRows, wideFor } from "./table.tsx";
 import { metaOf, useLabel, useView } from "./values.tsx";
 
 /** How the user wants to see a table. */
@@ -445,7 +445,10 @@ function RowsTable({
     retry: onRetry as () => void,
   };
   return (
-    <div className="vui-list" aria-busy={found.state === "waiting" || busy || undefined}>
+    <div
+      className={`vui-list${wideFor(table.columns, table.layout)}`}
+      aria-busy={found.state === "waiting" || busy || undefined}
+    >
       <WithTools {...table} meta={meta} keyOf={keyOf} rows={found} />
     </div>
   );
@@ -464,7 +467,10 @@ function ViewTable({ view, params, sort: first, ...table }: ViewTableProps) {
   // The service says that the caller cannot use the view: it is not asked, and nothing is shown.
   if (closed) return null;
   return (
-    <div className="vui-list" aria-busy={rows.state === "waiting" || rows.asking || undefined}>
+    <div
+      className={`vui-list${wideFor(table.columns, table.layout)}`}
+      aria-busy={rows.state === "waiting" || rows.asking || undefined}
+    >
       <WithTools
         {...table}
         meta={known}

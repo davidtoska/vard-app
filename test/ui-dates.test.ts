@@ -25,6 +25,7 @@ import {
   all,
   buttonOf,
   click,
+  clockOf,
   describedBy,
   fieldOf,
   h,
@@ -40,6 +41,7 @@ import {
   settle,
   showIn,
   write,
+  writeMoment,
 } from "./ui-kit.ts";
 
 // The clocks are moved in Oslo on 28 March and 31 October 2027.
@@ -439,14 +441,25 @@ test("the first and the last day are chosen one after the other, and change toge
 
 test("a time nobody changed goes back exactly as it was, and so does one that is put back", async () => {
   const moment = "2026-03-01T10:00:59.123456+01:00";
+  {
+    const { node, said } = held(lib.DateTimeField, moment);
+    const { host, close } = await shown(node);
+    // The date is written as in every other field for one, whatever the browser has.
+    const field = fieldOf(host, "Due");
+    assert.deepEqual([field.type, field.value], ["text", "03/01/2026"]);
+    const clock = clockOf(host, "Due");
+    assert.deepEqual([clock.type, clock.value], ["time", "10:00:59.123"]);
+    assert.equal(toState(moment, { type: "timestamp" }), "2026-03-01T10:00:59.123");
+    await writeMoment(host, "Due", "03/02/2026 10:00");
+    assert.equal(said.at(-1), "2026-03-02T09:00:00.000Z");
+    await writeMoment(host, "Due", "03/01/2026 10:00:59.123");
+    assert.equal(said.at(-1), moment);
+    await press(host, "Clear Due");
+    assert.equal(said.at(-1), null);
+    assert.deepEqual([field.value, clock.value], ["", ""]);
+    await close();
+  }
   for (const [Component, first, shownAs, other, gives] of [
-    [
-      lib.DateTimeField,
-      moment,
-      toState(moment, { type: "timestamp" }),
-      "2026-03-02T10:00",
-      "2026-03-02T09:00:00.000Z",
-    ],
     [lib.TimeField, "08:30:00", "08:30", "09:15", "09:15"],
     [lib.TimeField, "08:30:15", "08:30:15", "09:15", "09:15"],
   ] as const) {
@@ -475,6 +488,26 @@ test("half a time is an error, and never an empty one", async () => {
   await close();
 });
 
+test("a date without its time is no moment, and says what is missing when the user leaves it", async () => {
+  const { node, said } = held(lib.DateTimeField, null);
+  const { host, close } = await shown(node, "nb");
+  const day = fieldOf(host, "Due");
+  assert.equal(day.getAttribute("placeholder"), "dd.mm.åååå");
+  await write(day, "01.02.2027");
+  assert.deepEqual(said, [undefined]);
+  assert.deepEqual(alerts(host), []);
+  await leave(day);
+  assert.deepEqual(alerts(host), ["Fyll ut klokkeslettet også."]);
+  await write(clockOf(host, "Due"), "08:30");
+  assert.deepEqual(alerts(host), []);
+  // The first of February, as the field for a date beside it would have it.
+  assert.equal(said.at(-1), "2027-02-01T07:30:00.000Z");
+  await write(day, "");
+  await leave(day);
+  assert.deepEqual(alerts(host), ["Skriv hele datoen, for eksempel 31.01.2027."]);
+  await close();
+});
+
 test("the hour that the clocks skip does not exist, and the one they repeat does", async () => {
   const field = { type: "timestamp" };
   assert.deepEqual(fromState("2027-03-28T02:30", field), { error: "noSuchTime" });
@@ -486,14 +519,14 @@ test("the hour that the clocks skip does not exist, and the one they repeat does
     assert.equal(toState(iso, field), "2027-10-31T02:30");
     const { node, said } = held(lib.DateTimeField, iso);
     const { host, close } = await shown(node);
-    await write(fieldOf(host, "Due"), "2027-10-31T05:00");
-    await write(fieldOf(host, "Due"), "2027-10-31T02:30");
+    await writeMoment(host, "Due", "10/31/2027 05:00");
+    await writeMoment(host, "Due", "10/31/2027 02:30");
     assert.equal(said.at(-1), iso);
     await close();
   }
   const { node } = held(lib.DateTimeField, null);
   const { host, close } = await shown(node);
-  await write(fieldOf(host, "Due"), "2027-03-28T02:30");
+  await writeMoment(host, "Due", "03/28/2027 02:30");
   await leave(fieldOf(host, "Due"));
   assert.deepEqual(alerts(host), [
     "The clocks are moved forward then, and this time does not exist.",

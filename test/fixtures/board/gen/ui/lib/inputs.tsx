@@ -14,8 +14,7 @@ import {
 import { useOptions, useRowsToChoose, useService, useTheirs, useUi } from "./context.tsx";
 import {
   CheckList,
-  Clearable,
-  ClockInput,
+  FileChooser,
   LongText,
   NumberInput,
   SelectInput,
@@ -28,6 +27,7 @@ import {
   errorCode,
   errorText,
   type FieldMeta,
+  fileKinds,
   fileRefused,
   fill,
   formatBytes,
@@ -45,7 +45,7 @@ import {
   under,
   viewField,
 } from "./core.ts";
-import { DayInput } from "./dates.tsx";
+import { DayInput, MomentInput } from "./dates.tsx";
 import { FieldFrame, focusField } from "./frame.tsx";
 import { Picking, Tagging } from "./tags.tsx";
 
@@ -239,7 +239,7 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       setError(null);
       setRefused(
         why === "kind"
-          ? fill(ui.words.fileWrongKind, { n: accept.join(", ") })
+          ? fill(ui.words.fileWrongKind, { n: fileKinds(accept, ui.words) })
           : fill(ui.words.fileTooLarge, { n: formatBytes(most!, ui.language) }),
       );
       return;
@@ -270,10 +270,9 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
   };
   return (
     <div className="vui-file">
-      <input
+      <FileChooser
         ref={input}
         id={id}
-        type="file"
         accept={field.file?.accept.join(",")}
         disabled={disabled}
         // A field that is disabled loses the keyboard. While a file is on its way, it takes no other.
@@ -436,17 +435,14 @@ function One(props: InputProps & { found: Choices }) {
     );
   }
   if (field.type === "timestamp") {
-    const input = <ClockInput {...shared} type="datetime-local" state={state} onState={onChange} />;
-    if (!canBeEmpty) return input;
     return (
-      <Clearable
-        id={id}
-        labelledBy={props.labelledBy}
-        filled={state !== "" && !disabled}
-        onClear={() => onChange("")}
-      >
-        {input}
-      </Clearable>
+      <MomentInput
+        shared={shared}
+        state={state}
+        onState={onChange}
+        canBeEmpty={canBeEmpty}
+        patient={props.restores}
+      />
     );
   }
   return (

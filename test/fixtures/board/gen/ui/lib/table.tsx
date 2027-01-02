@@ -174,6 +174,17 @@ export function nameOf(
 /** How many buttons a row has room for. */
 const ROW_BUTTONS = 2;
 
+/** From so many columns, a table takes the room there is beside the page too. */
+const MANY_COLUMNS = 6;
+
+/** The class of what holds a table with many columns: the page is then wider, also before its rows. */
+export const wideFor = (columns: readonly unknown[], layout?: string) =>
+  columns.length >= MANY_COLUMNS && layout !== "cards" ? " vui-many-columns" : "";
+
+/** Whether an action takes something away. */
+const isDanger = (action: ReactNode) =>
+  isValidElement<{ emphasis?: string }>(action) && action.props.emphasis === "danger";
+
 /** The actions of a row, one by one, also when they are inside a fragment. */
 function actionsIn(children: ReactNode): ReactNode[] {
   return Children.toArray(children).flatMap((child) =>
@@ -183,9 +194,20 @@ function actionsIn(children: ReactNode): ReactNode[] {
   );
 }
 
+/** How many actions a row could have. One that the screen leaves out for this row is `null`. */
+function placesIn(children: ReactNode): number {
+  let count = 0;
+  Children.forEach(children, (child) => {
+    const inside = isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment;
+    count += inside ? placesIn(child.props.children) : 1;
+  });
+  return count;
+}
+
 /**
  * What can be done with a row. The first ones have a button each, and the rest are in a menu that
- * is named after the row.
+ * is named after the row. In a list with such a menu, what takes something away is always in it: the
+ * same action is at the same place in every row, whatever else can be done with them.
  */
 function RowActions({ name, children }: { name: string; children: ReactNode }) {
   const ui = useUi();
@@ -211,7 +233,10 @@ function RowActions({ name, children }: { name: string; children: ReactNode }) {
     if (part?.kind === "way") return ui.leads(part.to);
     return part?.kind === "command" ? rights[commands.indexOf(part)]!.shown : true;
   };
-  const buttons = actions.filter((_, index) => isShown(parts[index]!)).slice(0, ROW_BUTTONS);
+  const menus = placesIn(children) > ROW_BUTTONS;
+  const buttons = actions
+    .filter((action, index) => isShown(parts[index]!) && !(menus && isDanger(action)))
+    .slice(0, ROW_BUTTONS);
   const inMenu = [...entries.values()].sort((a, b) => a.index - b.index);
   useKeepsKeyboard(menu, inMenu.length > 0);
   // The key is the place among all the actions: what was typed in one stays with it.
@@ -339,11 +364,16 @@ export function Table(props: TableProps) {
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  const many = columns.length >= MANY_COLUMNS;
+  // What can be done with a row stays at its end, and with many columns its name does at the start:
+  // the user sees which row it is when they press the button.
+  const stays = props.stickyColumn ?? (many && props.rowActions !== undefined);
   const look = [
     "vui-table",
     `vui-${layout}`,
     `vui-${density}`,
-    props.stickyColumn && "vui-stick-column",
+    stays && "vui-stick-column",
+    many && "vui-of-many",
     leads && "vui-has-lead",
     picks && details && "vui-wide-lead",
   ];
@@ -438,7 +468,7 @@ export function Table(props: TableProps) {
             );
           })}
           {props.rowActions && (
-            <th {...PART.head} scope="col">
+            <th {...PART.head} scope="col" className="vui-row-end">
               <span className="vui-hidden">{ui.words.actions}</span>
             </th>
           )}
@@ -532,7 +562,7 @@ export function Table(props: TableProps) {
                 );
               })}
               {props.rowActions && (
-                <td {...PART.cell} className="vui-row-actions">
+                <td {...PART.cell} className="vui-row-actions vui-row-end">
                   <div className="vui-actions">
                     <RowActions name={name}>{props.rowActions(row)}</RowActions>
                   </div>
@@ -588,7 +618,7 @@ export function Table(props: TableProps) {
                   </th>
                 );
               })}
-              {props.rowActions && <td {...PART.cell} />}
+              {props.rowActions && <td {...PART.cell} className="vui-row-end" />}
             </tr>
           ))}
         </tfoot>

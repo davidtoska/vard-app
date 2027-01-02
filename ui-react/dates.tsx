@@ -11,8 +11,8 @@ import {
 } from "react";
 import { button, Drawing, Today, useBase } from "./base.tsx";
 import { AS_TYPED } from "./combobox.tsx";
-import { Clearable, type Shared } from "./controls.tsx";
-import { fill, isUnread, type Text } from "./core.ts";
+import { Clearable, ClockInput, type Shared } from "./controls.tsx";
+import { fill, type Halves, halvesOf, isUnread, joinHalves, type Text } from "./core.ts";
 import {
   addDays,
   addMonths,
@@ -427,6 +427,88 @@ export function DayInput(props: DayInputProps) {
       labelledBy={shared["aria-labelledby"]}
       filled={filled}
       onClear={() => onState("")}
+    >
+      {fields}
+    </Clearable>
+  );
+}
+
+// --- A date with a time -------------------------------------------------------------------------
+
+export interface MomentInputProps {
+  shared: Shared & { id: string };
+  /** Such as "2027-01-15T08:30", in the time zone of the user. */
+  state: unknown;
+  onState(state: unknown): void;
+  canBeEmpty: boolean;
+  /** Only one half of it is first told when the user leaves the field, or presses Enter. */
+  patient?: boolean;
+}
+
+/**
+ * A date and a time, in a field each. The date is the same field as for a date alone: the one of the
+ * browser for both has the order of the browser, and not the one of the screen around it.
+ */
+export function MomentInput({ shared, state, onState, canBeEmpty, patient }: MomentInputProps) {
+  const { words } = useBase();
+  const { id, disabled, readOnly } = shared;
+  const label = shared["aria-labelledby"] ?? `${id}-label`;
+  /** One half, which nobody has been told of, and what the field held before it. */
+  const waits = useRef<{ state: unknown; over: unknown } | null>(null);
+  const [, again] = useState(0);
+  if (waits.current && !same(waits.current.over, state)) waits.current = null;
+  const held = () => (waits.current ? waits.current.state : state);
+  const halves = halvesOf(held());
+  const set = (half: Partial<Halves>) => {
+    const next = joinHalves({ ...halvesOf(held()), ...half });
+    waits.current = patient && isUnread(next) ? { state: next, over: state } : null;
+    again((n) => n + 1);
+    if (!waits.current && !same(next, state)) onState(next);
+  };
+  const settle = () => {
+    if (waits.current) onState(waits.current.state);
+  };
+  const fields = (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own.
+    <span
+      className="vui-moment"
+      role="group"
+      aria-labelledby={label}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) settle();
+      }}
+      onKeyDown={(event) => event.key === "Enter" && settle()}
+    >
+      <DayInput
+        shared={shared}
+        state={halves.day}
+        onState={(day) => set({ day })}
+        canBeEmpty={false}
+      />
+      <span id={`${id}-time-label`} className="vui-hidden">
+        {words.timeOfDay}
+      </span>
+      <ClockInput
+        {...shared}
+        id={`${id}-time`}
+        aria-labelledby={`${label} ${id}-time-label`}
+        type="time"
+        state={halves.time}
+        onState={(time) => set({ time })}
+      />
+    </span>
+  );
+  if (!canBeEmpty) return fields;
+  return (
+    <Clearable
+      id={id}
+      labelledBy={shared["aria-labelledby"]}
+      filled={held() !== "" && !disabled && !readOnly}
+      onClear={() => {
+        waits.current = null;
+        onState("");
+        again((n) => n + 1);
+      }}
     >
       {fields}
     </Clearable>
