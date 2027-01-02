@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -21,6 +21,7 @@ import {
   outOfDate,
   testsWithoutCommand,
   withStart,
+  withTag,
   writeApp,
 } from "../src/cli.ts";
 import { sample } from "../src/drafts.ts";
@@ -32,6 +33,7 @@ import {
   startFiles,
   testPath,
 } from "../src/generate.ts";
+import { clientMeta } from "../src/meta.ts";
 import { createTestApp, ok } from "./fixtures/tasks/gen/testing.ts";
 
 const staff = loadApp("staff", "app");
@@ -87,9 +89,49 @@ test("generated app includes Hono server, browser-safe meta and React runtime", 
   assert.deepEqual(web, []);
 });
 
+test("gen/meta.ts of an app with screens has only what their client is listed for", () => {
+  const doc = structuredClone(staff) as any;
+  const client = Object.keys(doc.clients)[0]!;
+  const other = "somebody_else";
+  doc.clients[other] = { ...doc.clients[client], default_exposed: false };
+  const [view, command] = [Object.keys(doc.views)[0]!, Object.keys(doc.commands)[0]!];
+  doc.views[view].clients = [other];
+  doc.commands[command].clients = [other];
+  const meta = clientMeta(doc, client) as any;
+  assert.equal(Object.hasOwn(meta.views, view), false);
+  assert.equal(Object.hasOwn(meta.commands, command), false);
+  assert.ok(Object.hasOwn(clientMeta(doc, other).views as object, view));
+  assert.ok(Object.hasOwn(clientMeta(doc).views as object, view), "without a client, all of it");
+});
+
+test("gen/meta.ts has no enum that nothing the client is listed for is of", () => {
+  const doc = structuredClone(staff) as any;
+  const client = Object.keys(doc.clients)[0]!;
+  const [view, command] = [Object.keys(doc.views)[0]!, Object.keys(doc.commands)[0]!];
+  const { from } = doc.views[view];
+  doc.types ??= {};
+  for (const name of ["Hidden", "OfAnother", "Shown", "Asked", "Answered"]) {
+    doc.types[name] = { kind: "enum", values: [`${name}_value`] };
+  }
+  for (const name of ["Hidden", "OfAnother", "Shown"]) {
+    doc.entities[from].fields[name.toLowerCase()] = { type: name };
+  }
+  doc.views.another = { ...doc.views[view], fields: ["ofanother"], clients: ["somebody_else"] };
+  doc.views[view].fields.push("shown");
+  doc.commands[command].input = { asked: { type: "Asked" } };
+  doc.commands[command].output = { answered: { type: "Answered" } };
+  const meta = clientMeta(doc, client) as any;
+  const kept = Object.keys(meta.types);
+  for (const name of ["Shown", "Asked", "Answered"]) assert.ok(kept.includes(name), name);
+  const text = JSON.stringify(meta);
+  for (const name of ["Hidden", "OfAnother"]) assert.ok(!text.includes(name), name);
+});
+
 test("gen/meta.ts holds names and types, and no rule", () => {
   const casework = loadApp("casework", "app");
-  for (const doc of [staff, casework]) {
+  // It has errors with a condition, totals, and a service with a time zone.
+  const planner = loadApp("planner", "app");
+  for (const doc of [staff, casework, planner]) {
     const text = generate(doc).gen["gen/meta.ts"]!;
     const meta = JSON.parse(text.slice(text.indexOf("= {") + 2, text.lastIndexOf(";")));
     const keys = new Set<string>();
@@ -110,6 +152,7 @@ test("gen/meta.ts holds names and types, and no rule", () => {
       "permit",
       "forbid",
       "where",
+      "when",
       "invariants",
       "writes",
       "reads",
@@ -120,6 +163,9 @@ test("gen/meta.ts holds names and types, and no rule", () => {
       "managed_by_roles",
       "extensions",
       "op",
+      "roles",
+      "clients",
+      "auth",
     ]) {
       assert.equal(keys.has(key), false, `gen/meta.ts must not hold ${key}`);
     }
@@ -187,6 +233,145 @@ test("a handler that no longer fits its command is told, and one that does is no
     assert.deepEqual(testsWithoutCommand(out, fewer), ["test/task.create.test.ts"]);
   } finally {
     rmSync(out, { recursive: true });
+  }
+});
+
+test("what a handler raises through a file it imports is used, and what no file names is not", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    writeApp(out, generate(taskhub, { scaffold: true }));
+    const write = (path: string, text: string) => {
+      mkdirSync(join(out, path, ".."), { recursive: true });
+      writeFileSync(join(out, path), text);
+    };
+    const notes = () => handlerNotes(out, taskhub).filter((n) => n.startsWith("task.create "));
+    // The error is raised two files away, and the event in the second of them. The files import
+    // each other, which must not go on for ever.
+    write(
+      "src/handlers/task/create.ts",
+      `import type { TaskCreateHandler } from "../../../gen/types.ts";
+import {
+  addTask,
+} from "../../lib/tasks.ts";
+export const handler: TaskCreateHandler = (ctx) => addTask(ctx);
+`,
+    );
+    write(
+      "src/lib/tasks.ts",
+      `export * from './people.ts';
+export const addTask = (ctx: any) => ctx.emit("TaskCreated", {});
+`,
+    );
+    write(
+      "src/lib/people.ts",
+      `import "./tasks.ts";
+export const assignee = (ctx: any) => ctx.fail("AssigneeNotFound", "There is no such person.");
+`,
+    );
+    assert.deepEqual(notes(), []);
+
+    // A comment raises nothing, and neither does a type, or the types in gen/ that name them all.
+    write("src/lib/people.ts", `// ctx.fail("AssigneeNotFound")\nexport const nobody = 1;\n`);
+    assert.equal(notes().length, 1);
+    assert.match(notes()[0]!, /declares the error AssigneeNotFound, and .* never uses it/);
+    write("src/lib/codes.ts", `export type Code = "AssigneeNotFound";\n`);
+    write(
+      "src/lib/people.ts",
+      `import type { Code } from "./codes.ts";\nimport { handlers } from "../../gen/types.ts";\n`,
+    );
+    assert.equal(notes().length, 1);
+
+    // Nor does a comment of several lines, or one after code. An address in a text is no comment.
+    const people = (comment: string) =>
+      write("src/lib/people.ts", `${comment}\nexport const nobody = 1;\n`);
+    for (const comment of [
+      '/**\n * Is never given here:\n   ctx.fail("AssigneeNotFound", "x")\n */',
+      'const a = 1; // ctx.fail("AssigneeNotFound")',
+      'const a = /["/*]/; /* "AssigneeNotFound" */',
+    ]) {
+      people(comment);
+      assert.equal(notes().length, 1, comment);
+    }
+    for (const code of [
+      'const a = "https://x.example/*"; ctx.fail("AssigneeNotFound", "x");',
+      "const a = `//`; ctx.fail('AssigneeNotFound', 'x');",
+      'const a = /[/"]\\/\\//; ctx.fail("AssigneeNotFound", "x");',
+    ]) {
+      people(code);
+      assert.deepEqual(notes(), [], code);
+    }
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("a service that gets its first port says what src/main.ts must be given, until it is", async () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const { log, error } = console;
+  let said = "";
+  const gen = async (doc: object) => {
+    writeFileSync(join(out, "vard.json"), JSON.stringify(doc));
+    said = "";
+    console.log = console.error = (line: string) => {
+      said += `${line}\n`;
+    };
+    try {
+      assert.equal(await main(["generate", join(out, "vard.json")]), 0);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+    return said;
+  };
+  try {
+    assert.doesNotMatch(await gen(taskhub), /src\/main\.ts does not/);
+    const withPort = structuredClone(taskhub);
+    withPort.ports = { Mail: { methods: { send: { input: {}, output: {} } } } };
+    withPort.commands["task.create"].uses_ports = ["Mail"];
+    const first = await gen(withPort);
+    assert.match(first, /new: src\/ports\.ts/);
+    assert.match(
+      first,
+      /the service has the port Mail, and src\/main\.ts does not give the app any/,
+    );
+    const [, line] = /top: (import .*?;)/.exec(first)!;
+    assert.match(await gen(withPort), /src\/main\.ts does not/);
+
+    // What it says to do is what the first version of the file has when there is a port.
+    const path = join(out, "src/main.ts");
+    const own = readFileSync(path, "utf8").replace('prefix: "/api",', 'prefix: "/api",\n  ports,');
+    writeFileSync(path, `${line}\n${own}`);
+    assert.doesNotMatch(await gen(withPort), /src\/main\.ts does not/);
+    assert.ok(generate(withPort, { scaffold: true }).once["src/main.ts"]!.includes(line!));
+  } finally {
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("what git wrote with the line endings of Windows is up to date, and a new app tells git not to", () => {
+  const files = generate(taskhub, { scaffold: true });
+  const dir = mkdtempSync(join(tmpdir(), "vard-crlf-"));
+  try {
+    writeApp(dir, files);
+    assert.deepEqual(outOfDate(dir, files), []);
+    for (const path of Object.keys(files.gen)) {
+      const text = readFileSync(join(dir, path), "utf8");
+      writeFileSync(join(dir, path), text.replaceAll("\n", "\r\n"));
+    }
+    assert.deepEqual(outOfDate(dir, files), []);
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "core.autocrlf=true", ...args], { cwd: dir });
+      assert.equal(done.status, 0, String(done.stderr));
+    };
+    git("init", "-q");
+    git("add", ".");
+    rmSync(join(dir, "gen/app.ts"));
+    git("checkout", "gen/app.ts");
+    assert.equal(readFileSync(join(dir, "gen/app.ts"), "utf8"), files.gen["gen/app.ts"]);
+    // A change is still seen.
+    writeFileSync(join(dir, "gen/app.ts"), `${files.gen["gen/app.ts"]}// mine\r\n`);
+    assert.deepEqual(outOfDate(dir, files), ["gen/app.ts"]);
+  } finally {
+    rmSync(dir, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -284,6 +469,23 @@ test("a valid service whose names become one name in the generated types is refu
   );
 });
 
+test("every name that is taken in the generated types is refused, and not only Role", () => {
+  // A type that is not exported, one of TypeScript itself, one of every app, one of an entity.
+  for (const name of ["Creates", "Promise", "Actor", "TaskRow"]) {
+    const doc = structuredClone(taskhub);
+    doc.types[name] = { values: ["a"] };
+    assert.throws(
+      () => generate(doc),
+      (err: Error) =>
+        err instanceof NamesTaken &&
+        err.message.includes(
+          `Give the enum ${name} another name in the service, such as "Taskhub${name}"`,
+        ),
+      name,
+    );
+  }
+});
+
 test("a first test is written with a new handler, and is not missed later", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
@@ -329,7 +531,9 @@ test("the drafts of a new app compile, and its first tests do not fail the run",
       { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
     );
     assert.equal(run.status, 0, run.stdout);
-    assert.match(run.stdout, new RegExp(`^# todo ${Object.keys(taskhub.commands).length}$`, "m"));
+    // Two are of signing in: nothing in this service says which role a user has.
+    const todo = Object.keys(taskhub.commands).length + 2;
+    assert.match(run.stdout, new RegExp(`^# todo ${todo}$`, "m"));
     // A command that only stores its input is done: the draft of its test passes as it is.
     assert.match(run.stdout, /^ok \d+ - task\.create # TODO/m);
   } finally {
@@ -352,7 +556,13 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
   };
   try {
     assert.equal(await quiet(() => main(["new", out, "--empty"])), 0);
-    for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore"]) {
+    for (const file of [
+      "package.json",
+      "tsconfig.json",
+      "AGENTS.md",
+      ".gitignore",
+      ".gitattributes",
+    ]) {
       assert.ok(existsSync(join(out, file)), file);
     }
     assert.equal(existsSync(join(out, "service.vard.ts")), false);
@@ -408,6 +618,74 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
   }
 });
 
+test("the server goes on when a handler forgets an await", async () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out]), 0);
+    assert.equal(await main(["gen", out]), 0);
+  } finally {
+    Object.assign(console, { log, error });
+  }
+  writeFileSync(
+    join(out, handlerPath("note.create")),
+    `export const handler = (ctx) => {
+      const later = async () => {
+        await new Promise((done) => setTimeout(done, 20));
+        ctx.tx.Note.create({ title: "late" });
+      };
+      later();
+      return { note_id: ctx.tx.Note.create({ title: ctx.input.title }).id };
+    };`,
+  );
+  const server = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", join(out, "src/main.ts")],
+    { cwd: out, env: { ...process.env, PORT: "0", HOST: "127.0.0.1", VARD_DEV_AUTH: "1" } },
+  );
+  const ended = new Promise((done) => server.once("close", done));
+  let said = "";
+  for (const stream of [server.stdout, server.stderr]) {
+    stream.on("data", (data) => {
+      said += data;
+    });
+  }
+  /** Waits until the server has said it, and fails when it has ended or takes too long. */
+  const hears = async (text: RegExp) => {
+    for (const end = Date.now() + 20_000; !text.test(said); ) {
+      if (server.exitCode !== null || Date.now() > end) assert.fail(`${text} is not in:\n${said}`);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    return text.exec(said)!;
+  };
+  try {
+    const [, port] = await hears(/running at http:\/\/localhost:(\d+)/);
+    const at = `http://127.0.0.1:${port}`;
+    const { users } = (await (await fetch(`${at}/auth/development`)).json()) as any;
+    const actor = JSON.stringify({ id: users[0].id });
+    const headers = { "content-type": "application/json", "vard-dev-actor": actor };
+    const create = await fetch(`${at}/api/commands/note.create`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ title: "first" }),
+    });
+    assert.equal(create.status, 200, await create.text());
+    await hears(/uncaught[\s\S]*Error: note\.create has ended/);
+    const list = await fetch(`${at}/api/views/note.list`, { method: "POST", headers, body: "{}" });
+    const { items } = (await list.json()) as any;
+    assert.deepEqual(
+      items.map((note: any) => note.title),
+      ["first"],
+    );
+  } finally {
+    server.kill();
+    await ended;
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("vard-app new starts a small app that is whole: generated, typed and tested, with nothing left to do", async () => {
   // Inside the repository, so that the app finds the packages it imports.
   const out = mkdtempSync(join(root, "test/.new-app-My Shop "));
@@ -440,13 +718,19 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     // The handlers came with the app, so no draft of a test was written, and none is todo.
     assert.match(run.stdout, /^# todo 0$/m);
     assert.match(run.stdout, /^# fail 0$/m);
-    assert.deepEqual(readdirSync(join(out, "test")).sort(), ["app.test.ts", "note.test.ts"]);
+    assert.deepEqual(readdirSync(join(out, "test")).sort(), [
+      "app.test.ts",
+      "note.test.ts",
+      "sign-in.test.ts",
+      "user.test.ts",
+    ]);
 
     // Every command of an app is a script, and each names something that is there.
     const scripts = JSON.parse(readFileSync(join(out, "package.json"), "utf8")).scripts;
     assert.deepEqual(Object.keys(scripts), [
       "gen",
       "check",
+      "approve",
       "test",
       "test:watch",
       "typecheck",
@@ -456,6 +740,15 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
       "build",
       "start",
       "db:reset",
+      "user",
+      "production",
+      "db:create",
+      "backup",
+      "restore",
+      "release",
+      "migration",
+      "db:migrate",
+      "db:try",
     ]);
     const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
     for (const name of Object.keys(scripts)) {
@@ -482,8 +775,11 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;
     writeFileSync(join(out, "data", `${id}.db`), "");
     writeFileSync(join(out, "data", "other.db"), "");
+    // A backup is left: the file can have been the database in use.
+    const backup = `${id}.db.before-2-20270102T100000Z.db`;
+    writeFileSync(join(out, "data", backup), "");
     assert.equal(await main(["reset", out]), 0);
-    assert.deepEqual(readdirSync(join(out, "data")), ["other.db"]);
+    assert.deepEqual(readdirSync(join(out, "data")).sort(), [backup, "other.db"].sort());
     assert.equal(await main(["reset", out]), 0);
   } finally {
     Object.assign(console, { log, error });
@@ -508,4 +804,212 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   assert.equal(after.devDependencies.typescript, "^6.0.0");
   assert.ok(after.devDependencies["vard-spec"]);
   assert.ok(after.dependencies.hono);
+});
+
+test("an app started in a folder with a package.json stays on the version that made it", () => {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const pinned = `github:davidtoska/vard-app#v${version}`;
+  const after = (given: string, key = "devDependencies") =>
+    JSON.parse(withTag(JSON.stringify({ [key]: { "vard-app": given } })))[key]["vard-app"];
+  assert.equal(after("github:davidtoska/vard-app"), pinned);
+  assert.equal(after("github:davidtoska/vard-app", "dependencies"), pinned);
+  assert.equal(after("git+ssh://git@github.com/davidtoska/vard-app.git"), pinned);
+  // What somebody has chosen is theirs.
+  for (const own of ["github:davidtoska/vard-app#main", "file:../vard-app", "github:me/vard-app"]) {
+    assert.equal(after(own), own);
+  }
+});
+
+test("the name of a service is a text in the page, whatever is in it", () => {
+  const name = "R&D </title><script>alert(1)</script> &amp;";
+  const ui = JSON.parse(readFileSync(join(root, "test/fixtures/tasks/vard-ui.json"), "utf8"));
+  const tasks = JSON.parse(readFileSync(join(root, "test/fixtures/tasks/vard.json"), "utf8"));
+  tasks.service.name = name;
+  const page = generate(tasks, { ui, scaffold: true }).once["web/index.html"]!;
+  assert.match(
+    page,
+    /<title>R&amp;D &lt;\/title&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp;amp;<\/title>/,
+  );
+  // An empty PORT is no port, and the server then listens on 3000.
+  const vite = generate(tasks, { ui, scaffold: true }).once["vite.config.ts"]!;
+  assert.match(vite, /\$\{process\.env\.PORT \|\| 3000\}/);
+});
+
+test("vard-app new gives git the lines it lacks, before what is there", async () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const { log, error } = console;
+  let said = "";
+  try {
+    writeFileSync(join(out, ".gitignore"), "/node_modules\r\n!keep.db\r\n.env*");
+    writeFileSync(join(out, ".gitattributes"), "*   text=auto  eol=lf\n*.db binary\n");
+    console.log = console.error = (line = "") => {
+      said += `${line}\n`;
+    };
+    assert.equal(await main(["new", out]), 0);
+    Object.assign(console, { log, error });
+    assert.match(said, /changed: \.gitignore, with \/data\/, \/dist\/, /);
+    assert.doesNotMatch(said, /changed: \.gitattributes/);
+    assert.equal(
+      readFileSync(join(out, ".gitignore"), "utf8"),
+      "/data/\r\n/dist/\r\n*.db\r\n*.db-*\r\n*.db.*\r\n/node_modules\r\n!keep.db\r\n.env*",
+    );
+    spawnSync("git", ["init", "-q"], { cwd: out });
+    const ignored = (path: string) =>
+      spawnSync("git", ["check-ignore", "-q", path], { cwd: out }).status === 0;
+    assert.deepEqual(
+      ["data/a.db", "dist/web/index.html", "a.db-wal", ".env", "keep.db"].map(ignored),
+      [true, true, true, true, false],
+    );
+    // A group of commands can be called data, and its handlers are kept.
+    assert.equal(ignored("src/handlers/data/import.ts"), false);
+    assert.equal(ignored("src/handlers/dist/make.ts"), false);
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("service.ts is of the client that people sign in through, whatever it is called", async () => {
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  const service = (
+    clients: string,
+  ) => `import { allow, command, defineService, f } from "vard-spec";
+export default defineService({
+  service: { id: "kiosks", name: "Kiosks", version: "0.1.0" },
+  clients: { ${clients} },
+  roles: ["member"],
+  entities: [],
+  views: [],
+  commands: [
+    command("desk.open", { clients: ["desk"], access: allow.authenticated(), input: { a: f.int() } }),
+    command("robot.run", { clients: ["robot"], access: allow.authenticated(), input: { b: f.int() } }),
+  ],
+});
+`;
+  const person = (name: string) =>
+    `${name}: { label: "x", auth: "session", actor_kind: "user", default_exposed: true }`;
+  const robot =
+    'robot: { label: "x", auth: "api_key", actor_kind: "service", default_exposed: false }';
+  const names = async (clients: string) => {
+    writeFileSync(join(out, "service.vard.ts"), service(clients));
+    assert.equal(await main(["gen", out]), 0);
+    return readFileSync(join(out, "service.ts"), "utf8");
+  };
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out, "--empty"]), 0);
+    const one = await names(`${person("desk")}, ${robot}`);
+    assert.match(one, /desk\.open/);
+    assert.doesNotMatch(one, /robot\.run/);
+    // With two of them nothing says yet which one the screens are.
+    assert.match(await names(`${person("desk")}, ${person("phone")}, ${robot}`), /robot\.run/);
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("the smallest app in docs/workflow.md is whole, and an empty app is told of that one", async () => {
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  const page = readFileSync(join(root, "docs/workflow.md"), "utf8");
+  const shown = (file: string) => {
+    const from = page.indexOf("```ts\n", page.indexOf(`, \`${file}\``));
+    return page.slice(from + 6, page.indexOf("```\n", from + 6));
+  };
+  const write = (path: string, text: string) => {
+    mkdirSync(join(out, path, ".."), { recursive: true });
+    writeFileSync(join(out, path), text);
+  };
+  const quiet = async (...args: string[]) => {
+    console.log = console.error = () => {};
+    try {
+      return await main([...args, out]);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+  const compiles = () => {
+    const tsc = join(root, "node_modules/typescript/bin/tsc");
+    const done = spawnSync(process.execPath, [tsc, "--noEmit", "-p", out], { encoding: "utf8" });
+    assert.equal(done.status, 0, done.stdout);
+  };
+  try {
+    assert.equal(await quiet("new", "--empty"), 0);
+    const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
+    assert.match(guide, /"The two languages" in `node_modules\/vard-app\/docs\/workflow\.md`/);
+    assert.doesNotMatch(guide, /\bnotes? that\b|\bthe notes\b|note\.|handlers\/note/);
+
+    write("service.vard.ts", shown("service.vard.ts"));
+    assert.equal(await quiet("gen"), 0);
+    write("test/task.test.ts", shown("test/task.test.ts"));
+    write("interface.vard-ui.ts", shown("interface.vard-ui.ts"));
+    assert.equal(await quiet("gen"), 0);
+    assert.equal(await quiet("check"), 0);
+    compiles();
+    // What the guide says shows how a test is written does so in an app without the notes.
+    assert.match(
+      readFileSync(join(out, "test/app.test.ts"), "utf8"),
+      /^\/\/ .*const t = createTestApp\(\);$/m,
+    );
+    const files = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    const run = spawnSync(process.execPath, ["--test", "--test-reporter=tap", ...files], {
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    });
+    assert.equal(run.status, 0, run.stdout);
+    // The handlers are drafts that are whole.
+    assert.match(readFileSync(join(out, "src/handlers/task/create.ts"), "utf8"), /return \{/);
+
+    // In several files, as the guide says, and a function that two commands can share.
+    const before = readFileSync(join(out, "vard.json"), "utf8");
+    const screens = readFileSync(join(out, "vard-ui.json"), "utf8");
+    const service = shown("service.vard.ts");
+    const list = (name: string) =>
+      new RegExp(`\\n  ${name}: (\\[[\\s\\S]*?\\n?(?:  )?\\]),\\n(?=  \\w|\\}\\))`).exec(
+        service,
+      )![1]!;
+    const entity = /const Task = [\s\S]*?\n\}\);\n/.exec(service)![0];
+    write(
+      "service/tasks.ts",
+      `import { allow, command, entity, f, view, write } from "vard-spec";\n${entity}
+export const entities = [Task];\nexport const views = ${list("views")};\nexport const commands = ${list("commands")};\n`,
+    );
+    let whole = service
+      .replace(entity, "")
+      .replace(
+        /import .*;/,
+        'import { defineService } from "vard-spec";\nimport * as tasks from "./service/tasks.ts";',
+      );
+    for (const name of ["views", "commands"])
+      whole = whole.replace(list(name), `[...tasks.${name}]`);
+    write("service.vard.ts", whole.replace("[Task]", "[...tasks.entities]"));
+    const ui = shown("interface.vard-ui.ts");
+    const [, screen] = /screens: (\[[\s\S]*\n {2}\]),\n\}\)/.exec(ui)!;
+    const head = ui.slice(0, ui.indexOf("export default"));
+    write(
+      "interface/tasks.ts",
+      `${head.replace("./service.ts", "../service.ts")}export const tasks = ${screen};\n`,
+    );
+    write(
+      "interface.vard-ui.ts",
+      `import { interfaceFor } from "vard-ui-spec";\nimport { tasks } from "./interface/tasks.ts";\nimport { type Service, service } from "./service.ts";\nconst ui = interfaceFor<Service>(service);\n${ui.slice(ui.indexOf("export default")).replace(screen!, "[...tasks]")}`,
+    );
+    write(
+      "src/lib/tasks.ts",
+      `import type { Reads, TaskCreateContext, TaskRow } from "../../gen/types.ts";
+export const open = (tx: { Task: Reads<TaskRow> }) => tx.Task.count({ done: false });
+export const add = (tx: TaskCreateContext["tx"], title: string) => tx.Task.create({ title });
+export const both = (ctx: TaskCreateContext) => [open(ctx.tx), add(ctx.tx, "x")];
+`,
+    );
+    assert.equal(await quiet("gen"), 0);
+    compiles();
+    assert.equal(readFileSync(join(out, "vard.json"), "utf8"), before);
+    assert.equal(readFileSync(join(out, "vard-ui.json"), "utf8"), screens);
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
 });

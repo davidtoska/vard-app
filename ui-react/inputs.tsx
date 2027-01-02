@@ -1,69 +1,141 @@
 // How each type of the service is filled in. See "Types" in chapter 3 of vard-ui/1.
-import { type ComponentProps, useEffect, useRef, useState } from "react";
-import { useAllRows, useOptions, useUi } from "./context.tsx";
+import { useEffect, useRef, useState } from "react";
+import { button, useBase } from "./base.tsx";
+import {
+  AS_TYPED,
+  type Choice,
+  type Choices,
+  ComboInput,
+  nothing,
+  TYPED,
+  useSearched,
+} from "./combobox.tsx";
+import { useOptions, useRowsToChoose, useService, useTheirs, useUi } from "./context.tsx";
+import {
+  CheckList,
+  FileChooser,
+  LongText,
+  NumberInput,
+  SelectInput,
+  TickInput,
+} from "./controls.tsx";
 import {
   at,
+  blocked,
+  byShown,
   errorCode,
   errorText,
   type FieldMeta,
+  fileKinds,
+  fileName,
+  fileRefused,
   fill,
   formatBytes,
-  formatValue,
-  isLongText,
   isNothing,
+  isTags,
+  labelFields,
   lengthOf,
+  mostItems,
   needsValue,
   type Options,
+  rowLabel,
+  textShape,
   toState,
   type Uploaded,
+  under,
   viewField,
 } from "./core.ts";
-import { ICONS } from "./icons.ts";
+import { DayInput, MomentInput } from "./dates.tsx";
+import { FieldFrame, focusField } from "./frame.tsx";
+import { Picking, Tagging } from "./tags.tsx";
 
+export { button, type Emphasis, Icon } from "./base.tsx";
 export type { Options } from "./core.ts";
+export { focusField } from "./frame.tsx";
 
-export type Emphasis = "normal" | "primary" | "danger";
+/** What stays on the screen while it is asked again, and the error with its button does not. */
+const STAYS =
+  ".vui-list, .vui-detail, .vui-stat, .vui-choice-set, .vui-field, dialog, .vui-main, .vui-app";
+/** The keyboard waits here while something is asked again. */
+const WAITS = "data-waits";
 
-export const button = (emphasis: Emphasis = "normal", small = false) =>
-  `vui-button vui-${emphasis}${small ? " vui-small" : ""}`;
+/**
+ * The button that was pressed is about to go away with its error. The keyboard waits at what is
+ * around it, unless the one who was asked has moved it, and is at the next error if there is one.
+ */
+function keepKeyboard(pressed: HTMLElement) {
+  if (document.activeElement !== pressed) return;
+  const place = focusAround(pressed);
+  if (!place) return;
+  place.setAttribute(WAITS, "");
+  place.addEventListener("blur", () => place.removeAttribute(WAITS), { once: true });
+}
 
-export function Icon({ name }: { name?: string }) {
-  const path = name && Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
-  if (!path) return null;
-  return (
-    <svg className="vui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d={path} />
-    </svg>
-  );
+/** Gives the keyboard to what is around something that goes away. Gives what that is. */
+export function focusAround(goes: HTMLElement): HTMLElement | null {
+  const place = goes.closest<HTMLElement>(STAYS);
+  if (!place) return null;
+  if (!place.hasAttribute("tabindex")) {
+    place.setAttribute("tabindex", "-1");
+    place.addEventListener("blur", () => place.removeAttribute("tabindex"), { once: true });
+  }
+  place.focus({ preventScroll: true });
+  return place;
 }
 
 /**
  * An error, where the request was made. It shows `detail`, and never the code or the status.
- * `small` is an error at a field.
+ * `size="small"` is an error at a field. Inside <VardUi> it is in the words of the application too.
  */
-export function Failure(props: { error: unknown; retry?: () => void; small?: boolean }) {
-  const ui = useUi();
+export function Failure(props: {
+  error: unknown;
+  /** Tries again. */
+  onRetry?: () => void;
+  size?: "normal" | "small";
+  /** The label of a stored field on the screen, for an error that is about some of them. */
+  label?: (field: string) => string | undefined;
+  /** What could not be read, when the error alone does not say it. */
+  about?: string;
+}) {
+  const { words } = useBase();
+  const ui = useService();
   const code = errorCode(props.error);
+  const again = useRef<HTMLButtonElement>(null);
+  // The user tried again with the keyboard, and it failed once more: they can go on trying.
+  useEffect(() => {
+    const now = document.activeElement;
+    if (now?.hasAttribute(WAITS) && now.contains(again.current)) again.current?.focus();
+  }, [props.error]);
   return (
-    <div className={props.small ? "vui-field-error vui-failure" : "vui-error"} role="alert">
-      <span>{errorText(props.error, ui.words)}</span>
-      {code === "Unauthorized" && ui.onSignIn && (
-        <button type="button" className={button("normal", true)} onClick={ui.onSignIn}>
-          {ui.words.signIn}
+    <div
+      className={props.size === "small" ? "vui-field-error vui-failure" : "vui-error"}
+      role="alert"
+    >
+      <span>
+        {props.about && `${props.about} `}
+        {errorText(props.error, words, props.label, ui?.ownError)}
+      </span>
+      {code === "Unauthorized" && ui?.onSignIn && (
+        <button type="button" className={button("normal", true)} onClick={() => ui.onSignIn?.()}>
+          {words.signIn}
         </button>
       )}
-      {code !== "Unauthorized" && props.retry && (
-        <button type="button" className={button("normal", true)} onClick={props.retry}>
-          {ui.words.tryAgain}
+      {code !== "Unauthorized" && props.onRetry && (
+        <button
+          type="button"
+          ref={again}
+          className={button("normal", true)}
+          onClick={(event) => {
+            const own = event.currentTarget;
+            props.onRetry?.();
+            keepKeyboard(own);
+          }}
+        >
+          {words.tryAgain}
         </button>
       )}
     </div>
   );
-}
-
-interface Choice {
-  value: string;
-  label: string;
 }
 
 export interface InputProps {
@@ -82,42 +154,71 @@ export interface InputProps {
   /** The id of the label, for an input that is several fields. */
   labelledBy?: string;
   invalid?: boolean;
+  /**
+   * How many lines a text is filled in on, when it is not up to its limit: always one, or one
+   * unless the text that is stored has more.
+   */
+  lines?: "one" | "stored";
+  /**
+   * What was searched for and not chosen is taken away when the user leaves the field: for a
+   * filter, which has no button to send it with. Elsewhere it stays, and is an error when the
+   * form is sent.
+   */
+  restores?: boolean;
+  /** What the option that is stored is called, for one that is not among the choices any more. */
+  storedLabel?: unknown;
+  /** Says whether an option that is chosen is archived. */
+  onArchived?(archived: boolean): void;
 }
 
-/** What an input can be chosen among, and the error when it could not be read. */
-interface Choices {
-  /** `null` when the user types the value. */
-  choices: Choice[] | null;
-  loading: boolean;
-  error: unknown;
-  retry(): void;
-}
+/** The same answer as the service would give, when it has said so already. */
+const REFUSED = Object.assign(new Error("Forbidden"), { code: "Forbidden" });
+const NO_CHOICES: Choices = { ...TYPED, choices: [], retry: undefined };
 
-const TYPED: Choices = { choices: null, loading: false, error: null, retry: () => {} };
+/** Whether the rows to choose from are in a view that the service says the caller cannot use. */
+export const isClosed = ({ rights }: ReturnType<typeof useUi>, options: Options | undefined) =>
+  options !== undefined && rights.has("views", options.view) === "no";
 
 /** The choices of an input: rows of a view, the active options of a set, or the values of an enum. */
-function useChoices(field: FieldMeta, options: Options | undefined): Choices {
+export function useChoices(field: FieldMeta, options: Options | undefined): Choices {
   const ui = useUi();
-  const rows = useAllRows(options?.view, options?.params);
+  const view = options && under(ui.meta.views, options.view);
+  // A param that is `null` or unknown where the view takes none: nothing is asked, and nothing is
+  // left out of the question either.
+  const lacks = options !== undefined && blocked(view?.params ?? {}, options.params);
+  const open = isClosed(ui, options) || lacks ? undefined : options;
+  const rows = useRowsToChoose(open?.view, open?.params, open?.label);
   const set = useOptions(options ? undefined : field.choice_set);
   if (options) {
-    const shown = viewField(ui.meta.views[options.view], options.label)?.field;
-    const choices = (rows.data ?? [])
+    // A view the caller cannot use is never asked. To try again would be of no use.
+    if (isClosed(ui, options)) return { ...NO_CHOICES, error: REFUSED };
+    if (lacks) return NO_CHOICES;
+    const [first = ""] = labelFields(options.label);
+    const shown = viewField(view, first)?.field;
+    const all = rows.rows
       .filter((row) => !isNothing(at(row, options.value)))
       .map((row) => ({
-        value: String(at(row, options.value)),
-        label: formatValue(at(row, options.label), shown, ui),
+        id: String(at(row, options.value)),
+        value: at(row, first),
+        // A row whose name the caller may not read is not one without a name.
+        label: rowLabel(row, options.label, view, ui) ?? ui.words.hidden,
       }));
-    return { choices, loading: rows.loading, error: rows.error, retry: rows.retry };
+    // A view has no order of its own. Until every row is read, they are as the service gave them.
+    if (rows.done) all.sort(byShown(shown, ui.language));
+    return { ...rows, choices: all.map(({ id, label }) => ({ value: id, label })) };
   }
   if (field.choice_set) {
     const active = (set.data ?? []).filter((option) => option.active);
-    const choices = active.map((option) => ({ value: option.id, label: option.label }));
-    return { choices, loading: set.loading, error: set.error, retry: set.retry };
+    const choices = active.map(({ id, label, color }) => ({ value: id, label, color }));
+    const { loading, error, retry } = set;
+    return { choices, loading, error, done: set.data !== null, more: nothing, retry };
   }
-  if (Object.hasOwn(ui.meta.types, field.type)) {
-    const values = ui.meta.types[field.type]!.values;
-    const choices = values.map((value) => ({ value, label: ui.enumLabel(field.type, value)! }));
+  const type = under(ui.meta.types, field.type);
+  if (type) {
+    const choices = type.values.map((value) => ({
+      value,
+      label: ui.enumLabel(field.type, value)!,
+    }));
     return { ...TYPED, choices };
   }
   return TYPED;
@@ -126,7 +227,9 @@ function useChoices(field: FieldMeta, options: Options | undefined): Choices {
 function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...rest }: InputProps) {
   const ui = useUi();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useTheirs<unknown>(null);
+  const using = useRef(ui.who);
+  using.current = ui.who;
   const [refused, setRefused] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const chosen = useRef<File | null>(null);
@@ -138,13 +241,18 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
 
   const send = async (file: File | null | undefined) => {
     if (!file || !upload || busy) return;
-    // A file above the limit of the input is never sent: the user hears it before the wait.
-    const most = field.file?.max_bytes;
-    if (most !== undefined && typeof file.size === "number" && file.size > most) {
+    // A file that the input does not take is never sent: the user hears it before the wait.
+    const { accept = [], max_bytes: most } = field.file ?? {};
+    const why = fileRefused(file, accept, most);
+    if (why) {
       chosen.current = null;
       if (input.current) input.current.value = "";
       setError(null);
-      setRefused(fill(ui.words.fileTooLarge, { n: formatBytes(most, ui.language) }));
+      setRefused(
+        why === "kind"
+          ? fill(ui.words.fileWrongKind, { n: fileKinds(accept, ui.words) })
+          : fill(ui.words.fileTooLarge, { n: formatBytes(most!, ui.language) }),
+      );
       return;
     }
     setRefused(null);
@@ -153,8 +261,10 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
     onBusy?.(true);
     setError(null);
     try {
-      onChange(await ui.client.files.upload(upload.command, upload.input, file));
+      const sent = await ui.client.files.upload(upload.command, upload.input, file);
       chosen.current = null;
+      // A file is the one's who uploaded it. Someone else who is signed in by now gets none.
+      if (using.current === ui.who) onChange(sent);
     } catch (failure) {
       setError(failure ?? new Error("failed"));
     } finally {
@@ -171,12 +281,15 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
   };
   return (
     <div className="vui-file">
-      <input
+      <FileChooser
         ref={input}
         id={id}
-        type="file"
         accept={field.file?.accept.join(",")}
-        disabled={disabled || busy}
+        disabled={disabled}
+        // A field that is disabled loses the keyboard. While a file is on its way, it takes no other.
+        aria-disabled={busy || undefined}
+        onClick={(e) => busy && e.preventDefault()}
+        onDrop={(e) => busy && e.preventDefault()}
         aria-describedby={rest.describedBy}
         aria-invalid={rest.invalid || error !== null || refused !== null || undefined}
         required={needsValue(field)}
@@ -189,11 +302,11 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       )}
       {uploaded && (
         <span className="vui-uploaded">
-          {uploaded.filename}
+          {fileName(uploaded.filename)}
           <button
             type="button"
             className={button("normal", true)}
-            aria-label={`${ui.words.remove}: ${uploaded.filename}`}
+            aria-label={`${ui.words.remove}: ${fileName(uploaded.filename)}`}
             onClick={remove}
           >
             {ui.words.remove}
@@ -206,42 +319,27 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
         </span>
       )}
       {/* The file that was chosen is sent once more: the user does not have to find it again. */}
-      {error !== null && <Failure small error={error} retry={() => void send(chosen.current)} />}
+      {error !== null && (
+        <Failure
+          size="small"
+          error={error}
+          onRetry={() => {
+            // The button goes away, and the keyboard is at it.
+            input.current?.focus();
+            void send(chosen.current);
+          }}
+        />
+      )}
     </div>
   );
-}
-
-const KINDS: Record<string, { type: string; inputMode?: "numeric" | "decimal" }> = {
-  // A number is text in the field: only digits are sent, and no digit is lost on the way.
-  int: { type: "text", inputMode: "numeric" },
-  float: { type: "text", inputMode: "decimal" },
-  decimal: { type: "text", inputMode: "decimal" },
-  date: { type: "date" },
-  timestamp: { type: "datetime-local" },
-  email: { type: "email" },
-};
-
-/** What is typed as it is: nothing corrects it, and nothing makes its first letter a capital. */
-const AS_TYPED = { spellCheck: false, autoCapitalize: "none", autoCorrect: "off" } as const;
-
-/** A text of several lines. The field is as tall as its text, up to what the look allows. */
-function LongText(props: ComponentProps<"textarea">) {
-  const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const element = area.current;
-    if (!element || typeof element.scrollHeight !== "number") return;
-    element.style.height = "auto";
-    const edges = element.offsetHeight - element.clientHeight;
-    element.style.height = `${element.scrollHeight + edges}px`;
-  }, [props.value]);
-  return <textarea ref={area} rows={3} {...props} />;
 }
 
 /** One value: a field that fits its type. */
 function One(props: InputProps & { found: Choices }) {
   const { id, field, state, onChange, disabled, found } = props;
   const ui = useUi();
-  const canBeEmpty = field.optional || field.nullable || field.default !== undefined;
+  const canBeEmpty =
+    field.nullable === true || (field.optional === true && field.default === undefined);
   const shared = {
     id,
     disabled,
@@ -251,60 +349,60 @@ function One(props: InputProps & { found: Choices }) {
     "aria-required": !canBeEmpty || undefined,
   };
   const text = typeof state === "string" ? state : "";
+  const searched = useSearched(found);
+  // A field that has become one of several lines stays so: it is not swapped for another while the
+  // user takes a line break away.
+  const shape = useRef<"long" | "open" | null>(null);
+  if (props.lines !== "one") {
+    shape.current = textShape(field, state, props.lines === "stored") ?? shape.current;
+  }
 
   if (field.type === "file") return <FileInput {...props} />;
-  if (found.choices) {
-    const { choices } = found;
-    const known = choices.some((choice) => choice.value === text);
-    // An empty list of choices is only shown when there are none.
-    const unread = choices.length === 0 && (found.loading || found.error !== null);
+  if (found.choices && searched) {
     return (
-      <select
-        {...shared}
-        disabled={disabled || unread}
-        aria-busy={found.loading || undefined}
+      <ComboInput
+        id={id}
+        shared={shared}
+        found={found}
+        state={state}
+        onState={onChange}
+        canBeEmpty={canBeEmpty}
+        none={canBeEmpty}
+        restores={props.restores}
+      />
+    );
+  }
+  if (found.choices) {
+    return (
+      <SelectInput
+        shared={shared}
+        found={found}
+        choices={found.choices}
         value={text}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {canBeEmpty ? (
-          <option value="">{ui.words.none}</option>
-        ) : (
-          // Nothing is chosen yet. "Nothing" is not among the choices.
-          text === "" && <option value="" disabled hidden />
-        )}
-        {/* A value that is not among the choices stays what it is until the user chooses. */}
-        {text !== "" && !known && <option value={text}>{found.loading ? "…" : text}</option>}
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-      </select>
+        onValue={onChange}
+        canBeEmpty={canBeEmpty}
+      />
     );
   }
   if (field.type === "bool") {
-    if (!field.nullable) {
+    // A filter that nobody has answered is neither yes nor no.
+    if (!field.nullable && !props.restores) {
       const { "aria-required": _, ...rest } = shared;
-      return (
-        <input
-          {...rest}
-          type="checkbox"
-          className="vui-switch"
-          role="switch"
-          aria-checked={state === true}
-          checked={state === true}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-      );
+      return <TickInput asSwitch shared={rest} checked={state === true} onChecked={onChange} />;
     }
-    const chosen = state === true ? "true" : state === false ? "false" : "";
-    const pick = (value: string) => onChange(value === "" ? null : value === "true");
+    const answers: Choice[] = [
+      { value: "true", label: ui.words.yes },
+      { value: "false", label: ui.words.no },
+    ];
     return (
-      <select {...shared} value={chosen} onChange={(e) => pick(e.target.value)}>
-        <option value="">{ui.words.none}</option>
-        <option value="true">{ui.words.yes}</option>
-        <option value="false">{ui.words.no}</option>
-      </select>
+      <SelectInput
+        shared={shared}
+        found={TYPED}
+        choices={answers}
+        value={state === true ? "true" : state === false ? "false" : ""}
+        onValue={(value) => onChange(value === "" ? null : value === "true")}
+        canBeEmpty={canBeEmpty}
+      />
     );
   }
   if (field.type === "json") {
@@ -319,50 +417,55 @@ function One(props: InputProps & { found: Choices }) {
       />
     );
   }
-  if (isLongText(field)) {
+  if (shape.current) {
     return (
       <LongText
         {...shared}
-        className="vui-long"
+        className={shape.current === "open" ? "vui-long vui-open-text" : "vui-long"}
+        rows={shape.current === "open" ? 1 : 3}
         maxLength={field.constraints?.max_len}
         value={text}
         onChange={(e) => onChange(e.target.value)}
       />
     );
   }
-  const input = (
+  if (field.type === "date") {
+    return (
+      <DayInput
+        shared={shared}
+        state={state}
+        onState={onChange}
+        canBeEmpty={canBeEmpty}
+        patient={props.restores}
+      />
+    );
+  }
+  if (["int", "float", "decimal"].includes(field.type)) {
+    return (
+      <NumberInput shared={shared} whole={field.type === "int"} state={state} onState={onChange} />
+    );
+  }
+  if (field.type === "timestamp") {
+    return (
+      <MomentInput
+        shared={shared}
+        state={state}
+        onState={onChange}
+        canBeEmpty={canBeEmpty}
+        patient={props.restores}
+      />
+    );
+  }
+  return (
     <input
       {...shared}
-      {...(KINDS[field.type] ?? { type: "text" })}
       {...(field.type === "string" ? {} : AS_TYPED)}
+      type={field.type === "email" ? "email" : "text"}
       maxLength={field.constraints?.max_len}
       minLength={field.constraints?.min_len}
       value={text}
       onChange={(e) => onChange(e.target.value)}
     />
-  );
-  // Not every browser has a way to empty a date. A date that may be empty gets one here. The
-  // frame around the field is there also when the button is not, so that the field is the same
-  // one before and after, and keeps the keyboard.
-  const dated = field.type === "date" || field.type === "timestamp";
-  if (!dated || !canBeEmpty) return input;
-  if (text === "" || disabled) return <span className="vui-clearable">{input}</span>;
-  return (
-    <span className="vui-clearable">
-      {input}
-      <button
-        type="button"
-        id={`${id}-clear`}
-        className={button("normal", true)}
-        aria-labelledby={`${id}-clear ${props.labelledBy ?? `${id}-label`}`}
-        onClick={() => {
-          onChange("");
-          focusField(id);
-        }}
-      >
-        {ui.words.clear}
-      </button>
-    </span>
   );
 }
 
@@ -380,6 +483,11 @@ function Many(props: InputProps & { found: Choices }) {
   const { id, field, state, onChange, disabled, found } = props;
   const ui = useUi();
   const list: unknown[] = Array.isArray(state) ? state : [];
+  const searched = useSearched(found);
+  // A file that was uploaded answers later, when the list may be another one.
+  const latest = useRef(list);
+  latest.current = list;
+  const lined = useRef(false);
   const one = { ...field, array: false };
   const { keys, remove } = useKeys(list.length);
   // The keyboard goes to the value that was added, and is not lost with one that was removed.
@@ -399,27 +507,41 @@ function Many(props: InputProps & { found: Choices }) {
     "aria-describedby": props.describedBy,
     "aria-invalid": props.invalid || undefined,
   };
+  const several = {
+    id,
+    labelledBy: props.labelledBy,
+    describedBy: props.describedBy,
+    invalid: props.invalid,
+    disabled,
+    state: list,
+    onChange,
+    most: mostItems(field),
+  };
+  if (found.choices && searched) {
+    return <Picking {...several} found={found} restores={props.restores} />;
+  }
   if (found.choices) {
     const { choices } = found;
     const toggle = (value: string, on: boolean) =>
-      onChange(on ? [...list, value] : list.filter((v) => v !== value));
+      onChange(on ? [...latest.current, value] : latest.current.filter((v) => v !== value));
     // What is chosen and is not among the choices can still be seen, and taken away.
     const others = list
       .filter((value) => !choices.some((choice) => choice.value === value))
-      .map((value) => ({ value: String(value), label: found.loading ? "…" : String(value) }));
+      .map(
+        (value): Choice => ({
+          value: String(value),
+          label: found.loading ? "…" : ui.words.notAvailable,
+        }),
+      );
     return (
       <div {...group} aria-busy={found.loading || undefined}>
-        {[...choices, ...others].map((choice) => (
-          <label key={choice.value} className="vui-check">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={list.includes(choice.value)}
-              onChange={(e) => toggle(choice.value, e.target.checked)}
-            />
-            {choice.label}
-          </label>
-        ))}
+        <CheckList
+          id={id}
+          choices={[...choices, ...others]}
+          value={list}
+          onToggle={toggle}
+          disabled={disabled}
+        />
         {found.loading && choices.length === 0 && (
           <span className="vui-muted" role="status">
             {ui.words.waiting}
@@ -428,8 +550,11 @@ function Many(props: InputProps & { found: Choices }) {
       </div>
     );
   }
-  const set = (index: number, value: unknown) =>
-    onChange(list.map((v, i) => (i === index ? value : v)));
+  // Short values stand as tags. Long ones, and a text with several lines, are a field each.
+  if (list.some((item) => typeof item === "string" && /[\r\n]/.test(item))) lined.current = true;
+  if (isTags(field) && !lined.current) return <Tagging {...several} one={one} />;
+  const set = (key: number | undefined, value: unknown) =>
+    onChange(latest.current.map((v, i) => (keys[i] === key ? value : v)));
   return (
     <div {...group}>
       {list.map((item, index) => (
@@ -440,7 +565,8 @@ function Many(props: InputProps & { found: Choices }) {
             field={one}
             state={item}
             found={TYPED}
-            onChange={(value) => set(index, value)}
+            lines={props.lines ?? "stored"}
+            onChange={(value) => set(keys[index], value)}
           />
           <button
             type="button"
@@ -449,7 +575,7 @@ function Many(props: InputProps & { found: Choices }) {
             aria-label={`${ui.words.remove}: ${index + 1}`}
             onClick={() => {
               remove(index);
-              onChange(list.filter((_, i) => i !== index));
+              onChange(latest.current.filter((_, i) => i !== index));
               add.current?.focus();
             }}
           >
@@ -464,7 +590,7 @@ function Many(props: InputProps & { found: Choices }) {
         disabled={disabled}
         onClick={() => {
           added.current = true;
-          onChange([...list, toState(null, one)]);
+          onChange([...latest.current, toState(null, one)]);
         }}
       >
         {ui.words.add}
@@ -475,12 +601,34 @@ function Many(props: InputProps & { found: Choices }) {
 
 /** An input for one field of the service. Its type and limits come from the service. */
 export function ValueInput(props: InputProps) {
-  const found = useChoices(props.field, props.options);
+  const ui = useUi();
+  const choices = useChoices(props.field, props.options);
+  const { storedLabel: called } = props;
+  const found = typeof called === "string" ? { ...choices, unknown: called } : choices;
+  // Only the options that can be chosen are among the choices, when all of them are read.
+  const archived =
+    props.field.choice_set !== undefined &&
+    !props.options &&
+    found.done &&
+    found.error === null &&
+    [props.state]
+      .flat()
+      .some((id) => !isNothing(id) && !found.choices?.some((choice) => choice.value === id));
+  const { onArchived } = props;
+  const tell = useRef(onArchived);
+  tell.current = onArchived;
+  useEffect(() => tell.current?.(archived), [archived]);
   return (
     <>
       {props.field.array ? <Many {...props} found={found} /> : <One {...props} found={found} />}
       {/* Choices that could not be read must not look like a service without any. */}
-      {found.error !== null && <Failure small error={found.error} retry={found.retry} />}
+      {found.error === REFUSED ? (
+        <span className="vui-field-error" role="alert">
+          {ui.words.cannotChoose}
+        </span>
+      ) : (
+        found.error !== null && <Failure size="small" error={found.error} onRetry={found.retry} />
+      )}
     </>
   );
 }
@@ -490,72 +638,50 @@ export interface FieldProps extends Omit<InputProps, "describedBy" | "labelledBy
   help?: string;
   /** What is wrong with the value, in the words of the service or of the renderer. */
   errors?: string[];
+  /** What the user should know about the value, such as that someone else has changed it. */
+  note?: string;
   /** The errors come while the user types, and are read out when they do. */
   announce?: boolean;
+  /** Whether a value is needed, when the field alone does not say it. */
+  needed?: boolean;
 }
 
 /** How much of the limit of a text is used before the field says how much. */
 const NEAR_LIMIT = 0.8;
 
-/** An input with its label, its help and its errors, tied together for a screen reader. */
-export function Field({ label, help, errors = [], announce, ...input }: FieldProps) {
-  const { id, field } = input;
-  const ui = useUi();
-  // A text with a limit says how much of it is used when the user is near it, and not before.
-  const most = field.constraints?.max_len;
-  const typed = !field.array && !input.options && !field.choice_set && most !== undefined;
-  const length = typed && typeof input.state === "string" ? lengthOf(input.state) : 0;
-  const counted = typed && length >= most * NEAR_LIMIT && ["string", "email"].includes(field.type);
-  const ids = [
-    help ? `${id}-help` : "",
-    counted ? `${id}-count` : "",
-    errors.length ? `${id}-error` : "",
-  ].filter(Boolean);
-  // A field that must be filled in is marked for the eye by the look, and for a screen reader by
-  // `aria-required` on its input.
-  return (
-    <div className={needsValue(field) ? "vui-field vui-needed" : "vui-field"}>
-      {field.array ? (
-        <span id={`${id}-label`} className="vui-label">
-          {label}
-        </span>
-      ) : (
-        <label id={`${id}-label`} htmlFor={id}>
-          {label}
-        </label>
-      )}
-      <ValueInput
-        {...input}
-        describedBy={ids.join(" ") || undefined}
-        labelledBy={field.array ? `${id}-label` : undefined}
-        invalid={errors.length > 0}
-      />
-      {help && (
-        <span id={`${id}-help`} className="vui-muted">
-          {help}
-        </span>
-      )}
-      {counted && (
-        <span id={`${id}-count`} className="vui-muted vui-count">
-          {fill(ui.words.typed, { n: length, total: most })}
-        </span>
-      )}
-      {errors.length > 0 && (
-        <span id={`${id}-error`} className="vui-field-error" role={announce ? "alert" : undefined}>
-          {errors.map((message, index) => (
-            <span key={`${index} ${message}`}>{message}</span>
-          ))}
-        </span>
-      )}
-    </div>
-  );
+/** How much of its limit a text has used, when the user is near it, and not before. */
+export function countOf(text: unknown, most: number | undefined) {
+  if (most === undefined || typeof text !== "string") return null;
+  const n = lengthOf(text);
+  return n >= most * NEAR_LIMIT ? { n, total: most } : null;
 }
 
-/** Moves the keyboard to a field, or to the first input of a field that is several. */
-export function focusField(id: string): void {
-  const element = document.getElementById(id);
-  const target = element?.matches("input, select, textarea, button")
-    ? element
-    : element?.querySelector<HTMLElement>("input, select, textarea, button");
-  target?.focus();
+/** An input with its label, its help and its errors, tied together for a screen reader. */
+export function Field(props: FieldProps) {
+  const { label, help, errors, note, announce, needed, ...input } = props;
+  const { field } = input;
+  const typed = !field.array && !input.options && !field.choice_set;
+  const text = typed && ["string", "email"].includes(field.type) ? input.state : undefined;
+  return (
+    <FieldFrame
+      id={input.id}
+      label={label}
+      help={help}
+      errors={errors}
+      note={note}
+      counted={countOf(text, field.constraints?.max_len)}
+      needed={needed ?? needsValue(field)}
+      several={field.array}
+      announce={announce}
+    >
+      {({ labelledBy, describedBy, invalid }) => (
+        <ValueInput
+          {...input}
+          describedBy={describedBy}
+          labelledBy={field.array ? labelledBy : undefined}
+          invalid={invalid}
+        />
+      )}
+    </FieldFrame>
+  );
 }

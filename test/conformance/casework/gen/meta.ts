@@ -12,6 +12,7 @@ export interface MetaField {
     max_len?: number;
     min?: number | string;
     max?: number | string;
+    max_items?: number;
     pattern?: string;
   };
   choice_set?: string;
@@ -19,6 +20,8 @@ export interface MetaField {
   file?: { accept: string[]; max_bytes: number };
   description?: string;
   guarded?: boolean;
+  /** The field is a total of the rows behind it, and not a field of the entity. */
+  total?: "count" | "sum";
 }
 
 export interface MetaInclude {
@@ -27,16 +30,21 @@ export interface MetaInclude {
   choice_set?: string;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The totals of all its rows together: one object, which is always there, and not a list. */
+  single?: boolean;
+  /** The most rows a relation to many brings along. With as many as this, there may be more. */
+  limit?: number;
 }
 
 export interface MetaView {
   description?: string;
-  clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
   params: Record<string, MetaField>;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The view gives the totals of all its rows together: always one item. */
+  single?: boolean;
   sort_by: string[];
   count: boolean;
   default_limit?: number;
@@ -45,7 +53,6 @@ export interface MetaView {
 
 export interface MetaCommand {
   description?: string;
-  clients: string[];
   input: Record<string, MetaField>;
   output: Record<string, MetaField>;
   /** The command's own error codes, and their HTTP status. */
@@ -56,18 +63,23 @@ export interface MetaCommand {
 
 export interface ServiceMeta {
   format: string;
-  service: { id: string; name: string; version: string; description?: string };
-  clients: Record<string, { label: string; auth: string; actor_kind: string }>;
-  roles: string[];
+  service: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+    time_zone?: string;
+  };
   types: Record<string, { values: string[]; description?: string }>;
-  choice_sets: Record<string, { clients: string[]; description?: string }>;
+  choice_sets: Record<string, { description?: string }>;
   views: Record<string, MetaView>;
   commands: Record<string, MetaCommand>;
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
- * browser. It holds no rule about who may read or change what, and no field that no view returns.
+ * browser. It does not say who may read or change what: ask the service, with `client.caller()`. It
+ * has no field that no view returns.
  */
 export const serviceMeta: ServiceMeta = {
   "format": "vard/1",
@@ -77,27 +89,6 @@ export const serviceMeta: ServiceMeta = {
     "version": "1.0.0",
     "description": "Anyone can report a case. Photos are only for those who work on it."
   },
-  "clients": {
-    "web": {
-      "label": "Web",
-      "auth": "session",
-      "actor_kind": "user"
-    },
-    "public": {
-      "label": "Public site",
-      "auth": "none",
-      "actor_kind": "anonymous"
-    },
-    "assistant": {
-      "label": "AI assistant",
-      "auth": "api_key",
-      "actor_kind": "agent"
-    }
-  },
-  "roles": [
-    "member",
-    "caseworker"
-  ],
   "types": {
     "CaseStatus": {
       "values": [
@@ -107,19 +98,10 @@ export const serviceMeta: ServiceMeta = {
     }
   },
   "choice_sets": {
-    "case_category": {
-      "clients": [
-        "web"
-      ]
-    }
+    "case_category": {}
   },
   "views": {
     "case.list": {
-      "clients": [
-        "web",
-        "public",
-        "assistant"
-      ],
       "entity": "Case",
       "params": {
         "status": {
@@ -181,9 +163,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "photo.list": {
-      "clients": [
-        "web"
-      ],
       "entity": "CasePhoto",
       "params": {},
       "fields": {
@@ -213,10 +192,6 @@ export const serviceMeta: ServiceMeta = {
   },
   "commands": {
     "case.report": {
-      "clients": [
-        "web",
-        "public"
-      ],
       "input": {
         "title": {
           "type": "string",
@@ -241,9 +216,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "none"
     },
     "case.addPhoto": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "case_id": {
           "type": "uuid"
@@ -275,9 +247,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "case.close": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "case_id": {
           "type": "uuid"
@@ -300,9 +269,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "case.addNote": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "case_id": {
           "type": "uuid"
@@ -320,9 +286,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "case.delete": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "case_id": {
           "type": "uuid"
@@ -336,12 +299,23 @@ export const serviceMeta: ServiceMeta = {
         "by": "case_id"
       }
     },
+    "user.delete": {
+      "description": "The cases of the user stay, without an owner.",
+      "input": {
+        "user_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "idempotency": "none",
+      "target": {
+        "entity": "User",
+        "by": "user_id"
+      }
+    },
     "case.flag": {
       "description": "Anyone signed in can raise the priority of a case, even one they cannot read.",
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "input": {
         "case_id": {
           "type": "uuid"

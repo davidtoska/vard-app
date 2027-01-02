@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS "_vard_files" (
   "content_type" TEXT NOT NULL,
   "size" INTEGER NOT NULL,
   "owner_id" TEXT,
+  "client" TEXT,
   "command" TEXT,
   "input" TEXT,
   "attached" INTEGER NOT NULL DEFAULT 0,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS "_vard_events" (
   "created_at" TEXT NOT NULL,
   "delivered_at" TEXT
 ) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_events_waiting" ON "_vard_events" ("seq") WHERE "delivered_at" IS NULL;
 
 CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "slot" TEXT PRIMARY KEY,
@@ -39,6 +41,67 @@ CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "created_at" TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "_vard_replies_created_at" ON "_vard_replies" ("created_at");
+
+-- The last time that each job has run for: see system.ts. It is set in the transaction of the
+-- command, so that a time is done by one process, once, and not at all when the command fails.
+CREATE TABLE IF NOT EXISTS "_vard_schedule" (
+  "name" TEXT PRIMARY KEY,
+  "plan" TEXT NOT NULL,
+  "slot" TEXT NOT NULL
+) STRICT;
+
+-- What the tables were made from. Rows are only added: the last one is the database as it is.
+CREATE TABLE IF NOT EXISTS "_vard_schema" (
+  "generation" INTEGER PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "release" INTEGER NOT NULL,
+  "service" TEXT NOT NULL,
+  "migrations" TEXT NOT NULL,
+  "steps" TEXT NOT NULL,
+  "backup" TEXT,
+  "made_by" TEXT NOT NULL,
+  "applied_at" TEXT NOT NULL
+) STRICT;
+
+-- What is known about the database file itself, such as that it has been used in production.
+CREATE TABLE IF NOT EXISTS "_vard_meta" (
+  "key" TEXT PRIMARY KEY,
+  "value" TEXT NOT NULL
+) STRICT;
+
+-- Signing in: see docs/signing-in.md of vard-app. No view, command or handler can reach these.
+-- A password, a session and a link are only here as hashes.
+CREATE TABLE IF NOT EXISTS "_vard_auth_accounts" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "login" TEXT NOT NULL UNIQUE,
+  "password" TEXT,
+  "closed_at" TEXT,
+  "created_at" TEXT NOT NULL,
+  "password_changed_at" TEXT
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_sessions" (
+  "token_hash" TEXT PRIMARY KEY,
+  "user_id" TEXT NOT NULL REFERENCES "User" ("id") ON DELETE CASCADE,
+  "provider" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "seen_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_auth_sessions_user" ON "_vard_auth_sessions" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_links" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "token_hash" TEXT NOT NULL UNIQUE,
+  "created_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_attempts" (
+  "key" TEXT PRIMARY KEY,
+  "count" INTEGER NOT NULL,
+  "until" TEXT NOT NULL
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS "User" (
   "id" TEXT PRIMARY KEY,

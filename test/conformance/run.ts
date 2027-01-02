@@ -3,10 +3,11 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { runSuite } from "vard-format/conformance/runner.js";
 import * as casework from "./casework/gen/app.ts";
+import * as planner from "./planner/gen/app.ts";
 import * as staff from "./staff/gen/app.ts";
 
-// Both apps are generated from the documents of the standard. Their handlers are in src/handlers.
-const APPS = { staff, casework };
+// The apps are generated from the documents of the standard. Their handlers are in src/handlers.
+const APPS = { staff, casework, planner };
 
 export async function runConformance(only?: string) {
   const results = [];

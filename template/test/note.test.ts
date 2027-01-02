@@ -9,7 +9,7 @@ import { createTestApp, failed, ok } from "../gen/testing.ts";
 function start() {
   const t = createTestApp();
   const person = (name: string, role: "member" | "admin") => {
-    const user = t.seed("User", { name, email: `${name.toLowerCase()}@example.com` });
+    const user = t.seed("User", { name, email: `${name.toLowerCase()}@example.com`, role });
     return t.as({ id: user.id, role, client: "web" });
   };
   return {

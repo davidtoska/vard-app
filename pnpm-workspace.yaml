@@ -1,3 +1,3 @@
 onlyBuiltDependencies:
-  - "vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7"
-  - "vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435"
+  - "vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/9b4087fe7e986964e17584eaebb18479e4523c8d"
+  - "vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/6473dc364c1eb55b8c5b5a182c67848fd7846ef2"

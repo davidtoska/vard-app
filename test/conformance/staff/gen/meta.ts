@@ -12,6 +12,7 @@ export interface MetaField {
     max_len?: number;
     min?: number | string;
     max?: number | string;
+    max_items?: number;
     pattern?: string;
   };
   choice_set?: string;
@@ -19,6 +20,8 @@ export interface MetaField {
   file?: { accept: string[]; max_bytes: number };
   description?: string;
   guarded?: boolean;
+  /** The field is a total of the rows behind it, and not a field of the entity. */
+  total?: "count" | "sum";
 }
 
 export interface MetaInclude {
@@ -27,16 +30,21 @@ export interface MetaInclude {
   choice_set?: string;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The totals of all its rows together: one object, which is always there, and not a list. */
+  single?: boolean;
+  /** The most rows a relation to many brings along. With as many as this, there may be more. */
+  limit?: number;
 }
 
 export interface MetaView {
   description?: string;
-  clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
   params: Record<string, MetaField>;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The view gives the totals of all its rows together: always one item. */
+  single?: boolean;
   sort_by: string[];
   count: boolean;
   default_limit?: number;
@@ -45,7 +53,6 @@ export interface MetaView {
 
 export interface MetaCommand {
   description?: string;
-  clients: string[];
   input: Record<string, MetaField>;
   output: Record<string, MetaField>;
   /** The command's own error codes, and their HTTP status. */
@@ -56,18 +63,23 @@ export interface MetaCommand {
 
 export interface ServiceMeta {
   format: string;
-  service: { id: string; name: string; version: string; description?: string };
-  clients: Record<string, { label: string; auth: string; actor_kind: string }>;
-  roles: string[];
+  service: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+    time_zone?: string;
+  };
   types: Record<string, { values: string[]; description?: string }>;
-  choice_sets: Record<string, { clients: string[]; description?: string }>;
+  choice_sets: Record<string, { description?: string }>;
   views: Record<string, MetaView>;
   commands: Record<string, MetaCommand>;
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
- * browser. It holds no rule about who may read or change what, and no field that no view returns.
+ * browser. It does not say who may read or change what: ask the service, with `client.caller()`. It
+ * has no field that no view returns.
  */
 export const serviceMeta: ServiceMeta = {
   "format": "vard/1",
@@ -77,30 +89,10 @@ export const serviceMeta: ServiceMeta = {
     "version": "1.0.0",
     "description": "Employees can see their own salary, but only HR can change it."
   },
-  "clients": {
-    "web": {
-      "label": "Web",
-      "auth": "session",
-      "actor_kind": "user"
-    },
-    "assistant": {
-      "label": "AI assistant",
-      "auth": "api_key",
-      "actor_kind": "agent"
-    }
-  },
-  "roles": [
-    "employee",
-    "hr"
-  ],
   "types": {},
   "choice_sets": {},
   "views": {
     "employee.list": {
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "entity": "Employee",
       "params": {
         "department_id": {
@@ -183,9 +175,6 @@ export const serviceMeta: ServiceMeta = {
       "max_limit": 20
     },
     "employee.me": {
-      "clients": [
-        "web"
-      ],
       "entity": "Employee",
       "params": {},
       "fields": {
@@ -252,9 +241,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "employee.notTitled": {
       "description": "A null title is unknown, so it is neither equal nor different.",
-      "clients": [
-        "web"
-      ],
       "entity": "Employee",
       "params": {
         "title": {
@@ -277,9 +263,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "employee.wellPaidPeers": {
       "description": "The exists filter only sees what the caller may read.",
-      "clients": [
-        "web"
-      ],
       "entity": "Department",
       "params": {
         "min_salary": {
@@ -302,9 +285,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "department.list": {
-      "clients": [
-        "web"
-      ],
       "entity": "Department",
       "params": {},
       "fields": {
@@ -342,7 +322,8 @@ export const serviceMeta: ServiceMeta = {
               },
               "guarded": true
             }
-          }
+          },
+          "limit": 2
         }
       },
       "sort_by": [
@@ -351,9 +332,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "payslip.list": {
-      "clients": [
-        "web"
-      ],
       "entity": "Payslip",
       "params": {},
       "fields": {
@@ -373,12 +351,10 @@ export const serviceMeta: ServiceMeta = {
   },
   "commands": {
     "employee.updateProfile": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Employee"
         },
         "phone": {
           "type": "string",
@@ -405,9 +381,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "employee.changeSalary": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -438,15 +411,14 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "employee.hire": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "user_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "User"
         },
         "department_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Department"
         },
         "name": {
           "type": "string",
@@ -483,9 +455,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "optional"
     },
     "department.rename": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "code": {
           "type": "string"
@@ -504,9 +473,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.overreach": {
       "description": "The handler writes a field that is not listed in writes.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -522,9 +488,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.createOutsideWrites": {
       "description": "The handler creates a row, but writes only allows updates.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -540,9 +503,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.setTitle": {
       "description": "The input has no limits, so only the entity's own limits protect the row.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -561,9 +521,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "probe.failAfterWrite": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -580,9 +537,21 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "probe.undeclaredError": {
-      "clients": [
-        "web"
-      ],
+      "input": {
+        "employee_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "idempotency": "none",
+      "target": {
+        "entity": "Employee",
+        "by": "employee_id"
+      }
+    },
+    "probe.wrongPayload": {
+      "description": "The handler emits an event with a payload that does not fit the event.",
       "input": {
         "employee_id": {
           "type": "uuid"
@@ -598,10 +567,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.values": {
       "description": "Gives the values back in canonical form.",
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "input": {
         "a_uuid": {
           "type": "uuid",

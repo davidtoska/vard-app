@@ -758,7 +758,8 @@
       "idempotency": "none",
       "input": {
         "employee_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Employee"
         },
         "phone": {
           "type": "string",
@@ -878,10 +879,12 @@
       "idempotency": "optional",
       "input": {
         "user_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "User"
         },
         "department_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Department"
         },
         "name": {
           "type": "string",
@@ -1184,6 +1187,49 @@
         }
       },
       "emits": []
+    },
+    "probe.wrongPayload": {
+      "access": {
+        "permit": [
+          {
+            "op": "eq",
+            "left": {
+              "var": "actor.role"
+            },
+            "right": {
+              "lit": "hr"
+            }
+          }
+        ],
+        "forbid": []
+      },
+      "clients": [
+        "web"
+      ],
+      "idempotency": "none",
+      "input": {
+        "employee_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "target": {
+        "entity": "Employee",
+        "by": "employee_id"
+      },
+      "reads": [],
+      "writes": {
+        "Employee": {
+          "update": [
+            "title"
+          ]
+        }
+      },
+      "emits": [
+        "SalaryChanged"
+      ],
+      "description": "The handler emits an event with a payload that does not fit the event."
     },
     "probe.values": {
       "access": {

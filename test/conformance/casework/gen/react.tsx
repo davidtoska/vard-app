@@ -159,11 +159,16 @@ export function useVardView<V extends ViewName>(
   const reqIdRef = useRef(0);
   const hasDataRef = useRef(false);
   hasDataRef.current = data !== null;
+  // A page is running, and whether the first page is the one the next pages belong to.
+  const runningRef = useRef(false);
+  const freshRef = useRef(false);
 
   const fetchPage = useCallback(
     async (cursor?: string, append = false): Promise<ViewPage<V> | null> => {
       if (!enabled) return null;
       const reqId = ++reqIdRef.current;
+      runningRef.current = true;
+      if (!append) freshRef.current = false;
       if (append) setLoadingMore(true);
       else if (hasDataRef.current) setRefreshing(true);
       else setLoading(true);
@@ -176,6 +181,7 @@ export function useVardView<V extends ViewName>(
         const view = client.view as (name: V, body: ViewRequest<V>) => Promise<ViewPage<V>>;
         const page = await view(name, payload as ViewRequest<V>);
         if (reqId !== reqIdRef.current) return null;
+        if (!append) freshRef.current = true;
         setData((prev) =>
           append && prev
             ? { items: [...prev.items, ...page.items], page_info: page.page_info }
@@ -188,6 +194,7 @@ export function useVardView<V extends ViewName>(
         return null;
       } finally {
         if (reqId === reqIdRef.current) {
+          runningRef.current = false;
           setLoading(false);
           setRefreshing(false);
           setLoadingMore(false);
@@ -210,10 +217,12 @@ export function useVardView<V extends ViewName>(
 
   const refetch = useCallback(() => fetchPage(), [fetchPage]);
   const nextCursor = data?.page_info.next_cursor ?? null;
-  const loadMore = useCallback(
-    () => (nextCursor ? fetchPage(nextCursor, true) : Promise.resolve(null)),
-    [fetchPage, nextCursor],
-  );
+  // One page at a time: a next page never takes the place of the first one that is on its way. When
+  // the first page could not be read again, it is out of date, and is what is asked for.
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || runningRef.current) return null;
+    return freshRef.current ? fetchPage(nextCursor, true) : fetchPage();
+  }, [fetchPage, nextCursor]);
 
   return {
     data,

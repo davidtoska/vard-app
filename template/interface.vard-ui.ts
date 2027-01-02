@@ -10,7 +10,10 @@ export default ui.define({
   interface: { id: "starter_web", name: "Starter", version: "0.1.0" },
   client: "web",
   languages: ["en"],
-  navigation: [{ screen: "notes", label: { en: "Notes" }, icon: "list" }],
+  navigation: [
+    { screen: "notes", label: { en: "Notes" }, icon: "list" },
+    { screen: "users", label: { en: "Users" }, icon: "users" },
+  ],
   screens: [
     screen("notes", {
       title: { en: "Notes" },
@@ -50,6 +53,48 @@ export default ui.define({
           ],
           submit: { en: "Add" },
           emphasis: "primary",
+        }),
+      ]),
+    }),
+    // The users. To let one of them sign in, an admin invites them in Accounts, at the top.
+    screen("users", {
+      title: { en: "Users" },
+      show: group([
+        ui.list("user.list", {
+          columns: [
+            { field: "name", label: { en: "Name" } },
+            { field: "email", label: { en: "Email" } },
+            { field: "role", label: { en: "Role" } },
+          ],
+          sort: ["name"],
+          rowActions: [
+            ui.action("user.setRole", {
+              label: { en: "Make admin" },
+              confirm: { en: "Let this user see and change everything?" },
+              values: {
+                user_id: field("id"),
+                expected_version: field("version"),
+                role: fixed("admin"),
+              },
+            }),
+            ui.action("user.setRole", {
+              label: { en: "Make member" },
+              values: {
+                user_id: field("id"),
+                expected_version: field("version"),
+                role: fixed("member"),
+              },
+            }),
+          ],
+        }),
+        ui.form("user.create", {
+          title: { en: "New user" },
+          fields: [
+            { input: "name", label: { en: "Name" } },
+            { input: "email", label: { en: "Email" } },
+            { input: "role", label: { en: "Role" } },
+          ],
+          submit: { en: "Add" },
         }),
       ]),
     }),

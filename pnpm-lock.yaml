@@ -9,17 +9,17 @@ importers:
   .:
     dependencies:
       vard-format:
-        specifier: github:davidtoska/vard-format#v0.3.0
-        version: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+        specifier: github:davidtoska/vard-format#v0.4.0
+        version: https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532
       vard-spec:
-        specifier: github:davidtoska/vard-spec#v0.3.0
-        version: https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7
+        specifier: github:davidtoska/vard-spec#v0.4.0
+        version: https://codeload.github.com/davidtoska/vard-spec/tar.gz/9b4087fe7e986964e17584eaebb18479e4523c8d
       vard-ui-format:
-        specifier: github:davidtoska/vard-ui-format#v0.2.0
-        version: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074
+        specifier: github:davidtoska/vard-ui-format#v0.3.0
+        version: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/f76a498c4a00430fc53cdf022e2c1d0ed632477c
       vard-ui-spec:
-        specifier: github:davidtoska/vard-ui-spec#v0.2.0
-        version: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435
+        specifier: github:davidtoska/vard-ui-spec#v0.3.0
+        version: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/6473dc364c1eb55b8c5b5a182c67848fd7846ef2
     devDependencies:
       '@biomejs/biome':
         specifier: 2.6.12
@@ -546,25 +546,25 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
-  vard-format@https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864:
-    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864}
-    version: 0.3.0
+  vard-format@https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532:
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532}
+    version: 0.4.0
     engines: {node: '>=22'}
 
-  vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7:
-    resolution: {gitHosted: true, integrity: sha512-r7N7imlD0LOdyPTN+ARomjsfnUrt52vvzp1Tae9r29sm5LkKS3A/7q830+SB9xcZPb4HuwUR+NRp3Vd489A+vw==, tarball: https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7}
-    version: 0.3.0
+  vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/9b4087fe7e986964e17584eaebb18479e4523c8d:
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-spec/tar.gz/9b4087fe7e986964e17584eaebb18479e4523c8d}
+    version: 0.4.0
     engines: {node: '>=22.18'}
     hasBin: true
 
-  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074:
-    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074}
-    version: 0.2.0
+  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/f76a498c4a00430fc53cdf022e2c1d0ed632477c:
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/f76a498c4a00430fc53cdf022e2c1d0ed632477c}
+    version: 0.3.0
     engines: {node: '>=22'}
 
-  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435:
-    resolution: {gitHosted: true, integrity: sha512-O+ABKQtteX1JMKoieiwZhU3ORl5ZO32X4HxYj1lLsCFmvxX44N5UkMKtCXFbybLvuOuRBx4pma10PPdEN7wVzg==, tarball: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435}
-    version: 0.2.0
+  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/6473dc364c1eb55b8c5b5a182c67848fd7846ef2:
+    resolution: {gitHosted: true, integrity: sha512-WEF+XBv4xAzC/WjRPPYj+5z/Q5osKEDWJyD5nJK6S9JtciHZkg3mL31T3v5heNsb5aPwgyX0m5tz1thst1Gg6g==, tarball: https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/6473dc364c1eb55b8c5b5a182c67848fd7846ef2}
+    version: 0.3.0
     engines: {node: '>=22.18'}
     hasBin: true
 
@@ -935,20 +935,20 @@ snapshots:
 
   undici-types@6.21.0: {}
 
-  vard-format@https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864: {}
+  vard-format@https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532: {}
 
-  vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/10c2729b809684f4e11a3a04dce029b7408c61b7:
+  vard-spec@https://codeload.github.com/davidtoska/vard-spec/tar.gz/9b4087fe7e986964e17584eaebb18479e4523c8d:
     dependencies:
-      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532
 
-  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074:
+  vard-ui-format@https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/f76a498c4a00430fc53cdf022e2c1d0ed632477c:
     dependencies:
-      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
+      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532
 
-  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/d2a88697c2ada4131022e50c9218512206331435:
+  vard-ui-spec@https://codeload.github.com/davidtoska/vard-ui-spec/tar.gz/6473dc364c1eb55b8c5b5a182c67848fd7846ef2:
     dependencies:
-      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/98fd8c1388721f04eee6756b96644480d046c864
-      vard-ui-format: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/a8bcece02de488545a1cccda8ab66cd288da5074
+      vard-format: https://codeload.github.com/davidtoska/vard-format/tar.gz/679ba868ef6a5888c534e783463977a992336532
+      vard-ui-format: https://codeload.github.com/davidtoska/vard-ui-format/tar.gz/f76a498c4a00430fc53cdf022e2c1d0ed632477c
 
   vite@8.4.6(@types/node@22.20.8):
     dependencies:

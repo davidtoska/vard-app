@@ -1,6 +1,6 @@
 {
   "name": "vard-app",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "From an idea to an application: a Node.js server on SQLite with screens in React, generated from a vard/1 service and a vard-ui/1 interface.",
   "license": "MIT",
@@ -18,6 +18,7 @@
     "vard-app": "./dist/src/bin.js"
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "runtime",
     "ui-react",
@@ -34,13 +35,14 @@
     "gen": "node scripts/gen-all.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "conformance": "node --disable-warning=ExperimentalWarning test/conformance/run.ts",
+    "release:check": "node scripts/release-check.ts",
     "check": "pnpm gen --check && pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
-    "vard-format": "github:davidtoska/vard-format#v0.3.0",
-    "vard-spec": "github:davidtoska/vard-spec#v0.3.0",
-    "vard-ui-format": "github:davidtoska/vard-ui-format#v0.2.0",
-    "vard-ui-spec": "github:davidtoska/vard-ui-spec#v0.2.0"
+    "vard-format": "github:davidtoska/vard-format#v0.4.0",
+    "vard-spec": "github:davidtoska/vard-spec#v0.4.0",
+    "vard-ui-format": "github:davidtoska/vard-ui-format#v0.3.0",
+    "vard-ui-spec": "github:davidtoska/vard-ui-spec#v0.3.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
