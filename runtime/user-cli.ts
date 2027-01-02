@@ -36,7 +36,8 @@ const USAGE = `npm run user: who can sign in
   a way that only the user reads. No password is ever given here.
 
   The database is the one that DATABASE names, or data/<service id>.db, and the link begins with
-  PUBLIC_URL: give both the values that the server has. It can run while the server does.
+  PUBLIC_URL: give both the values that the server has. Without PUBLIC_URL it is for this machine,
+  and the port that PORT names. It can run while the server does.
 
 Exit codes: 0 = fine, 1 = refused, 2 = wrong use.
 `;
@@ -115,6 +116,27 @@ const noPorts = (doc: Doc) =>
     ]),
   );
 
+/** Where the server for development is, on this machine: the port is the one it has too. */
+function here(): string {
+  const port = Number(process.env.PORT || 3000);
+  return `http://localhost:${Number.isInteger(port) && port > 0 && port < 65_536 ? port : 3000}`;
+}
+
+/** What a new User has that only one may have. When it is their email, they are there already. */
+function alreadyThere(rt: Runtime, email: unknown, login: string): Refused | null {
+  if (typeof email !== "string") return null;
+  const user = rt.get(`SELECT "id" FROM "User" WHERE "email" = :email`, { email });
+  if (!user) return null;
+  const account = rt.get(`SELECT "login" FROM "_vard_auth_accounts" WHERE "user_id" = :id`, {
+    id: user.id,
+  });
+  return new Refused(
+    account
+      ? `There is a User with this email already, who signs in as ${account.login}. For a new password: npm run user link ${account.login}`
+      : `There is a User with this email already, without an account. To give them one: npm run user invite ${login} id=${user.id}`,
+  );
+}
+
 export async function userCommand({ doc, root, made_by, args }: Command): Promise<number> {
   const [command, login, ...rest] = args;
   try {
@@ -135,7 +157,8 @@ export async function userCommand({ doc, root, made_by, args }: Command): Promis
       throw new WrongUse(`That is not how ${command} is written.`);
     }
     const publicUrl = process.env.PUBLIC_URL;
-    const { origin } = publicAddress(publicUrl, process.env.NODE_ENV === "production");
+    const production = process.env.NODE_ENV === "production";
+    const { origin } = publicAddress(publicUrl || (production ? undefined : here()), production);
     const file = resolve(process.env.DATABASE ?? `data/${doc.service.id}.db`);
     if (!existsSync(file) || statSync(file).size === 0) {
       // A server in production refuses to start where there is none, and does not make it.
@@ -227,7 +250,13 @@ function run(rt: Runtime, command: string, given = "", rest: string[] = []): Don
       now: rt.now(),
     };
     const values = userValues(doc, given, rest);
-    const user = insertRow(rt, caller, "User", values);
+    let user: ReturnType<typeof insertRow>;
+    try {
+      user = insertRow(rt, caller, "User", values);
+    } catch (err) {
+      const taken = err instanceof Problem && err.code === "UniqueConflict";
+      throw (taken && alreadyThere(rt, values.email, login)) || err;
+    }
     const link = makeLink(rt, user.id, login);
     return { said: [`Added ${login}: ${shown(user, login)}`], link };
   }

@@ -64,10 +64,12 @@ import {
   withRules,
   withService,
 } from "./review.ts";
+import { PACKAGE } from "./self.ts";
 import { peopleClients, ROLE_DRAFT } from "./sign-in.ts";
 import { withoutComments } from "./source.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
+import { guideNotes, librariesDiffer, upgradeNotes } from "./upgrade.ts";
 
 const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite with screens in React
 
@@ -88,7 +90,8 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
                             Whether the app is fit for others to use: looks at the code, and
                             starts the app in production mode on an empty database.
                             --url <address>: also looks at a server that runs there.
-                            --files: writes the Dockerfile, the CI and the scripts it lacks.
+                            --files: writes the Dockerfile, the CI and the scripts it lacks,
+                            and the guide of this version beside an older AGENTS.md.
 
   In an app these are scripts of package.json: npm run gen, check, approve, dev, db:reset
   and production.
@@ -385,6 +388,7 @@ function generateFrom(run: Run): number {
       ...signInNotes(out),
       ...viteNotes(out),
       ...serverNotes(out),
+      ...guideNotes(out),
     ]) {
       console.error(`warning: ${note}`);
     }
@@ -602,6 +606,11 @@ async function flow(args: string[], check: boolean): Promise<number> {
     );
     return 2;
   }
+  const differ = librariesDiffer(dir);
+  if (differ !== null) {
+    console.error(differ);
+    return 1;
+  }
   const only = check ? ["--check"] : [];
   const run = (name: "vard-spec" | "vard-ui-spec", ...step: string[]) =>
     spawnSync(process.execPath, [languageCli(name, dir), ...step, ...only], {
@@ -609,6 +618,8 @@ async function flow(args: string[], check: boolean): Promise<number> {
       stdio: "inherit",
     }).status ?? 1;
   const document = join(dir, "vard.json");
+  // Only an older version leaves gen/ without the file that says who approved it.
+  const older = !existsSync(join(dir, REVIEW_FILE)) && existsSync(join(dir, "gen/vard.json"));
   let review: ReturnType<typeof reviewOf>;
   try {
     // The service as it was last generated. vard.json can be of a run that failed.
@@ -630,6 +641,7 @@ async function flow(args: string[], check: boolean): Promise<number> {
   const kept = isKept(dir, review);
   const about = aboutReview(dir, review);
   if (about) console.error(about);
+  if (older && !review.lost) for (const note of upgradeNotes(service)) console.error(note);
   if (!check) keepReview(dir, review);
   sayWaiting(dir, review.waiting, service, check);
   if (check && !kept) {
@@ -873,6 +885,21 @@ export function withStart(existing: string, start: string): string {
   return `${JSON.stringify(have, null, 2)}\n`;
 }
 
+/**
+ * "npm install github:davidtoska/vard-app" writes the package without a version, and the next
+ * install would take whatever is there then. The app stays on the one that made it.
+ */
+export function withTag(manifest: string): string {
+  const have = JSON.parse(manifest);
+  const plain =
+    /^(github:|git\+(ssh|https):\/\/(git@)?github\.com\/)?davidtoska\/vard-app(\.git)?$/;
+  for (const key of ["dependencies", "devDependencies"]) {
+    if (!plain.test(have[key]?.["vard-app"] ?? "")) continue;
+    have[key]["vard-app"] = `github:davidtoska/vard-app#v${PACKAGE.version}`;
+  }
+  return `${JSON.stringify(have, null, 2)}\n`;
+}
+
 /** Starts an app: the packages it needs, a guide, and a small app that runs to change from. */
 function newApp(args: string[]): number {
   const empty = args.includes("--empty");
@@ -899,7 +926,8 @@ function newApp(args: string[]): number {
   // A package.json that is there, as after "npm init", keeps what it has and gets what it lacks.
   const manifest = join(dir, "package.json");
   if (existsSync(manifest)) {
-    writeFileSync(manifest, withStart(readFileSync(manifest, "utf8"), files["package.json"]!));
+    const text = withStart(readFileSync(manifest, "utf8"), files["package.json"]!);
+    writeFileSync(manifest, withTag(text));
     console.log("  changed: package.json");
   }
   // So does what git is told. Without these lines the database for development is committed.

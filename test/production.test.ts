@@ -20,6 +20,7 @@ import { after, before, test } from "node:test";
 import { serverNotes, writeApp } from "../src/cli.ts";
 import { generate } from "../src/generate.ts";
 import { checkAddress, notAllowed, usesServer } from "../src/production.ts";
+import { guideNotes } from "../src/upgrade.ts";
 import { makeApp, type Ran, root, SECRET, shelf, type TestApp } from "./server-app.ts";
 
 const clean: NodeJS.ProcessEnv = { ...process.env };
@@ -166,6 +167,21 @@ test("a start app that is built and released is ready, and every part that is no
     assert.match(short.out, /FAIL {2}config {5}MAIL_KEY is too short to be a secret/);
     assert.doesNotMatch(short.out, /sekret/);
     writeFileSync(join(dir, "src/config.ts"), none);
+
+    // What the code reads past src/config.ts would be missed, and a secret in it logged.
+    writeFileSync(
+      join(dir, "src/notices.ts"),
+      "// process.env.OLD\nconst { NOTICE_TOKEN: token = '' } = process.env;\nexport const to = [process.env.NOTICE_URL, process.env.NODE_ENV, token];\n",
+    );
+    const past = vard(dir, "production");
+    assert.equal(past.code, 1);
+    assert.match(
+      past.out,
+      /FAIL {2}config {5}src\/notices\.ts reads process\.env\.NOTICE_URL, and src\/config\.ts does not have it/,
+    );
+    assert.match(past.out, /src\/notices\.ts reads process\.env\.NOTICE_TOKEN/);
+    assert.match(past.out, /Not ready: 2 things/);
+    rmSync(join(dir, "src/notices.ts"));
 
     // And then everything at once.
     assert.equal(git("init", "-q").status, 0);
@@ -329,6 +345,8 @@ test("an app with the server of vard-app 0.1.2 goes on, is told, and is moved in
       JSON.stringify({ name: "tasks", type: "module", scripts }),
     );
     writeFileSync(join(dir, ".gitignore"), "node_modules/\r\n*.db");
+    const types = { compilerOptions: { strict: true }, include: ["src", "test"] };
+    const guide = "# tasks\n\nAn application made with vard-app. Our own rule.\n";
     const first = writeApp(dir, files);
     // What is new is not put beside a server that does not use it.
     assert.ok(!first.created.includes("src/config.ts"));
@@ -349,11 +367,32 @@ test("an app with the server of vard-app 0.1.2 goes on, is told, and is moved in
     );
     assert.equal(tsc(dir), "");
     assert.deepEqual(serverNotes(dir), []);
+    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(types));
+    writeFileSync(join(dir, "AGENTS.md"), guide);
+    const told = vard(dir, "production").out;
+    assert.match(told, /note {2}files {6}package\.json lacks the scripts gen, check, approve, /);
+    assert.match(told, /tsconfig\.json does not include "migrations"/);
+    assert.match(told, /AGENTS\.md is the guide of another vard-app/);
     const wrote = vard(dir, "production", "--files");
     assert.equal(wrote.code, 0, wrote.err);
+    const { scripts: added } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    for (const name of ["approve", "release", "migration", "db:try", "db:migrate", "user"]) {
+      assert.ok(added[name], name);
+    }
+    const { include } = JSON.parse(readFileSync(join(dir, "tsconfig.json"), "utf8"));
+    assert.deepEqual(include, ["src", "test", "migrations"]);
+    // The guide is the app's own, so the new one is beside it.
+    assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), guide);
+    const renewed = readFileSync(join(dir, "AGENTS.new.md"), "utf8");
+    assert.match(renewed, /^# tasks\n/);
+    assert.match(renewed, /npm run approve/);
+    assert.doesNotMatch(renewed, /small one that runs|Starting from nothing/);
+    writeFileSync(join(dir, "AGENTS.md"), renewed);
+    rmSync(join(dir, "AGENTS.new.md"));
+    assert.deepEqual(guideNotes(dir), []);
     assert.match(
       wrote.out,
-      /new: Dockerfile[\s\S]*with the scripts production, db:create, restore/,
+      /new: Dockerfile[\s\S]*with the scripts [^\n]*production, db:create, restore/,
     );
     assert.equal(
       JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).scripts.backup,

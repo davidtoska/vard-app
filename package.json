@@ -18,6 +18,7 @@
     "vard-app": "./dist/src/bin.js"
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "runtime",
     "ui-react",

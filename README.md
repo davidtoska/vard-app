@@ -23,6 +23,8 @@ npm run dev              # the server on port 3000, the screens on http://localh
 
 `init` makes the app in an empty folder. In a folder that already has a `package.json`, install vard-app and run `npx vard-app new`, then `npm install` and `npm run gen`: it adds what an app needs, and keeps what is there.
 
+An app made with an older version is moved as [docs/upgrading.md](docs/upgrading.md) says, in order. What each version brings is in the [changelog](CHANGELOG.md).
+
 The first install takes a minute or two: npm builds vard-app and two of its libraries from their sources.
 
 The app starts as a small one that is whole: notes that belong to the one who wrote them, with a service, handlers, tests and a screen. You change it into yours. `vard-app new --empty` starts without it.
@@ -76,7 +78,8 @@ vard-app dev [folder]     Runs the server and the screens for development: a req
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.
 vard-app production [folder]
                           Whether the app is ready for others. --url <address>: also a server
-                          that runs. --files: the Dockerfile, the CI and the scripts it lacks.
+                          that runs. --files: the Dockerfile, the CI and the scripts it lacks,
+                          and the guide of this version beside an older AGENTS.md.
 vard-app release          Says that the service as it is now is the one in use. --check, --from <vard.json>.
 vard-app migration <name> Drafts what the stored rows become after a change that could lose something.
 ```
@@ -202,7 +205,7 @@ In a handler, a file is the id that an upload answered with. On a row it is `{ i
 | App | What it is |
 |---|---|
 | [`test/conformance/staff`](test/conformance/staff), [`casework`](test/conformance/casework), [`planner`](test/conformance/planner) | The three apps of the standard, generated from its documents, with the handlers it describes |
-| [`test/fixtures/tasks`](test/fixtures/tasks), [`taskhub`](test/fixtures/taskhub) | Two small services that the tests of the generator use. They are not apps to copy |
+| [`test/fixtures/tasks`](test/fixtures/tasks), [`taskhub`](test/fixtures/taskhub), [`board`](test/fixtures/board) | Three small services that the tests of the generator use. They are not apps to copy |
 
 The six apps that were here until 1 January 2027 are in the history: `git show 6010b08:examples/`.
 

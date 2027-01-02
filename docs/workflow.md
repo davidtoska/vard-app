@@ -36,7 +36,7 @@ npm run check            # generated files up to date, types, tests
 npm run dev              # the server on port 3000, the screens on http://localhost:5173
 ```
 
-`init` makes the app in an empty folder: the files of `vard-app new`, then `npm install` and `npm run gen`. In a folder that already has a `package.json`, install vard-app with `npm install -D github:davidtoska/vard-app` and run `npx vard-app new`, `npm install` and `npm run gen`.
+`init` makes the app in an empty folder: the files of `vard-app new`, then `npm install` and `npm run gen`. In a folder that already has a `package.json`, install vard-app with `npm install -D github:davidtoska/vard-app` and run `npx vard-app new`, `npm install` and `npm run gen`. `new` writes the version in `package.json`, so that the app stays on the one that made it. How an app gets a newer one is in [moving an app to a new version](upgrading.md).
 
 An app uses npm, which comes with Node.js. npm builds a package from GitHub without asking. pnpm asks for an approval of each one, by the id of its commit.
 
@@ -51,7 +51,7 @@ An app uses npm, which comes with Node.js. npm builds a package from GitHub with
 
 Then `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md). Without a browser, `AGENTS.md` says what can be checked all the same, and what a person must then look at.
 
-`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore`, `AGENTS.md` and `vard-review.json`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
+`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `AGENTS.md` and `vard-review.json`. The CI runs `npm run check` at each push to GitHub. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
 
 ## The two languages
 
@@ -175,6 +175,8 @@ my-app/
     App.tsx, main.tsx        the start of the screens
     index.html
   vite.config.ts, tsconfig.json
+  Dockerfile, .dockerignore                     an image of the app, for where it runs
+  .github/workflows/ci.yml                      the check, at each push to GitHub
   migrations/                what the stored rows become when a service in use changes
 
   vard.json, service.ts, vard-ui.json, gen/     generated, and never edited
@@ -264,7 +266,7 @@ So the loop is short:
 
 | By | Written every time | Written once, then yours |
 |---|---|---|
-| `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
+| `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
 | `vard-app gen` | `vard.json`, `vard-review.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `review-kept.txt`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts`. A view gets no test: one made from its rule would only say the rule again, and not whether it is the right one |
 | `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
 | `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |
@@ -317,4 +319,4 @@ vard-app writes Node.js, SQLite and React, and nothing else. That is a choice: t
 - **A component of your own in place of one that is there.** The look is changed by the values at the top of `gen/ui/lib/ui.css`, which are the fixed interface for it: see "The look" in [components.md](components.md). An app cannot yet replace one component with its own.
 - **Tests in a browser.** The screens are checked by types, by tests without a browser, and by hand. The repository of vard-app has a page with every component in every state: `pnpm exec vite test/catalogue --port 3240`.
 
-See the [roadmap](roadmap.md) for the order, and [what we have learned](lessons.md) for why the loop looks like this.
+See the [roadmap](roadmap.md) for the order, and [what we learned](lessons.md), a closed diary, for why the loop looks like this.

@@ -2,7 +2,7 @@
 // several steps, and not because nobody read what was printed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -183,6 +183,54 @@ test("an app from before the file was kept loses nothing when it gets a newer va
     assert.doesNotMatch(said, /COMMAND_ADDED/);
     assert.deepEqual(waiting(read("vard-review.json")), ["ACCESS_WIDENED"]);
     assert.match((await run("gen")).said, /ACCESS_WIDENED/);
+  });
+});
+
+test("an app from before is told where the steps are, and which lists come in another order", async () => {
+  await withApp(async ({ out, run, service }) => {
+    service(['sort_by: ["name", "email"]', 'sort_by: ["name", "role"]']);
+    const fresh = await run("gen");
+    assert.equal(fresh.status, 0, fresh.said);
+    assert.doesNotMatch(fresh.said, /older vard-app/);
+    rmSync(join(out, "vard-review.json"));
+    rmSync(join(out, "gen/review-kept.txt"));
+    const first = await run("gen");
+    assert.match(first.said, /older vard-app\. .*node_modules\/vard-app\/docs\/upgrading\.md/);
+    assert.match(first.said, /sorted by an enum .*: user\.\w+ \(role\)/);
+    // It is said once, when the version is new.
+    assert.doesNotMatch((await run("gen")).said, /older vard-app/);
+  });
+});
+
+test("gen writes nothing with libraries that are not those of this version, and says what to run", async () => {
+  await withApp(async ({ out, run }) => {
+    const put = (name: string, version: string) => {
+      mkdirSync(join(out, "node_modules", name), { recursive: true });
+      writeFileSync(
+        join(out, "node_modules", name, "package.json"),
+        JSON.stringify({ name, version, main: "index.js" }),
+      );
+    };
+    put("vard-format", "0.0.1");
+    put("vard-ui-spec", "0.0.2");
+    for (const command of ["gen", "check"]) {
+      const { status, said } = await run(command);
+      assert.equal(status, 1);
+      assert.match(
+        said,
+        /vard-format is 0\.0\.1, and must be \d+\.\d+\.\d+; vard-ui-spec is 0\.0\.2/,
+      );
+      assert.match(
+        said,
+        /\n {2}npm install "vard-format@github:davidtoska\/vard-format#v[\d.]+"\n/,
+      );
+      assert.match(
+        said,
+        /\n {2}npm install -D "vard-ui-spec@github:davidtoska\/vard-ui-spec#v[\d.]+"\n/,
+      );
+      assert.doesNotMatch(said, /vard-spec@/);
+    }
+    assert.equal(existsSync(join(out, "gen")), false);
   });
 });
 

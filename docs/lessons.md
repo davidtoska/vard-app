@@ -1,8 +1,10 @@
 # What we have learned
 
+> **A closed diary.** It says how things stood when it was written, and is not kept up. "Open" means open then: much of it is done since. What is open now is in the [roadmap](roadmap.md), and what each version changed in the [changelog](../CHANGELOG.md).
+
 > The apps these notes name were removed on 1 January 2027, to build everything again from an empty repository. They are in the history: `git show 6010b08:examples/`.
 
-Notes from the sessions between 30 December 2026 and 1 January 2027, in which the generator, six applications and the two packages for user interfaces were built. Each point says where it stands: **fixed**, **filed**, **open** or **decided**. The two longer notes from vard 0.1.1 are in the git history: `git show e868f2c:docs/hardening-enterprise.md` and `git show e868f2c:docs/feedback-vard-0.1.1.md`. What comes next is in the [roadmap](roadmap.md).
+Notes from the sessions between 30 December 2026 and 1 January 2027, in which the generator, six applications and the two packages for user interfaces were built. Each point says where it stood: **fixed**, **filed**, **open** or **decided**. The two longer notes from vard 0.1.1 are in the git history: `git show e868f2c:docs/hardening-enterprise.md` and `git show e868f2c:docs/feedback-vard-0.1.1.md`. What comes next is in the [roadmap](roadmap.md).
 
 ## The short version
 
@@ -148,7 +150,7 @@ On 1 and 2 January 2027 twenty apps were built from `AGENTS.md` alone. What they
 - A database from another version of the document is refused at start, with a list of what differs. Before, the first request failed with an error from SQLite. Note that a database which has drifted quietly now refuses to start.
 - A handler file whose command is gone gives a warning.
 
-**Open:**
+**Open then.** Done in 0.2.0: the drafts, the types of `t.seed`, the scripts of a new app, which run in every shell, functions for decimals in `gen/runtime/decimal.ts`, a review that keeps the service as it was approved, answers that name the inputs, a `src/main.ts` with its ports and no CORS, a caller who is not stored, values outside an enum at the start, and migrations. Still so: SQLite only, and no tests in a browser.
 
 - Drafts of handlers are uneven: one did not compile, one ignored the errors the command declares, and two commands got none.
 - The types of the test tools are loose: a view with required params can be called without them, `t.as` offers views the client does not have, and `t.seed` accepts a row without its required fields.
@@ -232,19 +234,19 @@ What the releases did not settle:
 
 - `CLIENT_ALWAYS_DENIED` is given for `vetclinic`: the view `treatment.journal` lists the client `lab_sync`, and the row rule of `Treatment` never lets a service through. The app is left as it is, since it is a change of access.
 - The HTTP tests are still 133. A test for an unknown `forbid`, and one for `set_null`, need a change to an app of the standard.
-- `createClient` in a generated app does not take the signal that `ui-react` sends, so a request that is no longer wanted runs to its end.
+- `createClient` in a generated app does not take the signal that `ui-react` sends, so a request that is no longer wanted runs to its end. Done since.
 - The open questions 14 to 18 in the changelog of vard-ui-format: a file the user did not touch, a filter for a param with a default, emptying a default, an archived option, and numbers the text does not cover.
 - The issues in the four repositories are left open, for a person to close.
 
-## Waiting for a person
+## Waiting for a person then
 
-- A review of the sign-in by somebody who did not write it: `runtime/auth.ts`, `runtime/password.ts` and `ui-react/sign-in.tsx`.
+What still waits is in the [roadmap](roadmap.md).
 
 - The apps `vetclinic`, `library` and `helpdesk` are new, so everything in them is `review`. In `vetclinic`: public rows in `Clinic` and `Slot`, open to the client `booking` without sign-in. In `library`: `Branch`, `Book` and `Copy` are public, the client `catalogue` reads them without sign-in, and the kiosk reads every member and loan and lends to any card number. In `helpdesk`: nothing is public, and the AI client `assistant` reads internal notes and scores, downloads attachments, and sets the score.
 - The names of three codes, before a freeze: `CLIENT_ALWAYS_DENIED` in vard-format, `RELATION_TWICE` in vard-ui-format, and `NOT_COMPILED` in vard-ui-spec.
 - Whether `on_delete` changed to `restrict` is `breaking` in `vard diff`, and the other proposals under "Open questions" in the changelog of vard-spec.
 - The ten proposals from the hardening note, six for vard-spec and four for vard-format: "not now".
 - The notes branch in vard-spec.
-- Whether the values at the top of `ui-react/ui.css` are the fixed interface for themes.
+- Whether the values at the top of `ui-react/ui.css` are the fixed interface for themes. Decided since: they are.
 - Whether an app may replace a named component with its own. Wanted, not built.
 - The six larger `srv/1` apps are not moved to vard/1. Views no longer have rules of their own, so it is a rewrite by hand.

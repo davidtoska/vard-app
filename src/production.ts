@@ -2,15 +2,17 @@
 // What it cannot see is a list for a person, at the end.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TrialResult } from "../runtime/trial.ts";
 import { DEPLOY_FILES } from "./deploy.ts";
 import { startFiles } from "./generate.ts";
+import { appGuide } from "./guide.ts";
 import { releaseCheck } from "./migration.ts";
 import { APPROVE, approvalOf, REVIEW_FILE } from "./review.ts";
 import { peopleClients, ROLE_DRAFT } from "./sign-in.ts";
 import { withoutComments } from "./source.ts";
+import { guideNotes, NEW_GUIDE } from "./upgrade.ts";
 
 type Doc = Record<string, any>;
 
@@ -32,6 +34,34 @@ function filesIn(folder: string): string[] {
     const path = join(folder, entry.name);
     return entry.isDirectory() ? filesIn(path) : [path];
   });
+}
+
+/** The scripts that an app starts with today, and this one does not have. */
+function scriptsMissing(dir: string): string[] {
+  const text = read(join(dir, "package.json"));
+  if (text === null) return [];
+  const have = JSON.parse(text).scripts ?? {};
+  return Object.keys(startManifest().scripts).filter((name) => have[name] === undefined);
+}
+const startManifest = (): { scripts: Record<string, string> } =>
+  JSON.parse(startFiles("app", "0.0.0")["package.json"]!);
+
+/** What tsconfig.json includes. Null when it is not there, says nothing of it, or has comments. */
+function included(dir: string): { config: Doc; include: string[] } | null {
+  try {
+    const config = JSON.parse(read(join(dir, "tsconfig.json")) ?? "null");
+    return Array.isArray(config?.include) ? { config, include: config.include } : null;
+  } catch {
+    return null;
+  }
+}
+const MIGRATIONS = /^(\.\/)?(migrations(\/.*)?|\*\*\/\*.*|\.)$/;
+function checksMigrations(dir: string): boolean {
+  const found = included(dir);
+  if (found) return found.include.some((path) => MIGRATIONS.test(path));
+  const text = read(join(dir, "tsconfig.json"));
+  // Without "include" it is every file. With comments in it, the word is looked for.
+  return text === null || !/"include"/.test(text) || text.includes("migrations");
 }
 
 /** What is generated, and what git keeps. */
@@ -70,6 +100,18 @@ function files(dir: string): Check {
   if (missing.length) {
     notes.push(`${missing.join(", ")}: not there. "npx vard-app production --files" writes them`);
   }
+  const lacks = scriptsMissing(dir);
+  if (lacks.length) {
+    notes.push(
+      `package.json lacks the scripts ${lacks.join(", ")}. "npx vard-app production --files" adds them`,
+    );
+  }
+  if (!checksMigrations(dir)) {
+    notes.push(
+      'tsconfig.json does not include "migrations", so a mistake in a file that changes stored rows is not seen by "npm run check". Add it under "include"',
+    );
+  }
+  notes.push(...guideNotes(dir).map((note) => note.replace(/\.$/, "")));
   return { id: "files", problems, notes, fine: "what is generated is up to date" };
 }
 
@@ -238,18 +280,45 @@ function uploads(doc: Doc): Check {
   return { id: "uploads", problems, fine };
 }
 
+/** What the code of the app reads from the environment, and src/config.ts does not have. */
+function undeclared(dir: string, names: string[], taken: string[]): string[] {
+  const where = new Map<string, string[]>();
+  for (const path of filesIn(join(dir, "src"))) {
+    if (!/\.tsx?$/.test(path)) continue;
+    const code = withoutComments(readFileSync(path, "utf8"));
+    const found = [
+      ...code.matchAll(/\bprocess\.env(?:\??\.(\w+)|(?:\?\.)?\[\s*["'`](\w+)["'`]\s*\])/g),
+    ].map((match) => match[1] ?? match[2]!);
+    for (const [, list] of code.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b(?!\s*[.[])/g)) {
+      for (const part of list!.split(",")) {
+        const name = /^\s*(\w+)/.exec(part)?.[1];
+        if (name) found.push(name);
+      }
+    }
+    const short = path.slice(dir.length + 1).replaceAll("\\", "/");
+    for (const name of new Set(found)) {
+      if (names.includes(name) || taken.includes(name)) continue;
+      where.set(name, [...(where.get(name) ?? []), short]);
+    }
+  }
+  return [...where].map(
+    ([name, files]) =>
+      `${files.join(" and ")} ${files.length === 1 ? "reads" : "read"} process.env.${name}, and src/config.ts does not have it. The server then starts without it, and a secret in it is not kept out of the log. Declare it there, and use config.${name}.`,
+  );
+}
+
 /**
  * What the app needs from outside. The values are where it runs, and mostly not here, so what is
  * asked of a secret there is said. One that is set here is looked at as the server would.
  */
 function config(dir: string): Check {
   const check = { id: "config", problems: [] as string[], notes: [] as string[] };
-  if (!existsSync(join(dir, "src/config.ts"))) return { ...check, fine: "no src/config.ts" };
+  const there = existsSync(join(dir, "src/config.ts"));
   const script = `
-import { configProblems, variablesOf } from "./gen/runtime/config.ts";
-import * as given from "./src/config.ts";
+import { configProblems, TAKEN, variablesOf } from "./gen/runtime/config.ts";
+${there ? 'import * as given from "./src/config.ts";' : "const given = {};"}
 const env = { ...process.env, NODE_ENV: "production" };
-const found = { names: [], secrets: [], problems: [] };
+const found = { taken: TAKEN, names: [], secrets: [], problems: [] };
 for (const config of Object.values(given)) {
   for (const [name, { kind }] of Object.entries(variablesOf(config) ?? {})) {
     found.names.push(name);
@@ -264,13 +333,18 @@ console.log(JSON.stringify(found));`;
     { cwd: dir, encoding: "utf8" },
   );
   try {
-    const { names, secrets, problems } = JSON.parse(run.stdout.trim().split("\n").at(-1)!);
+    const { taken, names, secrets, problems } = JSON.parse(run.stdout.trim().split("\n").at(-1)!);
     if (secrets.length) {
       check.notes.push(
         `${secrets.join(", ")}: a secret must have 16 characters or more where the app runs, or the server does not start`,
       );
     }
-    const fine = names.length ? `src/config.ts has ${names.join(", ")}` : "the app needs nothing";
+    problems.push(...undeclared(dir, names, taken));
+    const fine = !there
+      ? "no src/config.ts"
+      : names.length
+        ? `src/config.ts has ${names.join(", ")}`
+        : "the app needs nothing";
     return { ...check, problems, fine };
   } catch {
     const said = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
@@ -420,7 +494,10 @@ export function addLines(path: string, wanted: string): string[] {
   return lacks;
 }
 
-/** Writes the files and the scripts that an app from before lacks, and nothing over another. */
+const nameOf = (manifest: string | null, dir: string): string =>
+  (manifest && JSON.parse(manifest).name) || basename(dir);
+
+/** Writes the files, the scripts and the settings that an app from before lacks, and nothing over another. */
 export function writeDeployFiles(dir: string): string[] {
   const done: string[] = [];
   for (const [path, text] of Object.entries(DEPLOY_FILES)) {
@@ -433,10 +510,8 @@ export function writeDeployFiles(dir: string): string[] {
   const text = read(manifest);
   if (text !== null) {
     const have = JSON.parse(text);
-    const want = JSON.parse(startFiles("app", "0.0.0")["package.json"]!).scripts;
-    const names = ["production", "db:create", "backup", "restore"].filter(
-      (name) => have.scripts?.[name] === undefined,
-    );
+    const want = startManifest().scripts;
+    const names = scriptsMissing(dir);
     if (names.length) {
       have.scripts = {
         ...have.scripts,
@@ -445,6 +520,17 @@ export function writeDeployFiles(dir: string): string[] {
       writeFileSync(manifest, `${JSON.stringify(have, null, 2)}\n`);
       done.push(`changed: package.json, with the scripts ${names.join(", ")}`);
     }
+  }
+  const found = included(dir);
+  if (found && !checksMigrations(dir)) {
+    found.config.include = [...found.include, "migrations"];
+    writeFileSync(join(dir, "tsconfig.json"), `${JSON.stringify(found.config, null, 2)}\n`);
+    done.push('changed: tsconfig.json, with "migrations" in include');
+  }
+  if (guideNotes(dir).length && !existsSync(join(dir, NEW_GUIDE))) {
+    // Whoever has an AGENTS.md has an app: nothing of the small one that a new app starts with.
+    writeFileSync(join(dir, NEW_GUIDE), appGuide(nameOf(text, dir), true, true));
+    done.push(`new: ${NEW_GUIDE}, to take the place of AGENTS.md when your own is moved into it`);
   }
   const ignore = join(dir, ".gitignore");
   const wanted = startFiles("app", "0.0.0")[".gitignore"]!;

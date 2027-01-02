@@ -21,6 +21,7 @@ import {
   outOfDate,
   testsWithoutCommand,
   withStart,
+  withTag,
   writeApp,
 } from "../src/cli.ts";
 import { sample } from "../src/drafts.ts";
@@ -803,6 +804,20 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   assert.equal(after.devDependencies.typescript, "^6.0.0");
   assert.ok(after.devDependencies["vard-spec"]);
   assert.ok(after.dependencies.hono);
+});
+
+test("an app started in a folder with a package.json stays on the version that made it", () => {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const pinned = `github:davidtoska/vard-app#v${version}`;
+  const after = (given: string, key = "devDependencies") =>
+    JSON.parse(withTag(JSON.stringify({ [key]: { "vard-app": given } })))[key]["vard-app"];
+  assert.equal(after("github:davidtoska/vard-app"), pinned);
+  assert.equal(after("github:davidtoska/vard-app", "dependencies"), pinned);
+  assert.equal(after("git+ssh://git@github.com/davidtoska/vard-app.git"), pinned);
+  // What somebody has chosen is theirs.
+  for (const own of ["github:davidtoska/vard-app#main", "file:../vard-app", "github:me/vard-app"]) {
+    assert.equal(after(own), own);
+  }
 });
 
 test("the name of a service is a text in the page, whatever is in it", () => {

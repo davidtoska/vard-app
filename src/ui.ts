@@ -534,6 +534,66 @@ function withoutOption(doc: Doc, service: Doc): string[] {
 }
 
 /**
+ * What a condition is for everyone with a role. `null`: it depends on something else, such as the
+ * row, or this cannot tell.
+ */
+function forRole(c: Doc, role: string): boolean | null {
+  if (c.op === "not") {
+    const is = forRole(c.arg, role);
+    return is === null ? null : !is;
+  }
+  if (c.op === "and" || c.op === "or") {
+    const ends = c.op === "or";
+    const all = (c.args as Doc[]).map((arg) => forRole(arg, role));
+    return all.includes(ends) ? ends : all.includes(null) ? null : !ends;
+  }
+  if (c.left?.var !== "actor.role" || c.right?.lit === undefined) return null;
+  if (c.op === "eq") return c.right.lit === role;
+  if (c.op === "neq") return c.right.lit !== role;
+  return c.op === "in" && Array.isArray(c.right.lit) ? c.right.lit.includes(role) : null;
+}
+/** Whether a rule lets nobody with a role through, whatever the row is. */
+const isClosed = (rule: Doc | undefined, role: string): boolean =>
+  rule !== undefined &&
+  ((rule.forbid as Doc[]).some((c) => forRole(c, role) === true) ||
+    (rule.permit as Doc[]).every((c) => forRole(c, role) === false));
+
+/**
+ * The commands that a role may run, and never can from a row: an input that is needed gets a field
+ * that the role may not read. The form is then shown, and cannot be sent.
+ */
+function neverReadable(doc: Doc, service: Doc): string[] {
+  const found = new Set<string>();
+  for (const screen of Object.values<Doc>(doc.screens)) {
+    for (const c of Object.values<Doc>(screen.components)) {
+      if (c.type !== "list" && c.type !== "detail") continue;
+      const entity = service.entities[service.views[c.view].from];
+      for (const id of (c.row_actions ?? c.actions ?? []) as string[]) {
+        const { command: name, values = {} } = screen.components[id] as Doc;
+        if (!name) continue;
+        const command = service.commands[name];
+        for (const [input, { field }] of Object.entries<Doc>(values)) {
+          const def = command.input?.[input];
+          const needed = def
+            ? !def.optional && !def.nullable && def.default === undefined
+            : input === "expected_version";
+          const rules = entity.visibility.fields ?? {};
+          if (!needed || !field || !Object.hasOwn(rules, field)) continue;
+          const roles = (service.roles as string[]).filter(
+            (role) => isClosed(rules[field], role) && !isClosed(command.access, role),
+          );
+          if (!roles.length) continue;
+          found.add(
+            `${id} gives ${name} the field "${field}" of "${c.view}" for the input "${input}", and ${roles.join(" and ")} may run the command and never read the field. They see it, and cannot use it. Let them read "${field}" in the visibility of ${service.views[c.view].from}, or narrow who may run ${name}.`,
+          );
+        }
+      }
+    }
+  }
+  return [...found];
+}
+
+/**
  * The screens of a document, and the application around them. It checks nothing: `generateUi` does
  * that first.
  */
@@ -592,6 +652,6 @@ export function generateUi(
   return {
     gen,
     warnings: checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
-    own: [...own, ...withoutOption(doc, service)],
+    own: [...own, ...withoutOption(doc, service), ...neverReadable(doc, service)],
   };
 }

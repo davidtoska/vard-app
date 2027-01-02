@@ -198,11 +198,13 @@ A large database needs about three times its size on the disk while this runs.
 
 ## An app from before this
 
-An app made with vard-app 0.1.2 or older has a database without a record.
+An app made with vard-app 0.1.2 or older has a database without a record. The whole way to a new version, in order, is in [moving an app to a new version](upgrading.md). This is the part about the database.
 
-1. Move to the new version of vard-app **without changing the service**. `npm run gen`, `npx vard-app release`, and commit.
+1. Move to the new version **without changing the service**: `npm install -D "github:davidtoska/vard-app#v0.2.0"`, and then `npm run gen`. It stops when `vard-format`, `vard-spec` and `vard-ui-spec` in `package.json` are not those of the new version, and prints the lines that raise them. Raised alone, vard-app would write code that does not compile. Then `npx vard-app release`, and commit.
 2. While the old server runs, with `DATABASE` set to its file: `node gen/migrate.ts --status`. It says whether the new server will start, and names rows that break a rule.
 3. **Stop the old server**, deploy, and start the new one. It compares the tables with the service, writes a record, and goes on. Never let an old server run beside a new one: it does not notice that the database has changed.
+
+Rows that are sorted by an enum come in the order its values are written now, and no longer in alphabetical order. No row is changed by it, and no migration is needed, but lists look different: `gen` names the views. `tsconfig.json` of such an app does not include `migrations`, so that a mistake in the types of a migration is not seen: `npx vard-app production --files` adds it, with the scripts that are missing.
 
 Nothing in `src/main.ts` has to change for this. "An app from before" in [production.md](production.md) says what a new one gives. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
 

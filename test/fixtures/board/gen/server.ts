@@ -280,7 +280,8 @@ async function start(options: ServeOptions): Promise<RunningServer> {
   }
   if (mode === "development") await sayWhoToBe(options, app);
   else if (app.auth && !app.auth.hasAccounts()) {
-    entryLog({ level: "warn", event: "no_accounts", reason: NOBODY });
+    const [someone] = await app.system((tx) => tx.User.find({}, { limit: 1 }));
+    entryLog({ level: "warn", event: "no_accounts", reason: someone ? PEOPLE : NOBODY });
   }
   if (mode !== "production" && !existsSync(join(WEB, "index.html"))) {
     console.log(
@@ -291,6 +292,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
 }
 
 const NOBODY = "Nobody can sign in yet. Make the first administrator:\n  npm run user add you@example.com \"name=Your name\"";
+const PEOPLE = "Nobody can sign in yet, and there are users already. Give the one who is to manage the others an account, and not a new User:\n  npm run user list\n  npm run user invite you@example.com id=<User id>";
 
 /** How to make a request in development. */
 async function sayWhoToBe({ authenticate }: ServeOptions, app: App): Promise<void> {

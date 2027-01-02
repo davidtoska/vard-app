@@ -15,6 +15,12 @@ export function serverFile(header: string, parts: ServerParts): string {
     "Nobody can sign in yet. Make the first administrator:",
     ...(parts.firstAdministrator ?? []),
   ].join("\n");
+  // An app that had another sign-in before: a new User would be a second one of the same person.
+  const people = [
+    "Nobody can sign in yet, and there are users already. Give the one who is to manage the others an account, and not a new User:",
+    "  npm run user list",
+    "  npm run user invite you@example.com id=<User id>",
+  ].join("\n");
   return `${header}import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
@@ -296,7 +302,8 @@ async function start(options: ServeOptions): Promise<RunningServer> {
   }
   if (mode === "development") await sayWhoToBe(options, app);
   else if (app.auth && !app.auth.hasAccounts()) {
-    entryLog({ level: "warn", event: "no_accounts", reason: NOBODY });
+    const [someone] = await app.system((tx) => tx.User.find({}, { limit: 1 }));
+    entryLog({ level: "warn", event: "no_accounts", reason: someone ? PEOPLE : NOBODY });
   }
   if (mode !== "production" && !existsSync(join(WEB, "index.html"))) {
     console.log(
@@ -307,6 +314,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
 }
 
 const NOBODY = ${JSON.stringify(nobody)};
+const PEOPLE = ${JSON.stringify(people)};
 
 /** How to make a request in development. */
 async function sayWhoToBe({ authenticate }: ServeOptions, app: App): Promise<void> {

@@ -1,4 +1,5 @@
 // The guide that an app starts with: AGENTS.md, for the person or the AI that writes the app.
+import { PACKAGE } from "./self.ts";
 
 const SMALL_APP = `The app starts as a small one that runs: notes that belong to the one who wrote them, users with a role, and a real sign-in. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.`;
 const NOTHING_YET = `The app is empty: it has no service, no screens and no tests yet. Begin with \`service.vard.ts\`, and \`npm run gen\` makes the rest around it.`;
@@ -16,12 +17,19 @@ const FROM_NOTHING = `## Starting from nothing
 - An app with more than one role needs a \`role\` on its \`User\`, an enum with the roles of the service, and a command that only the highest role may run to set it: signing in reads it there.
 - \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.`;
 
-/** `empty`: the app was made with "vard-app new --empty", and has none of the small app. */
-export const appGuide = (name: string, empty = false) => `# ${name}
+const THERE = `The app is there, and is in use or on its way to it. Keep \`npm run check\` green for every change.`;
+
+/**
+ * `empty`: the app was made with "vard-app new --empty", and has none of the small app. `there`: it
+ * is an app that has been made already, and the guide is the one of a new version.
+ */
+export const appGuide = (name: string, empty = false, there = false) => `# ${name}
 
 An application made with [vard-app](https://github.com/davidtoska/vard-app): a Node.js server on SQLite, and screens in React. You write in four places, and a command makes everything else.
 
-${empty ? NOTHING_YET : SMALL_APP}
+This guide was written by vard-app ${PACKAGE.version}. When the app gets another version, follow \`node_modules/vard-app/docs/upgrading.md\`.
+
+${there ? THERE : empty ? NOTHING_YET : SMALL_APP}
 
 ## The commands
 
@@ -94,9 +102,7 @@ Think of the screens already in step 1. They can show and do only this:
 | A button on a row, or a form that changes it | \`id\` in the view, \`version\` when the command has \`check_version\`, and each field that the form starts with |
 | A field where the user chooses a row | A view that lists the rows to choose from |
 
-${empty ? FROM_NOTHING : FROM_SMALL_APP}
-
-## How to write
+${there ? "" : `${empty ? FROM_NOTHING : FROM_SMALL_APP}\n\n`}## How to write
 
 - The service: \`node_modules/vard-spec/docs/guide.md\`. What a type, a field or a limit means is in \`node_modules/vard-format/spec/1-format.md\`, and what happens in which order when a view or a command runs in \`3-execution.md\` beside it.
 - A handler: the type of each is in \`gen/types.ts\`, and says what the command may read and write. \`ctx.fail("Code", "text")\` ends it with an error the service has declared for it.

@@ -24,7 +24,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 | `npm run user list` | Who there is, and who can sign in |
 
 - There are no options that begin with `--`. npm would take them for itself.
-- It opens the database that `DATABASE` names, or `data/<service id>.db`, and begins the link with `PUBLIC_URL`. Give both the values that the server has.
+- It opens the database that `DATABASE` names, or `data/<service id>.db`, and begins the link with `PUBLIC_URL`. Give both the values that the server has. Without `PUBLIC_URL` the link is for this machine, at the port in `PORT`, or 3000.
 - It can run while the server does, and holds at once. It never makes or changes tables.
 - Where the app runs without npm: `node gen/user.ts add ...`.
 
@@ -209,13 +209,15 @@ They are beside the service, and not under `/api`. All but the two first are `PO
 
 ## Moving an app from before
 
+The whole way to a new version, in order, is in [moving an app to a new version](upgrading.md). This is the part about signing in.
+
 An app made before vard-app had this keeps its own `src/auth.ts`, and works as it did. Its database gets the four tables, empty. To move to the real sign-in:
 
 1. **The role.** Give `User` a field `role`, as above. In a service that is in use the rows need a value: `npm run migration user-role`, and give them the role that may do the least. A person decides who gets more.
-2. **`src/auth.ts`**: replace it with the one at the top of this page. Where it read API keys, they go in `otherwise`.
+2. **`src/auth.ts`**: first look for every reason the old one has to refuse somebody, such as a user with `active: false`, a date that is over, or a department that is closed. The new one knows only of a role, and **lets in everybody who has one**. Keep each reason in `role`, where `null` lets nobody in: `role: (user) => (user.active ? user.role : null)`. Then replace the file with the one at the top of this page. Where it read API keys, they go in `otherwise`. Nothing can see for you that a reason is gone: move the tests of the old one too.
 3. **`src/main.ts`**: replace it, as "An app from before" in [production.md](production.md) says. Remove `/dev/users`. The first user gets a `role`, and is only made in `developmentData`.
 4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy. Add `cssTarget` if `npm run gen` names it.
-5. **`package.json`**: add the script `"user": "node gen/user.ts"`. Then `npm run user list`, and `npm run user invite` for each user who is there.
+5. **The accounts**: `npx vard-app production --files` adds the script `user`. Then `npm run user list`, and `npm run user invite <login> id=<id>` for each user who may still get in. `list` does not say who the old app refused: you must know. Do not use `npm run user add` for somebody who is there: that makes a second `User`, without the rows of the first.
 
 ```tsx
 export function App() {

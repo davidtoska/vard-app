@@ -266,6 +266,8 @@ await startServer({
 
 ## An app from before
 
+The whole way to a new version, in order, is in [moving an app to a new version](upgrading.md). This is the part about the server.
+
 After `npm run gen` an app with its own server in `src/main.ts` runs as before, with these differences:
 
 - **A handler that goes on after its command has ended gets an error.** An `await` is missing in it. Before, what it wrote could land in the command of another user, or nowhere. In a server of its own such an error can end the process: look for handlers that call something without `await`.
@@ -277,8 +279,8 @@ To get the log, the limits, the headers, the graceful stop and the daily backups
 
 1. Commit. Look in `src/main.ts` for what is your own: addresses, work at each start, what `onEvent` does.
 2. Remove `src/main.ts`, and run `npm run gen`. It writes the new one, and `src/config.ts`.
-3. Put what was your own in `routes`, `setUp`, `background` and `onEvent`, which gets `vard` as its second argument, and the variables it reads in `src/config.ts`.
-4. `npx vard-app production --files` writes the `Dockerfile`, the CI and the scripts that are missing. It never writes over a file.
+3. Put what was your own in `routes`, `setUp`, `background` and `onEvent`, which gets `vard` as its second argument, and the variables it reads in `src/config.ts`. Do the same with what `src/ports.ts`, the handlers and the rest of `src/` read from `process.env`: a variable that is not declared is not missed when the server starts, and a secret in it is not kept out of the log. `npm run production` names each one.
+4. `npx vard-app production --files` writes the `Dockerfile`, the CI, every script that is missing, `"migrations"` in `tsconfig.json`, and the guide of this version as `AGENTS.new.md`, when `AGENTS.md` is of another one. It never writes over a file or a script.
 5. `npm run check`, and `npm run production`.
 
 The database stays. Set `DATABASE` to the file it is in: in production it has no default.

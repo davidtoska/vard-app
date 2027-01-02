@@ -41,7 +41,8 @@ const SERVER = [
   "HOST",
   "TRUST_PROXY",
 ];
-const TAKEN = [...SERVER, "NODE_ENV", "VARD_DEV_AUTH", "NODE_OPTIONS", "PATH"];
+/** What the server and Node.js read themselves. */
+export const TAKEN = [...SERVER, "NODE_ENV", "VARD_DEV_AUTH", "NODE_OPTIONS", "PATH"];
 
 /** The configuration cannot be used. The message is for the one who starts the server. */
 export class ConfigError extends Error {

@@ -3876,6 +3876,50 @@ test("a field with a choice set that is shown without its option is a warning", 
   assert.match(warned()[0]!, /"project\.get" shows "tasks\.label_id"/);
 });
 
+test("gen says when a role may run a command and never read what its button gives it", () => {
+  const doc = structuredClone(base);
+  const service = structuredClone(baseService);
+  const warned = () =>
+    generateUi(doc, service).own.filter((w) => w.includes("never read the field"));
+  assert.deepEqual(warned(), []);
+  const found = Object.values<any>(doc.screens).flatMap(({ components }) =>
+    Object.values<any>(components).flatMap((c) =>
+      (c.row_actions ?? c.actions ?? []).map((id: string) => ({ view: c.view, ...components[id] })),
+    ),
+  );
+  const { view, command, values } = found.find((c) => c.values?.expected_version?.field);
+  assert.equal(values.expected_version.field, "version");
+  const { from } = service.views[view];
+  const only = (role: string) => ({
+    permit: [{ op: "eq", left: { var: "actor.role" }, right: { lit: role } }],
+    forbid: [],
+  });
+  const everyone = {
+    permit: [{ op: "not", arg: { op: "is_null", arg: { var: "actor.id" } } }],
+    forbid: [],
+  };
+  const { visibility } = service.entities[from];
+  visibility.open = (visibility.open ?? []).filter((name: string) => name !== "version");
+  visibility.fields = { ...visibility.fields, version: only("admin") };
+  service.commands[command].access = everyone;
+  assert.ok(warned().length >= 1);
+  assert.match(
+    warned().join(),
+    /the field "version" of .* for the input "expected_version", and member may/,
+  );
+  // Nobody else may run it, so nobody is left with a button that does nothing.
+  service.commands[command].access = only("admin");
+  const others = warned().filter((w) => w.includes(` gives ${command} `));
+  assert.deepEqual(others, []);
+  // Whether it is their own row is not known here.
+  service.commands[command].access = everyone;
+  visibility.fields.version = {
+    permit: [{ op: "eq", left: { var: "row.created_by_id" }, right: { var: "actor.id" } }],
+    forbid: [],
+  };
+  assert.deepEqual(warned(), []);
+});
+
 test("the name of the service is a text in the page, and never code of the server", () => {
   const named = structuredClone(service);
   named.service.name = `R&D </title><script>alert(1)</script> \`\${x}\``;

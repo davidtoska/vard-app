@@ -1,7 +1,7 @@
 // What an app gets for signing in: src/auth.ts and gen/auth.ts for its service, what gen warns
 // about, "npm run user", and apps that were made before there was any of it.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -476,7 +476,7 @@ export const app = createApp({ db: openDatabase("data/desk.db"), authenticate, p
     // The link works in the server, and what the command does holds while the server runs.
     a.write(
       "try.ts",
-      `import { spawnSync } from "node:child_process";
+      `import { spawn, spawnSync } from "node:child_process";
 import { app } from "./start.ts";
 const host = { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json" };
 const env = { incoming: { socket: { remoteAddress: "127.0.0.1" } } };
@@ -538,6 +538,73 @@ console.log(bo.id);
       ["list"],
       /are not those of this version of the app\. Start the server of this version first/,
     );
+  } finally {
+    a.close();
+  }
+});
+
+test("an app that has users already is told to give them accounts, and not to make them again", async () => {
+  const doc = service({ ports: false });
+  doc.entities.User.fields.email.unique = true;
+  const a = app(doc);
+  const starts = async () => {
+    const child = spawn(process.execPath, ["--no-warnings", "src/main.ts"], {
+      cwd: a.dir,
+      env: { ...a.env, PORT: "0" } as NodeJS.ProcessEnv,
+    });
+    const ended = new Promise((done) => child.on("close", done));
+    try {
+      return await new Promise<string>((done, failed) => {
+        let text = "";
+        const hear = (data: Buffer) => {
+          text += data;
+          if (/Nobody can sign in yet.*\n[\s\S]*npm run user/.test(text)) done(text);
+        };
+        child.stdout.on("data", hear);
+        child.stderr.on("data", hear);
+        void ended.then(() => failed(new Error(text)));
+      });
+    } finally {
+      child.kill();
+      await ended;
+    }
+  };
+  try {
+    const none = await starts();
+    assert.match(none, /npm run user add you@example\.com/);
+    a.write(
+      "seed.ts",
+      `import { createApp, openDatabase } from "./gen/app.ts";
+import { authenticate } from "./src/auth.ts";
+const app = createApp({ db: openDatabase("data/desk.db"), authenticate, log: () => {} });
+const bo = await app.system((tx) => tx.User.create({ name: "Bo", email: "bo@example.com", level: 1, remote: false, role: "admin" }));
+console.log(bo.id);
+`,
+    );
+    const seeded = a.run(["--no-warnings", "seed.ts"]);
+    const id = seeded.out.trim();
+    assert.match(id, /^[\w-]{36}$/, seeded.err);
+    const some = await starts();
+    assert.match(some, /npm run user list/);
+    assert.match(some, /npm run user invite you@example\.com id=/);
+    assert.doesNotMatch(some, /npm run user add/);
+
+    const add = ["add", "bo@example.com", "role=admin", "name=Bo", "level=1", "remote=false"];
+    const twice = a.user(...add);
+    assert.equal(twice.code, 1);
+    assert.equal(
+      twice.err,
+      `There is a User with this email already, without an account. To give them one: npm run user invite bo@example.com id=${id}\n`,
+    );
+    // The link is for the port that the server has.
+    const invited = a.run(
+      ["--no-warnings", "gen/user.ts", "invite", "bo@example.com", `id=${id}`],
+      {
+        PORT: "3350",
+      },
+    );
+    assert.match(invited.out, /\n {2}http:\/\/localhost:3350\/#\/vard-auth\//);
+    assert.match(a.user(...add).err, /who signs in as bo@example\.com\. .*npm run user link bo@/);
   } finally {
     a.close();
   }
