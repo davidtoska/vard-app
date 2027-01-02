@@ -22,7 +22,7 @@ npm run approve                                # shows what waits, and approves 
 npx vard-app approve --by "Kari Nordmann"      # a person has read it, and says yes
 ```
 
-The file holds the service as it was approved, and who approved it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, and the service it then had counts as approved.
+The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, and the service it then had counts as approved.
 
 To see every change between two documents, with `breaking` and `info`:
 

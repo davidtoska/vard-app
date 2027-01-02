@@ -210,3 +210,60 @@ test("a name that is taken is refused before anything is written", async () => {
     assert.match(then.said, /ACCESS_WIDENED/);
   });
 });
+
+/** The rule that lets an admin see every note, and the small app without it. */
+const ADMIN_SEES = 'row: allow.any(allow.owner(), allow.role("admin"))';
+const NARROWER: [string, string] = [ADMIN_SEES, "row: allow.owner()"];
+
+test("access that was narrowed and is widened back is a change that waits", async () => {
+  await withApp(async ({ run, read, service }) => {
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    service(NARROWER);
+    const narrowed = await run("gen");
+    assert.doesNotMatch(narrowed.said, /review:/);
+    assert.match((await run("approve", "--by", "Kari Nordmann")).said, /Nothing waits/);
+    assert.equal(JSON.parse(read("vard-review.json")).approved.by, "Kari Nordmann");
+    assert.equal((await run("check")).status, 0);
+
+    service();
+    const widened = await run("gen");
+    assert.match(widened.said, /ACCESS_WIDENED \/entities\/Note\/visibility\/row[\s\S]*admin/);
+    assert.match((await run("check")).said, /ACCESS_WIDENED/);
+    assert.equal((await run("approve", "--by", "Kari Nordmann")).status, 0);
+    assert.doesNotMatch((await run("gen")).said, /review:/);
+  });
+});
+
+test("what is narrowed while something else waits is not lost, and the other still waits", async () => {
+  await withApp(async ({ run, read, service }) => {
+    const kiosk = (...clients: string[]): [string, string] => [
+      'command("note.create", {',
+      `command("note.create", {\n      clients: [${clients.map((c) => `"${c}"`).join(", ")}],`,
+    ];
+    const more: [string, string] = [
+      "  clients: {",
+      '  clients: {\n    kiosk: { label: "Kiosk", auth: "session", actor_kind: "user" },\n    phone: { label: "Phone", auth: "session", actor_kind: "user" },',
+    ];
+    service(more, kiosk("web", "kiosk"));
+    assert.equal((await run("gen")).status, 0);
+    await run("approve", "--by", "Kari Nordmann");
+
+    // A role waits, and so does a client of a command that another client is taken from.
+    service(more, kiosk("web", "phone"), ROLE, NARROWER);
+    await run("gen");
+    assert.deepEqual(waiting(read("vard-review.json")), ["ROLE_ADDED", "CLIENT_ADDED"]);
+    const kept = read("vard-review.json");
+    // Another gen finds nothing more to change in the file.
+    assert.equal((await run("check")).status, 0);
+    await run("gen");
+    assert.equal(read("vard-review.json"), kept);
+
+    service(more, kiosk("web", "phone", "kiosk"), ROLE);
+    const { said } = await run("gen");
+    assert.match(said, /ACCESS_WIDENED \/entities\/Note\/visibility\/row/);
+    assert.match(said, /CLIENT_ADDED[^\n]*\n *"kiosk"/);
+    assert.match(said, /CLIENT_ADDED[^\n]*\n *"phone"/);
+    assert.match(said, /ROLE_ADDED/);
+  });
+});
