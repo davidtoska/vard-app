@@ -16,6 +16,8 @@
   --vui-text: light-dark(#17202a, #e6eaf0);
   --vui-muted: light-dark(#5d6b7a, #9aa7b6);
   --vui-border: light-dark(#d5dce5, #36404d);
+  /* The edge of a field: it is all that shows where the field is, so it stands out more. */
+  --vui-field-border: light-dark(#7d8a99, #6f7d8e);
   --vui-primary: light-dark(#1f5fbf, #8ab4ff);
   --vui-on-primary: light-dark(#ffffff, #0b1524);
   --vui-danger: light-dark(#b3261e, #ff9087);
@@ -157,7 +159,7 @@
 }
 .vui-language {
   padding: 0.3rem 0.5rem;
-  border: 1px solid var(--vui-border);
+  border: 1px solid var(--vui-field-border);
   border-radius: var(--vui-radius);
   background: var(--vui-surface);
   color: var(--vui-text);
@@ -330,7 +332,7 @@
   padding: 0.2rem 0.6rem;
   font-size: 0.9em;
 }
-.vui-button:hover:not(:disabled) {
+.vui-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-text) 7%, var(--vui-surface));
 }
 .vui-button.vui-primary {
@@ -338,7 +340,7 @@
   background: var(--vui-primary);
   color: var(--vui-on-primary);
 }
-.vui-button.vui-primary:hover:not(:disabled) {
+.vui-button.vui-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-primary) 86%, var(--vui-text));
 }
 .vui-button.vui-danger {
@@ -346,13 +348,15 @@
   background: var(--vui-danger);
   color: var(--vui-on-danger);
 }
-.vui-button.vui-danger:hover:not(:disabled) {
+.vui-button.vui-danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-danger) 86%, var(--vui-text));
 }
-.vui-button:active:not(:disabled) {
+.vui-button:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(1px);
 }
-.vui-button:disabled {
+/* A button that waits for its command is not disabled, so that it keeps the keyboard. */
+.vui-button:disabled,
+.vui-button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -554,9 +558,28 @@
   flex-wrap: wrap;
 }
 
-/* A table as cards: when the document asks for it, and on a narrow screen. */
-.vui-table.vui-cards thead {
+/* A table as cards: when the document asks for it, and on a narrow screen. The names of the
+   columns are with each value then. What is left of the head is what the rows can be ordered by,
+   on a line above them. */
+.vui-table.vui-cards thead:not(:has(.vui-sort)),
+.vui-table.vui-cards th:not(:has(.vui-sort)) {
   display: none;
+}
+.vui-table.vui-cards thead,
+.vui-table.vui-cards th {
+  display: block;
+}
+.vui-table.vui-cards thead > tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem var(--vui-space);
+  padding: 0 0 calc(var(--vui-space) * 0.5);
+  border: 0;
+  border-radius: 0;
+}
+.vui-table.vui-cards th {
+  padding: 0;
+  border: 0;
 }
 .vui-table.vui-cards tbody {
   display: grid;
@@ -593,8 +616,23 @@
   padding-top: 0.35rem;
 }
 @media (max-width: 640px) {
-  .vui-table thead {
+  .vui-table thead,
+  .vui-table th {
+    display: block;
+  }
+  .vui-table thead:not(:has(.vui-sort)),
+  .vui-table th:not(:has(.vui-sort)) {
     display: none;
+  }
+  .vui-table thead > tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem var(--vui-space);
+  }
+  .vui-table th,
+  .vui-table.vui-compact th {
+    padding: 0;
+    border: 0;
   }
   .vui-table tr {
     display: block;
@@ -687,16 +725,16 @@
 .vui-field textarea {
   width: 100%;
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--vui-border);
+  border: 1px solid var(--vui-field-border);
   border-radius: var(--vui-radius);
   background: var(--vui-surface);
   color: var(--vui-text);
   font: inherit;
 }
-.vui-field :is(input, select, textarea):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--vui-text) 45%, var(--vui-border));
+.vui-field :is(input, select, textarea):hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: color-mix(in srgb, var(--vui-text) 45%, var(--vui-field-border));
 }
-.vui-field :is(input, select, textarea):disabled {
+.vui-field :is(input, select, textarea):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -738,6 +776,66 @@
   flex: 1;
   min-width: 0;
 }
+/* A field to search for what to choose in, and the list below it. */
+.vui-combobox {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.vui-field .vui-combobox > input {
+  padding-right: 1.9rem;
+}
+.vui-combobox::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 0.3rem);
+  right: 0.8rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.vui-choices {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.vui-choices > p {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+}
+.vui-choice {
+  min-height: 1.45em;
+  padding: 0.4rem 0.5rem;
+  border-radius: calc(var(--vui-radius) * 0.5);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-choice:hover {
+  background: var(--vui-hover);
+}
+.vui-choice[aria-selected="true"] {
+  font-weight: 600;
+}
+/* What Enter chooses. */
+.vui-choice.vui-active {
+  background: color-mix(in srgb, var(--vui-primary) 16%, transparent);
+  outline: 2px solid var(--vui-focus);
+  outline-offset: -2px;
+}
 .vui-switch,
 .vui-check input {
   width: 1.2rem;
@@ -761,6 +859,11 @@
 }
 .vui-many-row {
   width: 100%;
+}
+.vui-many-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .vui-file {
   flex-wrap: wrap;
@@ -955,6 +1058,7 @@ ul.vui-error {
   .vui-tabs button,
   .vui-language,
   .vui-sort,
+  .vui-choice,
   .vui-file-link,
   .vui-link,
   .vui-check,

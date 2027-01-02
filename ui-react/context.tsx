@@ -21,14 +21,17 @@ import {
   type Loaded,
   newKey,
   offered,
+  type Page,
   pickLanguage,
   type Read,
   Reads,
   type Row,
   readAddress,
+  readOn,
   rowsStep,
   Sender,
   type ServiceMeta,
+  type SoFar,
   type Text,
   textIn,
   type Uploaded,
@@ -44,10 +47,7 @@ export interface UiClient {
     body?: object,
     /** A client that takes a signal stops the request when the screen is left. */
     request?: { signal?: AbortSignal },
-  ): Promise<{
-    items: object[];
-    page_info: { has_more: boolean; next_cursor: string | null; total?: number };
-  }>;
+  ): Promise<Page>;
   command(
     name: string,
     input: object,
@@ -96,6 +96,8 @@ interface Shared extends Format {
   version(view: string): number;
   /** What the components of this screen read together. It is new for each screen. */
   reads: Reads;
+  /** What is remembered of the screen that is shown, for when the user comes back to it. */
+  remembered(): Map<string, unknown>;
   /**
    * Tells the user that something went well, in a way a screen reader reads out too. With
    * `null`, what was said is taken away: it is no longer true.
@@ -117,10 +119,79 @@ export function useUi(): Shared {
   return shared;
 }
 
-const onHash = (listener: () => void) => {
-  window.addEventListener("hashchange", listener);
-  return () => window.removeEventListener("hashchange", listener);
-};
+/** The name of the number that each step of the user gets in the history of the browser. */
+const STEP = "vui-step";
+
+function stepOf(state: unknown): number | null {
+  const step = at(state, STEP);
+  return typeof step === "number" ? step : null;
+}
+
+/**
+ * The steps the user has taken through the screens. Each one has its number in the history of the
+ * browser, so it is known after a reload too, and whichever way the user came to it. The address
+ * alone cannot tell a step back from a link to the screen before.
+ */
+class Trail {
+  now: { step: number; hash: string };
+  /**
+   * What is remembered of each step: how the user had set the lists, and never their rows. It is
+   * only here in the memory, and is gone when the page is loaded again.
+   */
+  private kept = new Map<number, Map<string, unknown>>();
+
+  constructor() {
+    this.now = { step: stepOf(window.history.state) ?? 0, hash: window.location.hash };
+    this.mark();
+  }
+
+  private mark() {
+    const { state } = window.history;
+    if (stepOf(state) !== null) return;
+    // A browser may refuse, such as when it is asked too often. Then the step is only known here.
+    try {
+      window.history.replaceState({ ...Object(state), [STEP]: this.now.step }, "");
+    } catch {}
+  }
+
+  /** Reads where the user is. The browser can tell about one step twice. */
+  look() {
+    const { hash } = window.location;
+    const known = stepOf(window.history.state);
+    if (hash === this.now.hash && (known === null || known === this.now.step)) return;
+    this.now = { step: known ?? this.now.step + 1, hash };
+    if (known !== null) return;
+    // A new step: what was ahead of the user is gone from the history, and from here.
+    for (const step of [...this.kept.keys()]) if (step >= this.now.step) this.kept.delete(step);
+    this.mark();
+  }
+
+  remembered(): Map<string, unknown> {
+    const { step } = this.now;
+    if (!this.kept.has(step)) this.kept.set(step, new Map());
+    return this.kept.get(step)!;
+  }
+
+  /** Forgets everything: someone else is signed in. */
+  forget() {
+    for (const one of this.kept.values()) one.clear();
+  }
+
+  subscribe = (listener: () => void) => {
+    const heard = () => {
+      this.look();
+      listener();
+    };
+    // A step back to the same address is told by the first one only.
+    window.addEventListener("popstate", heard);
+    window.addEventListener("hashchange", heard);
+    return () => {
+      window.removeEventListener("popstate", heard);
+      window.removeEventListener("hashchange", heard);
+    };
+  };
+}
+
 const wanted = (): readonly string[] =>
   typeof navigator === "undefined" ? [] : (navigator.languages ?? []);
 
@@ -221,31 +292,27 @@ export function Provider(props: ProviderProps) {
     document.querySelector<HTMLElement>(".vui-main")?.focus({ preventScroll: true });
   };
 
-  const hash = useSyncExternalStore(
-    onHash,
-    () => window.location.hash,
-    () => "",
+  const [trail] = useState(() => new Trail());
+  const { hash } = useSyncExternalStore(
+    trail.subscribe,
+    () => trail.now,
+    () => trail.now,
   );
+  useEffect(() => () => trail.forget(), [client, trail]);
+  const remembered = useCallback(() => trail.remembered(), [trail]);
   const here = useMemo(
     () => readAddress(hash, screens) ?? { screen: ui.start },
     [hash, screens, ui],
   );
 
-  // The addresses the user has been at, so that "back" never leaves the application.
-  const trail = useRef<string[]>([]);
-  useEffect(() => {
-    const steps = trail.current;
-    if (steps[steps.length - 2] === hash) steps.pop();
-    else if (steps[steps.length - 1] !== hash) steps.push(hash);
-  }, [hash]);
-
   const go = useCallback((to: Go) => {
     if (offered(to)) window.location.hash = address(to);
   }, []);
+  // The first step is where the user came to the application: "back" never leaves it.
   const back = useCallback(() => {
-    if (trail.current.length > 1) window.history.back();
+    if (trail.now.step > 0) window.history.back();
     else window.location.hash = address({ screen: ui.start });
-  }, [ui]);
+  }, [ui, trail]);
 
   const listeners = useRef(new Map<string, Set<() => void>>());
   const subscribe = useCallback((view: string, listener: () => void) => {
@@ -296,6 +363,7 @@ export function Provider(props: ProviderProps) {
       refresh,
       version,
       reads,
+      remembered,
       announce,
       report,
       onSignIn,
@@ -313,6 +381,7 @@ export function Provider(props: ProviderProps) {
     refresh,
     version,
     reads,
+    remembered,
     announce,
     report,
     onSignIn,
@@ -367,6 +436,26 @@ export function Provider(props: ProviderProps) {
   );
 }
 
+// --- What a screen remembers --------------------------------------------------------------------
+
+/**
+ * A place for what the user has set on this screen, so that it is the same when they come back to
+ * it. It is the place of the step the screen was opened in, also while the user leaves it.
+ */
+export function useRemembered(): Map<string, unknown> {
+  const { remembered } = useUi();
+  const [mine] = useState(remembered);
+  return mine;
+}
+
+/** A state that is the same when the user comes back to the screen. `what` names it there. */
+export function useKept<T>(what: string, first: () => T) {
+  const mine = useRemembered();
+  const [value, set] = useState<T>(() => (mine.has(what) ? (mine.get(what) as T) : first()));
+  useEffect(() => void mine.set(what, value), [mine, what, value]);
+  return [value, set] as const;
+}
+
 // --- Views --------------------------------------------------------------------------------------
 
 export interface Rows {
@@ -387,12 +476,24 @@ export interface Rows {
   retry(): void;
 }
 
+/** How many rows the user had asked for, and with which request. */
+export interface Reached {
+  request: string;
+  count: number;
+}
+
 /**
  * The rows of a view. Asks again when the request changes and when a command made the view out of
  * date, and keeps the rows it has until the answer is there: as many as the user had asked for, so
- * that no row they are at goes away. With `skip`, nothing is asked.
+ * that no row they are at goes away. With `skip`, nothing is asked. `before` is how far the user
+ * had come when they left the screen: the first answer goes as far.
  */
-export function useRows(view: string, request: object, skip = false): Rows {
+export function useRows(
+  view: string,
+  request: object,
+  skip = false,
+  before: Reached | null = null,
+): Rows {
   const { client, subscribe } = useUi();
   const key = JSON.stringify(request);
   const [loaded, setLoaded] = useState<Loaded>(WAITING);
@@ -410,6 +511,8 @@ export function useRows(view: string, request: object, skip = false): Rows {
     const { signal } = control;
     const isSame =
       shown.current?.client === client && shown.current.view === view && shown.current.key === key;
+    const reached = !shown.current && before?.request === key ? before.count : 0;
+    const enough = isSame ? wanted.current : reached;
     setLoaded((now) => rowsStep(now, { type: "ask" }));
     // Asked a moment later: React shows a component twice while developing, and takes the first
     // one away at once. That one has then asked for nothing.
@@ -427,7 +530,7 @@ export function useRows(view: string, request: object, skip = false): Rows {
           rows.push(...(page.items as Row[]));
           cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
           total = page.page_info.total ?? total;
-        } while (cursor && isSame && rows.length < wanted.current);
+        } while (cursor && rows.length < enough);
         shown.current = { client, view, key };
         wanted.current = rows.length;
         setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }));
@@ -491,7 +594,7 @@ const nothing = () => () => {};
  */
 function useRead<T>(
   key: string | null,
-  load: () => Promise<T>,
+  load: (before: unknown, version: number) => Promise<T>,
   view = "",
 ): Read<T> & { retry(): void } {
   const { reads, subscribe, version } = useUi();
@@ -503,8 +606,9 @@ function useRead<T>(
   const count = view ? version(view) : 0;
   const latest = useRef(load);
   latest.current = load;
+  const run = (before: unknown) => latest.current(before, count);
   useEffect(() => {
-    if (key !== null) reads.need(key, () => latest.current(), count);
+    if (key !== null) reads.need(key, run, count);
   }, [reads, key, count]);
   const listen = useCallback(
     (listener: () => void) => (key === null ? nothing() : reads.subscribe(key, listener)),
@@ -512,7 +616,7 @@ function useRead<T>(
   );
   const get = () => (key === null ? NOT_ASKED : reads.get<T>(key));
   const read = useSyncExternalStore(listen, get, get);
-  return { ...read, retry: () => key !== null && reads.again(key, () => latest.current()) };
+  return { ...read, retry: () => key !== null && reads.again(key, run) };
 }
 
 export interface Option {
@@ -530,29 +634,49 @@ export function useOptions(set: string | undefined): Read<Option[]> & { retry():
   });
 }
 
+/** The rows of a view that the user chooses from, as far as they are read. */
+export interface RowsToChoose {
+  rows: Row[];
+  loading: boolean;
+  error: unknown;
+  /** Every row has been read. */
+  done: boolean;
+  /** Reads the next rows, when there are more and nothing stands in the way. */
+  more(): void;
+  /** Tries again after an error. */
+  retry(): void;
+}
+
 /**
- * Every row of a view, for a list the user chooses from: all the pages are read, so that every
- * row can be reached. Without a view, nothing is asked.
+ * The rows of a view, for a list the user chooses from. The first ones are read at once, as many
+ * as the view gives in one answer, and the rest when they are looked for: every row can be
+ * reached, and nobody waits for all of them. Without a view, nothing is asked.
  */
-export function useAllRows(
-  view: string | undefined,
-  params: object = {},
-): Read<Row[]> & { retry(): void } {
-  const { client } = useUi();
-  const body = JSON.stringify({ params });
+export function useRowsToChoose(view: string | undefined, params: object = {}): RowsToChoose {
+  const { client, meta } = useUi();
+  const known = view !== undefined && Object.hasOwn(meta.views, view) ? meta.views[view] : null;
+  const body = JSON.stringify({ params, limit: known?.max_limit ?? 100 });
   const key = view === undefined ? null : `view ${view} ${body}`;
-  const load = async () => {
-    const rows: Row[] = [];
-    let cursor: string | null = null;
-    do {
-      const request: object = cursor ? { ...JSON.parse(body), cursor } : JSON.parse(body);
-      const page = await client.view(view!, request);
-      rows.push(...(page.items as Row[]));
-      cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
-    } while (cursor);
-    return rows;
+  const load = (before: unknown, version: number) =>
+    readOn(
+      (cursor) => client.view(view!, { ...JSON.parse(body), ...(cursor ? { cursor } : {}) }),
+      before as SoFar | null,
+      version,
+    );
+  const read = useRead<SoFar>(key, load, view);
+  const { data, loading, retry } = read;
+  const error = data?.error ?? read.error;
+  const done = data !== null && error === null && data.cursor === null;
+  return {
+    rows: data?.rows ?? [],
+    loading,
+    error: loading ? null : error,
+    done,
+    more: () => {
+      if (!loading && !done && error === null) retry();
+    },
+    retry,
   };
-  return useRead(key, load, view);
 }
 
 // --- Commands -----------------------------------------------------------------------------------

@@ -5,7 +5,8 @@
 // types of fields and inputs are read from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
-import { hasWordsFor } from "../ui-react/core.ts";
+import { hasWordsFor, relationMeta, type ServiceMeta, viewField } from "../ui-react/core.ts";
+import { clientMeta } from "./meta.ts";
 import { ROOT } from "./self.ts";
 
 type Doc = Record<string, any>;
@@ -36,8 +37,22 @@ const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : js(name)
 /** What is code in a line of a screen: a text of the document is always inside quotes. */
 const code = (line: string) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
 
-/** The name of the component of a screen: `project_list` gives `ProjectListScreen`. */
-export const screenComponent = (screen: string) => `${pascal(screen)}Screen`;
+/**
+ * The name of the component of each screen: `project_list` gives `ProjectListScreen`. Two screens
+ * whose names only differ in their underscores would get the same one: the second, in the order of
+ * the alphabet, then gets a 2 after it.
+ */
+export function screenComponents(screens: readonly string[]): Map<string, string> {
+  const names = new Map<string, string>();
+  const count = new Map<string, number>();
+  for (const screen of [...screens].sort()) {
+    const name = `${pascal(screen)}Screen`;
+    const n = (count.get(name) ?? 0) + 1;
+    count.set(name, n);
+    names.set(screen, n === 1 ? name : `${name}${n}`);
+  }
+  return names;
+}
 
 /** Where a value comes from, as an expression in a screen. */
 function valueExpr(value: Doc): string {
@@ -248,7 +263,7 @@ class ScreenWriter {
   }
 }
 
-function screenFile(name: string, screen: Doc): string {
+function screenFile(name: string, component: string, screen: Doc): string {
   const writer = new ScreenWriter(screen);
   const body = element(
     "Screen",
@@ -264,7 +279,7 @@ function screenFile(name: string, screen: Doc): string {
   return `${HEADER}import { ${imports.join(", ")} } from "../lib/components.tsx";
 
 /** The screen \`${name}\` of the interface. */
-export function ${screenComponent(name)}(${props}) {
+export function ${component}(${props}) {
   return (
 ${body.join("\n")}
   );
@@ -272,10 +287,10 @@ ${body.join("\n")}
 `;
 }
 
-function appFile(ui: Doc): string {
+function appFile(ui: Doc, components: Map<string, string>): string {
   const names = Object.keys(ui.screens);
   const imports = names.map(
-    (name) => `import { ${screenComponent(name)} } from "./screens/${name}.tsx";`,
+    (name) => `import { ${components.get(name)} } from "./screens/${name}.tsx";`,
   );
   const shared = {
     name: ui.interface.name,
@@ -288,7 +303,7 @@ function appFile(ui: Doc): string {
     const params = Object.fromEntries(
       Object.entries<Doc>(ui.screens[name].params ?? {}).map(([param, def]) => [param, def.type]),
     );
-    return `  ${key(name)}: { component: ${screenComponent(name)}, params: ${js(params)} },`;
+    return `  ${key(name)}: { component: ${components.get(name)}, params: ${js(params)} },`;
   });
   return `${HEADER}import type { VardClient } from "../client.ts";
 import { serviceMeta } from "../meta.ts";
@@ -335,6 +350,38 @@ export function App({ client, onSignIn, language, onLanguage }: AppProps) {
 `;
 }
 
+/**
+ * The fields with a choice set that are shown from a view that does not bring their option along.
+ * The screen then asks for the options of the set, and only the active ones are there.
+ */
+function withoutOption(doc: Doc, service: Doc): string[] {
+  const { views } = clientMeta(service) as unknown as ServiceMeta;
+  const found = new Set<string>();
+  const look = (view: string, shown: Doc[], relation?: string) => {
+    const meta = relation ? relationMeta(views[view], relation) : views[view];
+    for (const { field: path } of shown) {
+      const field = viewField(meta, path)?.field;
+      // The options of a list of them cannot be brought along.
+      if (!field?.choice_set || field.array || !path.endsWith("_id")) continue;
+      const option = path.slice(0, -"_id".length);
+      if (viewField(meta, `${option}.label`)) continue;
+      const at = relation ? `${relation}.` : "";
+      found.add(
+        `The view "${view}" shows "${at}${path}" without its option, so a row with an archived option shows no label. Include "${at}${option}" with its "label" in the view, in service.vard.ts.`,
+      );
+    }
+  };
+  for (const screen of Object.values<Doc>(doc.screens)) {
+    for (const c of Object.values<Doc>(screen.components)) {
+      if (c.type === "list") look(c.view, c.columns);
+      if (c.type !== "detail") continue;
+      look(c.view, c.fields);
+      for (const table of (c.rows ?? []) as Doc[]) look(c.view, table.columns, table.relation);
+    }
+  }
+  return [...found];
+}
+
 /** The files of gen/ui for an interface of a service. Both documents are checked first. */
 export function generateUi(
   ui: unknown,
@@ -344,9 +391,10 @@ export function generateUi(
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
   const doc = ui as Doc;
-  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc) };
+  const components = screenComponents(Object.keys(doc.screens));
+  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc, components) };
   for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
-    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, screen);
+    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
   }
   for (const file of readdirSync(LIB).sort()) {
     const header = file.endsWith(".css") ? CSS_HEADER : HEADER;
@@ -362,6 +410,6 @@ export function generateUi(
   return {
     gen,
     warnings: checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
-    own,
+    own: [...own, ...withoutOption(doc, service)],
   };
 }

@@ -721,15 +721,16 @@ test("a command is sent once at a time, with a new key each time and the same wh
 test("the label of an option is the one the view brought, or the one of the set", () => {
   const options = [{ id: "o1", label: "Red" }];
   assert.equal(
-    optionLabel({ label_id: "o2", label: { label: "Blue" } }, "label_id", options),
+    optionLabel({ label_id: "o2", label: { label: "Blue" } }, "label_id", options, "Gone"),
     "Blue",
   );
-  assert.equal(optionLabel({ label_id: "o1" }, "label_id", options), "Red");
-  assert.equal(optionLabel({ task: { label_id: "o1" } }, "task.label_id", options), "Red");
-  assert.equal(optionLabel({ label_ids: ["o1", "o3"] }, "label_ids", options), "Red, o3");
-  assert.equal(optionLabel({ label_id: null }, "label_id", options), "");
-  // An option that is not among them, such as one that is archived, is shown as it is.
-  assert.equal(optionLabel({ label_id: "o9" }, "label_id", null), "o9");
+  assert.equal(optionLabel({ label_id: "o1" }, "label_id", options, "Gone"), "Red");
+  assert.equal(optionLabel({ task: { label_id: "o1" } }, "task.label_id", options, "Gone"), "Red");
+  assert.equal(optionLabel({ label_ids: ["o1", "o3"] }, "label_ids", options, "Gone"), "Red, Gone");
+  assert.equal(optionLabel({ label_id: null }, "label_id", options, "Gone"), "");
+  // An option that is not among them, such as one that is archived, has no label. Its id
+  // is never shown: it says nothing to the user.
+  assert.equal(optionLabel({ label_id: "o9" }, "label_id", null, "Gone"), "Gone");
 });
 
 test("the arrow keys, Home and End move between tabs", () => {
@@ -771,6 +772,7 @@ const dom = installDom();
 let createRoot: typeof import("react-dom/client").createRoot;
 let lib: typeof import("../ui-react/components.tsx");
 let Provider: typeof import("../ui-react/context.tsx").Provider;
+let hooks: typeof import("./fixtures/tasks/gen/react.tsx");
 let stop = async () => {};
 before(async () => {
   ({ createRoot } = await import("react-dom/client"));
@@ -785,6 +787,9 @@ before(async () => {
   stop = () => vite.close();
   lib = (await vite.ssrLoadModule("/components.tsx")) as typeof lib;
   ({ Provider } = (await vite.ssrLoadModule("/context.tsx")) as { Provider: typeof Provider });
+  hooks = (await vite.ssrLoadModule(
+    join(root, "test/fixtures/tasks/gen/react.tsx"),
+  )) as typeof hooks;
 });
 after(() => stop());
 // The children are given after the props, which the types of React do not follow.
@@ -1579,14 +1584,16 @@ test("a command cannot be sent again while it runs, and is tried again with the 
   // An icon is never the only sign of what a button does, and is not read out.
   assert.equal(one(button, "svg").getAttribute("aria-hidden"), "true");
   await press(host, "Touch");
-  assert.equal(button.disabled, true);
+  // It says that it cannot be used, and is not disabled: then it would lose the keyboard.
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.disabled, false);
   assert.equal(button.getAttribute("aria-busy"), "true");
   await press(host, "Touch");
   assert.equal(api.calls.command.length, 1);
 
   // No answer: an error with a way to try again, which sends the same key.
   await act(async () => answers[0]!.reject(new TypeError("fetch failed")));
-  assert.equal(button.disabled, false);
+  assert.equal(button.getAttribute("aria-disabled"), null);
   const alert = one(host, '[role="alert"]');
   assert.ok(textOf(alert).startsWith("The service did not answer."));
   await press(alert, "Try again");
@@ -1898,14 +1905,18 @@ test("the rows to choose from are all read, once for the screen, and again when 
     ),
     api.client,
   );
-  // Every row can be reached: the pages are read to the end. Three fields, one reading.
-  assert.deepEqual(api.asked("user.list"), [{ params: {} }, { params: {}, cursor: "c1" }]);
+  // A few rows are read to the end, also when they come in several pages, and each page is as
+  // large as the view allows. Three fields, one reading.
+  assert.deepEqual(api.asked("user.list"), [
+    { params: {}, limit: 100 },
+    { params: {}, limit: 100, cursor: "c1" },
+  ]);
   for (const name of ["Assignee id", "First"]) {
     assert.deepEqual(fieldOf(host, name).options.map(textOf), ["–", "Ada", "Bo"]);
   }
-  // A value that is not among the rows is not silently shown as another one.
+  // A value that is not among the rows is not silently shown as another one, and not as an id.
   const second = fieldOf(host, "Second");
-  assert.deepEqual(second.options.map(textOf), ["–", "u9", "Ada", "Bo"]);
+  assert.deepEqual(second.options.map(textOf), ["–", "Not available", "Ada", "Bo"]);
   assert.equal(chosen(second), "u9");
 
   await press(host, "Touch");
@@ -2073,7 +2084,7 @@ test("a folded form asks for nothing before it is opened", async () => {
     fire(fold, "toggle");
   });
   await settle();
-  assert.deepEqual(api.asked("user.list"), [{ params: {} }]);
+  assert.deepEqual(api.asked("user.list"), [{ params: {}, limit: 100 }]);
   await close();
 });
 
@@ -2255,25 +2266,31 @@ test("after a command the user is where the document says: the screen before, or
     },
   };
   let back = 0;
-  dom.window.history.back = () => back++;
+  const goBack = dom.window.history.back;
+  dom.window.history.back = () => {
+    back++;
+    goBack();
+  };
   const app = () => mount(h(lib.VardUi, { client: api.client, meta, ui: shell, screens }));
   // The user came straight to this screen: back is the first screen of the interface.
-  dom.window.location.hash = "#/task?task_id=t1";
+  dom.open("#/task?task_id=t1");
   const straight = await app();
   await press(straight.host, "Delete");
   assert.deepEqual([dom.window.location.hash, back], ["#/home", 0]);
   await straight.close();
 
-  dom.window.location.hash = "";
+  dom.open("");
   const { host, close } = await app();
   await act(async () => dom.go("#/task?task_id=t1"));
   await press(host, "Delete");
-  assert.equal(back, 1);
+  assert.deepEqual([dom.window.location.hash, back], ["", 1]);
   // A value of the output is a param of the way.
+  await act(async () => dom.go("#/task?task_id=t1"));
   await press(host, "Copy");
   assert.equal(dom.window.location.hash, "#/task?task_id=t9");
   await close();
-  dom.window.location.hash = "";
+  dom.window.history.back = goBack;
+  dom.open("");
 });
 
 test("the look follows the document, and a value is never an address to follow", async () => {
@@ -2782,7 +2799,7 @@ test("the look keeps the keyboard in sight, follows light and dark, and fits a n
 
   // What the pointer is over shows.
   for (const selector of [
-    ".vui-button:hover:not(:disabled)",
+    '.vui-button:hover:not(:disabled, [aria-disabled="true"])',
     ".vui-nav a:hover",
     ".vui-table tbody tr.vui-opens:hover",
     ".vui-tabs button:hover",
@@ -3377,4 +3394,705 @@ test("a download that fails after the user has left is said", async () => {
   await act(async () => reply.reject(new TypeError("fetch failed")));
   assert.match(textOf(one(host, '[role="alert"]')), /^plan\.pdf: The service did not answer/);
   await close();
+});
+
+// --- The generator, once more ---------------------------------------------------------------------
+
+test("screens whose names only differ in their underscores get components of their own", () => {
+  const doc = structuredClone(ui);
+  for (const name of ["step_1", "step1", "a__b", "a_b", "a_b_"]) {
+    doc.screens[name] = structuredClone(doc.screens.projects);
+  }
+  const { gen } = generateUi(doc, service);
+  const app = gen["gen/ui/app.tsx"]!;
+  const imports = [
+    ...app.matchAll(/^import \{ (\w+Screen\d*) \} from "\.\/screens\/(\w+)\.tsx";/gm),
+  ];
+  assert.equal(imports.length, Object.keys(doc.screens).length);
+  assert.equal(new Set(imports.map(([, name]) => name)).size, imports.length);
+  for (const [, name, screen] of imports) {
+    // The file of the screen, and its place in the application, say the same name.
+    assert.match(gen[`gen/ui/screens/${screen}.tsx`]!, new RegExp(`function ${name}\\(`));
+    assert.ok(app.includes(`  ${screen}: { component: ${name},`), screen);
+  }
+  // A name that is alone is as it always was.
+  assert.match(app, /import \{ ProjectsScreen \} from/);
+  // The order of the screens in the document changes nothing.
+  const turned = { ...doc, screens: Object.fromEntries(Object.entries(doc.screens).reverse()) };
+  const again = generateUi(turned, service).gen;
+  assert.equal(again["gen/ui/screens/step_1.tsx"], gen["gen/ui/screens/step_1.tsx"]);
+});
+
+test("a field with a choice set that is shown without its option is a warning", () => {
+  const doc = structuredClone(base);
+  const service = structuredClone(baseService);
+  const warned = () => generateUi(doc, service).own.filter((w) => w.includes("without its option"));
+  const shown = Object.values<any>(doc.screens).flatMap((s) => Object.values<any>(s.components));
+  const detail = shown.find((c) => c.type === "detail" && c.view === "task.get");
+  detail.fields = [{ field: "title" }];
+  assert.deepEqual(warned(), []);
+  detail.fields.push({ field: "label_id" });
+  assert.equal(warned().length, 1);
+  assert.match(warned()[0]!, /"task\.get" shows "label_id".* Include "label" with its "label"/);
+  service.views["task.get"].include.label = { fields: ["label"] };
+  assert.deepEqual(warned(), []);
+
+  // The rows that a detail shows are looked at too.
+  const { tasks } = service.views["project.get"].include;
+  tasks.fields.push("label_id");
+  const table = shown.find((c) => c.type === "detail" && c.rows).rows[0];
+  table.columns = [{ field: "label_id" }];
+  assert.deepEqual(warned(), []);
+  tasks.include.label = { fields: ["color"] };
+  assert.match(warned()[0]!, /"project\.get" shows "tasks\.label_id"/);
+});
+
+test("the name of the service is a text in the page and in the server, whatever is in it", () => {
+  const named = structuredClone(service);
+  named.service.name = `R&D </title><script>alert(1)</script> \`\${x}\``;
+  const { once } = generate(named, { scaffold: true, ui });
+  assert.ok(
+    once["web/index.html"]!.includes(
+      `<title>R&amp;D &lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; \`\${x}\`</title>`,
+    ),
+  );
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: it is code in the file that is written.
+  assert.ok(once["src/main.ts"]!.includes("</script> \\`\\${x}\\` is running at"));
+});
+
+// --- A next page while the view is asked again ----------------------------------------------------
+
+test("a next page never takes the place of the first one that is on its way", async () => {
+  type Hook = ReturnType<typeof hooks.useVardView>;
+  const seen: { view?: Hook; invalidate?: (names: any[]) => void } = {};
+  const asked: { cursor?: string; answer: ReturnType<typeof later> }[] = [];
+  const client = {
+    view: (_name: string, body: { cursor?: string }) => {
+      const answer = later();
+      asked.push({ cursor: body.cursor, answer });
+      return answer.promise;
+    },
+  };
+  const Reader = () => {
+    seen.view = hooks.useVardView("project.list" as any);
+    seen.invalidate = hooks.useVardInvalidate().views as (names: any[]) => void;
+    return null;
+  };
+  const { close } = await mount(h(hooks.VardProvider, { client: client as any }, h(Reader)));
+  const names = () => seen.view!.items.map((row: any) => row.name);
+  const answer = (index: number, value: unknown) =>
+    act(async () => asked[index]!.answer.resolve(value));
+  await answer(0, page([{ name: "page 1, old" }], "c1"));
+  assert.deepEqual([names(), seen.view!.hasMore], [["page 1, old"], true]);
+
+  await act(async () => seen.invalidate!(["project.list"]));
+  assert.equal(seen.view!.refreshing, true);
+  await act(async () => void seen.view!.loadMore());
+  assert.equal(asked.length, 2);
+  await answer(1, page([{ name: "page 1, new" }], "c2"));
+  assert.deepEqual([names(), seen.view!.refreshing], [["page 1, new"], false]);
+
+  // Then the next page is asked for, once, with the cursor of the new one.
+  await act(async () => {
+    void seen.view!.loadMore();
+    void seen.view!.loadMore();
+  });
+  assert.deepEqual(
+    asked.slice(2).map((a) => a.cursor),
+    ["c2"],
+  );
+  await answer(2, page([{ name: "page 2" }], "c3"));
+  assert.deepEqual(names(), ["page 1, new", "page 2"]);
+
+  // The first page could not be read again. What is shown is old, and no page is added to it.
+  await act(async () => seen.invalidate!(["project.list"]));
+  await act(async () => asked[3]!.answer.reject(new TypeError("fetch failed")));
+  assert.ok(seen.view!.error);
+  await act(async () => void seen.view!.loadMore());
+  assert.equal(asked[4]!.cursor, undefined);
+  await answer(4, page([{ name: "page 1, newest" }]));
+  assert.deepEqual([names(), seen.view!.error], [["page 1, newest"], null]);
+  await close();
+});
+
+// --- To choose among many -------------------------------------------------------------------------
+
+/** A service with many users, and how it was asked for them. A page is as large as it is asked for. */
+function manyUsers(count: number, more: Answers = {}) {
+  const users = Array.from({ length: count }, (_, i) => ({ id: `u${i}`, name: `User ${i}` }));
+  const fail = { next: null as unknown };
+  const api = fakeService({
+    ...more,
+    view: (name, body) => {
+      if (name !== "user.list") return more.view ? more.view(name, body) : page([]);
+      if (fail.next) {
+        const error = fail.next;
+        fail.next = null;
+        throw error;
+      }
+      const from = Number(body.cursor ?? 0);
+      const to = from + body.limit;
+      return page(users.slice(from, to), to < count ? String(to) : null);
+    },
+  });
+  return { ...api, users, fail, pages: () => api.asked("user.list").length };
+}
+const userOptions = { view: "user.list", value: "id", label: "name" };
+const key = (field: FakeElement, name: string) =>
+  act(async () => void fire(field, "keydown", { key: name }));
+const leave = (field: FakeElement) =>
+  act(async () => {
+    field.blur();
+    fire(field, "focusout");
+  });
+const offeredIn = (host: FakeElement) => all(host, '[role="option"]').map(textOf);
+const pick = (host: FakeElement, label: string) =>
+  act(async () =>
+    all(host, '[role="option"]')
+      .find((o) => textOf(o) === label)!
+      .click(),
+  );
+const errorsAt = (host: FakeElement) => all(host, ".vui-field-error").map(textOf);
+
+test("among many rows the user searches, before all of them are read", async () => {
+  const api = manyUsers(1000);
+  const { host, close } = await show(
+    create([
+      { input: "title", initial: "T" },
+      { input: "assignee_id", options: userOptions },
+    ]),
+    api.client,
+  );
+  // One answer is enough to begin with, and the rest is not asked for.
+  const field = fieldOf(host, "Assignee id");
+  assert.equal(api.pages(), 1);
+  assert.deepEqual([field.disabled, field.getAttribute("role")], [false, "combobox"]);
+  assert.equal(field.getAttribute("aria-expanded"), "false");
+  await act(async () => field.click());
+  assert.equal(field.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(offeredIn(host).slice(0, 3), ["–", "User 0", "User 1"]);
+  // Not a thousand rows on the screen at once.
+  assert.equal(offeredIn(host).length, 50);
+  assert.equal(api.pages(), 1);
+
+  // A row that is not read yet is found: it is read on until the list is full, or there are no more.
+  await write(field, "user 34");
+  await settle(20);
+  assert.deepEqual(offeredIn(host).slice(0, 3), ["User 34", "User 134", "User 234"]);
+  assert.equal(offeredIn(host).length, 20);
+  await write(field, "355 us");
+  await settle(20);
+  assert.deepEqual(offeredIn(host), ["User 355"]);
+  // Enter chooses what is marked, and does not send the form.
+  const marked = field.getAttribute("aria-activedescendant");
+  assert.equal(textOf(dom.document.getElementById(marked ?? "")), "User 355");
+  await key(field, "Enter");
+  assert.deepEqual([field.value, offeredIn(host)], ["User 355", []]);
+  await submit(host);
+  assert.equal(api.calls.command[0]!.input.assignee_id, "u355");
+  await close();
+});
+
+test("the rows to choose from are read on while the user goes down in them", async () => {
+  const api = manyUsers(130);
+  const { host, close } = await show(
+    create([{ input: "assignee_id", label: "Who", options: userOptions }]),
+    api.client,
+  );
+  const field = fieldOf(host, "Who");
+  await key(field, "ArrowDown");
+  for (let i = 0; i < 128; i++) await key(field, "ArrowDown");
+  await settle(20);
+  assert.equal(api.pages(), 2);
+  for (let i = 0; i < 10; i++) await key(field, "ArrowDown");
+  assert.equal(
+    textOf(dom.document.getElementById(field.getAttribute("aria-activedescendant")!)),
+    "User 129",
+  );
+  await key(field, "Enter");
+  assert.equal(field.value, "User 129");
+  await close();
+});
+
+test("what was searched for and not chosen is never sent as the choice before", async () => {
+  const api = manyUsers(300);
+  const { host, close } = await show(
+    create([
+      { input: "title", initial: "T" },
+      { input: "assignee_id", label: "Who", options: userOptions, initial: "u250" },
+    ]),
+    api.client,
+  );
+  // The name of the one who is chosen is on a later page: it is read on until it is there.
+  await settle(20);
+  const field = fieldOf(host, "Who");
+  assert.deepEqual([field.value, api.pages()], ["User 250", 3]);
+
+  await write(field, "ser 1");
+  await leave(field);
+  await submit(host);
+  assert.equal(api.calls.command.length, 0);
+  assert.deepEqual(errorsAt(host), ["Choose one from the list."]);
+  assert.equal(field.value, "ser 1");
+  // Escape gives the choice before back, and a whole label that is written is a choice.
+  await key(field, "Escape");
+  assert.deepEqual([field.value, errorsAt(host)], ["User 250", []]);
+  await write(field, "user 17");
+  await leave(field);
+  assert.equal(field.value, "User 17");
+  await submit(host);
+  assert.equal(api.calls.command[0]!.input.assignee_id, "u17");
+
+  // An emptied field is empty.
+  await write(field, "");
+  await leave(field);
+  await submit(host);
+  assert.equal(api.calls.command[1]!.input.assignee_id, null);
+  await close();
+});
+
+test("a page of the rows to choose from that fails leaves the ones that are read", async () => {
+  const api = manyUsers(300);
+  const { host, close } = await show(
+    create([{ input: "assignee_id", label: "Who", options: userOptions }]),
+    api.client,
+  );
+  const field = fieldOf(host, "Who");
+  api.fail.next = new TypeError("fetch failed");
+  await write(field, "user 2");
+  await settle(20);
+  assert.equal(offeredIn(host).length, 19);
+  const alert = one(host, '[role="alert"]');
+  assert.equal(textOf(alert), "The service did not answer.Try again");
+  // It is not tried again by itself.
+  assert.equal(api.pages(), 2);
+  await press(alert, "Try again");
+  await settle(20);
+  // It goes on where it was, and not from the start.
+  assert.deepEqual(
+    api.asked("user.list").map((b) => b.cursor),
+    [undefined, "100", "100", "200"],
+  );
+  await write(field, "user 299");
+  assert.deepEqual(offeredIn(host), ["User 299"]);
+  await close();
+});
+
+test("a filter to search in keeps the list as it is until something is chosen", async () => {
+  const api = manyUsers(300, { view: () => page([{ id: "t1", title: "One" }]) });
+  const { host, close } = await show(
+    h(lib.List, {
+      view: "task.list",
+      params: { project_id: "p1" },
+      filters: [{ param: "assignee_id", label: "Who", options: userOptions }],
+      columns: [{ field: "title" }],
+    }),
+    api.client,
+  );
+  const field = fieldOf(host, "Who");
+  await write(field, "ser 12");
+  await settle(FILTERED);
+  assert.deepEqual([api.asked("task.list").length, cells(host)], [1, [["One"]]]);
+  // There is no button to send a filter with, so what was not chosen is not left there.
+  await leave(field);
+  assert.deepEqual([field.value, errorsAt(host)], ["", []]);
+  await write(field, "user 12");
+  await pick(host, "User 12");
+  await settle(FILTERED);
+  assert.deepEqual(api.asked("task.list")[1].params, { project_id: "p1", assignee_id: "u12" });
+  await close();
+});
+
+test("several are chosen among many one at a time, and an unfinished search is not forgotten", async () => {
+  const api = manyUsers(300);
+  const { host, close } = await show(
+    create([
+      { input: "title", initial: "T" },
+      { input: "tags", label: "Who", options: userOptions },
+    ]),
+    api.client,
+  );
+  const field = one(host, '[role="combobox"]');
+  await write(field, "user 5");
+  await pick(host, "User 5");
+  assert.equal(field.value, "");
+  await write(field, "user 7");
+  // What is chosen is not offered again.
+  await pick(host, "User 7");
+  await write(field, "user 5");
+  assert.ok(!offeredIn(host).includes("User 5"));
+  await submit(host);
+  assert.deepEqual([api.calls.command.length, errorsAt(host)], [0, ["Choose one from the list."]]);
+  await key(field, "Escape");
+  await act(async () =>
+    all(host, "button")
+      .find((b) => b.getAttribute("aria-label") === "Remove: User 5")!
+      .click(),
+  );
+  same(dom.document.activeElement, field);
+  await submit(host);
+  assert.deepEqual(api.calls.command[0]!.input.tags, ["u7"]);
+  await close();
+});
+
+// --- Values that are not what they look like -----------------------------------------------------
+
+test("an option that is not among the active ones is never shown as its id", async () => {
+  const api = fakeService({
+    view: () =>
+      page([
+        { id: "1", label_id: "o1" },
+        { id: "2", label_id: "o-archived" },
+      ]),
+    options: () => ({ items: [{ id: "o1", label: "Blue", active: true }] }),
+  });
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(lib.List, {
+        view: "task.list",
+        params: { project_id: "p1" },
+        columns: [{ field: "label_id" }],
+      }),
+      create([
+        { input: "title", initial: "T" },
+        { input: "label_id", label: "Label", initial: "o-archived" },
+      ]),
+    ),
+    api.client,
+  );
+  assert.deepEqual(cells(host), [["Blue"], ["Not available"]]);
+  const field = fieldOf(host, "Label");
+  assert.deepEqual(field.options.map(textOf), ["–", "Not available", "Blue"]);
+  assert.ok(!textOf(host).includes("o-archived"));
+  // The value is still what it was.
+  await submit(host);
+  assert.equal(api.calls.command[0]!.input.label_id, "o-archived");
+  await close();
+});
+
+test("an empty list and an empty text are values in JSON, and only null is nothing", () => {
+  const json = { type: "json" };
+  const first = (value: unknown, field = json) => ({ d: firstOf(field, { initial: value }) });
+  const body = (field: object, text: string, from = {}) =>
+    commandBody({ d: field as any }, {}, { d: text }, from);
+  assert.deepEqual(body(json, "[]"), { body: { d: [] }, errors: {} });
+  assert.deepEqual(body(json, '""'), { body: { d: "" }, errors: {} });
+  assert.deepEqual(body(json, "null"), { body: {}, errors: { d: "needed" } });
+  const free = { type: "json", nullable: true };
+  assert.deepEqual(body(free, "[]", first([1], free)).body, { d: [] });
+  assert.deepEqual(body(free, "", first([], free)).body, { d: null });
+  // A filter, and what is shown.
+  const view = { entity: "T", params: { d: { type: "json", optional: true } }, fields: {} };
+  assert.deepEqual(listRequest(view, { filters: [{ param: "d" }] }, { d: "[]" }).request.params, {
+    d: [],
+  });
+  assert.equal(formatValue([], json, format), "[]");
+  assert.equal(formatValue([1, [2]], json, format), "[1,[2]]");
+  assert.equal(formatValue([[1], 2], { type: "json", array: true }, format), "[1], 2");
+});
+
+test("a stored JSON list that is empty is shown, and not as a value that is missing", async () => {
+  const api = fakeService({
+    view: () =>
+      page([
+        { id: "1", data: [] },
+        { id: "2", data: null },
+      ]),
+  });
+  const own = structuredClone(meta);
+  own.views["task.list"]!.fields.data = { type: "json", nullable: true };
+  const list = h(lib.List, {
+    view: "task.list",
+    params: { project_id: "p1" },
+    columns: [{ field: "data" }],
+  });
+  const { host, close } = await mount(
+    h(Provider, { client: api.client, meta: own, ui: shell, screens: {} }, list),
+  );
+  assert.deepEqual(cells(host), [["[]"], [NONE]]);
+  await close();
+});
+
+test("a very small or large number is written with its digits, and goes back as it was", () => {
+  const float = { type: "float" };
+  for (const [value, written] of [
+    [1e-7, "0.0000001"],
+    [-1.25e-9, "-0.00000000125"],
+    [1e21, "1000000000000000000000"],
+    [1.2345e22, "12345000000000000000000"],
+    [0.5, "0.5"],
+    [Number.MIN_VALUE, undefined],
+    [Number.MAX_VALUE, undefined],
+  ] as const) {
+    const first = { d: firstOf(float, { initial: value }) };
+    const { state } = first.d;
+    if (written) assert.equal(state, written);
+    assert.deepEqual(commandBody({ d: float }, {}, { d: state }, first), {
+      body: { d: value },
+      errors: {},
+    });
+  }
+  // An exponent that the user writes is still no number.
+  assert.deepEqual(fromState("1e-7", float), { error: "invalidValue" });
+  // It is not shown as 0 either, and neither is a limit.
+  assert.equal(formatValue(1e-7, float, format), "0.0000001");
+  assert.equal(formatValue(0.123456, float, format), "0.123");
+  assert.equal(formatValue(0, float, format), "0");
+});
+
+// --- The place of the keyboard -------------------------------------------------------------------
+
+test("what waits for an answer keeps the keyboard, also after an error", async () => {
+  const command = [later(), later(), later(), later()];
+  const download = later();
+  const upload = later();
+  const more = later();
+  let sent = 0;
+  const api = fakeService({
+    view: (_name, body) =>
+      body.cursor
+        ? more.promise
+        : page([{ id: "t1", title: "A", attachment: { filename: "a.pdf" } }], "c1"),
+    command: () => command[sent++]!.promise,
+    download: () => download.promise,
+    upload: () => upload.promise,
+  });
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(lib.Action, { command: "task.touch", label: "Star" }),
+      h(lib.List, {
+        view: "task.list",
+        params: { project_id: "p1" },
+        columns: [{ field: "title" }, { field: "attachment" }],
+      }),
+      h(lib.Form, {
+        command: "note.write",
+        fields: [{ input: "body", initial: "x" }],
+        submit: "Write",
+      }),
+      h(lib.Form, { command: "task.attach", fields: [{ input: "attachment" }], submit: "Attach" }),
+    ),
+    api.client,
+  );
+  const at = async (button: FakeElement, start: () => void = () => button.click()) => {
+    button.focus();
+    await act(async () => start());
+    same(dom.document.activeElement, button);
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    await act(async () => start());
+  };
+  const isAt = (button: FakeElement) => {
+    same(dom.document.activeElement, button);
+    assert.equal(button.getAttribute("aria-disabled"), null);
+  };
+  const noAnswer = new TypeError("fetch failed");
+
+  // An action: while it runs, after the error, and after "Try again", which goes away.
+  const star = buttonOf(host, "Star");
+  await at(star);
+  assert.equal(sent, 1);
+  await act(async () => command[0]!.reject(noAnswer));
+  isAt(star);
+  buttonOf(host, "Try again").focus();
+  await press(host, "Try again");
+  same(dom.document.activeElement, star);
+  await act(async () => command[1]!.resolve({ data: {}, invalidates: [] }));
+  isAt(star);
+
+  // The button of a form.
+  const form = all(host, "form")[0]!;
+  const save = buttonOf(host, "Write");
+  await at(save, () => void fire(form, "submit"));
+  assert.equal(sent, 3);
+  await act(async () => command[2]!.reject(noAnswer));
+  isAt(save);
+  buttonOf(host, "Try again").focus();
+  await press(host, "Try again");
+  same(dom.document.activeElement, save);
+  await act(async () => command[3]!.resolve({ data: {}, invalidates: [] }));
+
+  // A file to download, the next page, and a file that is uploaded.
+  const file = buttonOf(host, "a.pdf");
+  await at(file);
+  assert.equal(api.calls.download.length, 1);
+  await act(async () => download.reject(problem("NotFound", "It is gone.")));
+  isAt(file);
+  const next = buttonOf(host, "Show more");
+  await at(next);
+  assert.equal(api.asked("task.list").length, 2);
+  await act(async () => more.reject(problem("Failed", "It failed.")));
+  isAt(next);
+  const input = fieldOf(host, "Attachment");
+  await at(input, () => {
+    input.files = [{ name: "b.pdf" }];
+    fire(input, "change");
+  });
+  assert.equal(api.calls.upload.length, 1);
+  await close();
+});
+
+// --- The steps of the user ------------------------------------------------------------------------
+
+test("back is the screen the user came from, whichever way they came there before", async () => {
+  const api = fakeService({});
+  const screen = (title: string) => () =>
+    h(lib.Screen, { title }, h(lib.Action, { command: "task.touch", label: "Do", after: "back" }));
+  const screens = {
+    home: { component: screen("Home"), params: {} },
+    list: { component: screen("List"), params: {} },
+    task: { component: screen("Task"), params: { id: "string" } },
+  };
+  const app = () => mount(h(lib.VardUi, { client: api.client, meta, ui: shell, screens }));
+  dom.open("#/task?id=5");
+  const first = await app();
+  await act(async () => dom.go("#/list"));
+  // By a link to the screen before, and not by a step back.
+  await act(async () => dom.go("#/task?id=5"));
+  await press(first.host, "Do");
+  assert.equal(textOf(one(first.host, "h1")), "List");
+
+  // The page is loaded again: the steps are still known.
+  await first.close();
+  const second = await app();
+  await press(second.host, "Do");
+  assert.equal(textOf(one(second.host, "h1")), "Task");
+  // The first step has nothing before it in the application.
+  await press(second.host, "Do");
+  assert.equal(textOf(one(second.host, "h1")), "Home");
+  await second.close();
+  dom.open("");
+});
+
+test("a list is as the user left it when they come back to it, and new when they come anew", async () => {
+  const rows = (from: number, next: string | null) => ({
+    ...page(
+      [0, 1].map((i) => ({ id: `t${from + i}`, title: `T${from + i}` })),
+      next,
+    ),
+  });
+  const api = fakeService({
+    view: (_name, { cursor }) =>
+      cursor === "c2" ? rows(4, "c3") : cursor === "c1" ? rows(2, "c2") : rows(0, "c1"),
+  });
+  const list = (view: string, more: object) =>
+    h(lib.List, { view, params: { project_id: "p1" }, columns: [{ field: "title" }], ...more });
+  const screens = {
+    home: {
+      component: () =>
+        h(
+          lib.Tabs,
+          null,
+          h(lib.Tab, { title: "First" }, h("p", null, "Nothing")),
+          h(
+            lib.Tab,
+            { title: "Second" },
+            list("task.list", { filters: ["status", { param: "min_cost", label: "Cost" }] }),
+            list("task.page", {}),
+          ),
+        ),
+      params: {},
+    },
+    task: { component: () => h("p", null, "A task"), params: { id: "string" } },
+  };
+  const app = (client: UiClient) => h(lib.VardUi, { client, meta, ui: shell, screens });
+  dom.open("");
+  const host = dom.document.createElement("div");
+  dom.document.body.appendChild(host);
+  const reactRoot = createRoot(host as unknown as Element);
+  await act(async () => reactRoot.render(app(api.client)));
+  await settle();
+  await press(host, "Second");
+  await settle();
+  await write(fieldOf(host, "Cost"), "12");
+  await settle(FILTERED);
+  const ordered = () => all(host, "table")[1]!;
+  await act(async () => one(ordered(), ".vui-sort").click());
+  await settle();
+  const showMore = (index: number) =>
+    act(async () =>
+      all(host, "button")
+        .filter((b) => textOf(b) === "Show more")
+        [index]!.click(),
+    );
+  await showMore(1);
+  await showMore(1);
+  assert.equal(cells(ordered().parentNode as FakeElement).length, 6);
+
+  await act(async () => dom.go("#/task?id=t1"));
+  assert.ok(textOf(host).includes("A task"));
+  api.calls.view.length = 0;
+  await act(async () => dom.back());
+  await settle();
+  // The tab, the filter from the first request, the order, and as many rows, which are new.
+  assert.equal(one(host, '[aria-selected="true"]').getAttribute("id")?.endsWith("-tab-1"), true);
+  assert.equal(fieldOf(host, "Cost").value, "12");
+  assert.deepEqual(api.asked("task.list"), [{ params: { project_id: "p1", min_cost: "12.00" } }]);
+  const sort_by = [{ field: "title", dir: "asc" }];
+  const request = { params: { project_id: "p1" }, sort_by, count: true };
+  assert.deepEqual(api.asked("task.page"), [
+    request,
+    { ...request, cursor: "c1" },
+    { ...request, cursor: "c2" },
+  ]);
+  assert.equal(cells(ordered().parentNode as FakeElement).length, 6);
+
+  // A link to the same screen is a new visit, and so is another step in the place of an old one.
+  await act(async () => dom.go("#/task?id=t1"));
+  await act(async () => dom.go("#/home"));
+  await settle();
+  assert.equal(one(host, '[aria-selected="true"]').getAttribute("id")?.endsWith("-tab-0"), true);
+  await press(host, "Second");
+  assert.equal(fieldOf(host, "Cost").value, "");
+
+  // What one user had set is not there for the next.
+  await act(async () => dom.back());
+  await act(async () => reactRoot.render(app(fakeService({ view: () => rows(0, null) }).client)));
+  await act(async () => dom.back());
+  await settle();
+  assert.equal(one(host, '[aria-selected="true"]').getAttribute("id")?.endsWith("-tab-0"), true);
+  await act(async () => reactRoot.unmount());
+  dom.document.body.removeChild(host);
+  dom.open("");
+});
+
+// --- The look, once more --------------------------------------------------------------------------
+
+test("the edge of a field stands out from what is around it, in light and in dark", () => {
+  const colour = (name: string) => {
+    const found = new RegExp(`--vui-${name}: light-dark\\((#\\w{6}), (#\\w{6})\\)`).exec(css);
+    if (!found) assert.fail(`No colour ${name}`);
+    return [found[1]!, found[2]!];
+  };
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const part = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  // WCAG 2.1, 1.4.11: three to one.
+  for (const around of ["surface", "bg"]) {
+    colour("field-border").forEach((edge, scheme) => {
+      const [high, low] = [light(edge), light(colour(around)[scheme]!)].sort((a, b) => b - a);
+      const ratio = (high! + 0.05) / (low! + 0.05);
+      assert.ok(ratio >= 3, `${edge} on ${around} is ${ratio.toFixed(2)}`);
+    });
+  }
+  const rule = (start: string) =>
+    css.slice(css.indexOf(start), css.indexOf("}", css.indexOf(start)));
+  assert.match(
+    rule('.vui-field input:not([type="checkbox"], [type="file"]),'),
+    /border: 1px solid var\(--vui-field-border\)/,
+  );
+  assert.match(rule(".vui-language {"), /border: 1px solid var\(--vui-field-border\)/);
+});
+
+test("the heads that rows can be ordered by are there on a narrow screen and in cards", () => {
+  for (const [, selector, body] of css.matchAll(/([^{}]*\bthead\b[^{}]*)\{([^}]*)\}/g)) {
+    if (/display: none/.test(body!)) assert.match(selector!, /thead:not\(:has\(\.vui-sort\)\)/);
+  }
 });

@@ -22,10 +22,13 @@ import {
   type After,
   Provider,
   type ProviderProps,
+  type Reached,
   type Running,
   rowKey,
   useCommand,
+  useKept,
   useOptions,
+  useRemembered,
   useRows,
   useShown,
   useUi,
@@ -51,7 +54,7 @@ import {
   firstOf,
   formatValue,
   type Go,
-  isNothing,
+  holdsNothing,
   LONG_TEXT,
   listRequest,
   type Mistake,
@@ -257,6 +260,7 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
   const parts = path.split(".");
   const field = parts.pop()!;
   const id = at(row, [...parts, "id"].join("."));
+  const button = useRef<HTMLButtonElement>(null);
   const download = async () => {
     if (busy) return;
     setBusy(true);
@@ -281,8 +285,9 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
     <>
       <button
         type="button"
+        ref={button}
         className="vui-file-link"
-        disabled={busy}
+        aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
         title={ui.words.download}
         onClick={() => void download()}
@@ -290,7 +295,16 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
         <Icon name="download" />
         {filename}
       </button>
-      {error !== null && <Failure small error={error} retry={() => void download()} />}
+      {error !== null && (
+        <Failure
+          small
+          error={error}
+          retry={() => {
+            button.current?.focus();
+            void download();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -299,10 +313,11 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
 function OptionValue({ set, row, path }: { set: string; row: Row; path: string }) {
   // The view may bring the option along. Then nothing more is asked for.
   const brought = broughtLabel(row, path);
+  const ui = useUi();
   const read = useOptions(brought === null ? set : undefined);
   if (brought !== null) return <>{brought}</>;
   if (read.loading && !read.data) return <span aria-busy="true">…</span>;
-  return <>{optionLabel(row, path, read.data)}</>;
+  return <>{optionLabel(row, path, read.data, ui.words.notAvailable)}</>;
 }
 
 /** The value at a path in a row of a view, as plain text. */
@@ -311,7 +326,7 @@ function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path
   const found = viewField(meta, path);
   const value = at(row, path);
   // An empty cell looks like a mistake of the screen. Nothing is shown as a dash.
-  if (isNothing(value)) return <NoValue />;
+  if (holdsNothing(value, found?.field)) return <NoValue />;
   if (found?.field.type === "file" && !found.field.array) {
     return <FileValue row={row} path={path} entity={found.entity} />;
   }
@@ -368,7 +383,7 @@ function nameOf(meta: ViewMeta | undefined, row: Row, columns: Shown[], ui: Form
   for (const column of columns) {
     const value = at(row, column.field);
     const field = viewField(meta, column.field)?.field;
-    if (isNothing(value) || field?.type === "file" || field?.choice_set) continue;
+    if (holdsNothing(value, field) || field?.type === "file" || field?.choice_set) continue;
     return formatValue(value, field, ui);
   }
   return "";
@@ -452,9 +467,9 @@ function Table(props: TableProps) {
                   // The text of the first column opens the row. A row without one, or with a file
                   // there, is opened by a link of its own: every row can be opened.
                   const opens = place === 0 && offered(to);
+                  const field = viewField(meta, column.field)?.field;
                   const plain =
-                    !isNothing(at(row, column.field)) &&
-                    viewField(meta, column.field)?.field.type !== "file";
+                    !holdsNothing(at(row, column.field), field) && field?.type !== "file";
                   return (
                     <td {...PART.cell} key={`${place} ${column.field}`} data-label={label(column)}>
                       {opens && plain ? <a href={address(to)}>{value}</a> : value}
@@ -529,13 +544,19 @@ export function List(props: ListProps) {
   );
   // A filter with `initial` is set from the first request.
   const [first] = useState(() => filterFirst(meta, filters));
-  const [states, setStates] = useState<Row>(() =>
+  // When the user comes back to the screen, the list is as they left it. The rows themselves are
+  // asked for again: only what the user had set is remembered, and how far they had come.
+  const { view, params, columns } = props;
+  const which = `list ${JSON.stringify([view, params, props.filters, columns, props.sort])}`;
+  const remembered = useRemembered();
+  const [before] = useState(() => (remembered.get(`${which} reached`) as Reached) ?? null);
+  const [states, setStates] = useKept<Row>(`${which} filters`, () =>
     Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
   );
   const applied = useLater(states, 250);
   // The user may order the rows by a column the view can be ordered by. The order of the document
   // comes after it, and is the whole order again when the user lets go of the column.
-  const [chosen, setChosen] = useState<Sort | null>(null);
+  const [chosen, setChosen] = useKept<Sort | null>(`${which} order`, () => null);
   const sort = useMemo(
     () =>
       chosen ? [chosen, ...(props.sort ?? []).filter((s) => s.field !== chosen.field)] : props.sort,
@@ -545,19 +566,25 @@ export function List(props: ListProps) {
   const { request, errors } = listRequest(meta, asked, applied, first);
   // What the user typed is not a value, or a param the view needs is empty: the view is not asked.
   const stopped = Object.keys(errors).length > 0;
-  const rows = useRows(props.view, request, stopped);
+  const rows = useRows(props.view, request, stopped, before);
 
   // After "Show more" the keyboard, and a screen reader, go on at the first of the new rows.
   const body = useRef<HTMLTableSectionElement>(null);
   const from = useRef<number | null>(null);
   const count = rows.rows.length;
+  const answered = rows.state === "rows" && !rows.asking ? JSON.stringify(request) : null;
+  useEffect(() => {
+    if (answered !== null) remembered.set(`${which} reached`, { request: answered, count });
+  }, [answered, count, remembered, which]);
   useEffect(() => {
     const start = from.current;
     if (start === null || count <= start) return;
     from.current = null;
     (body.current?.childNodes[start] as HTMLElement | undefined)?.focus({ preventScroll: true });
   }, [count]);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const more = () => {
+    if (rows.loadingMore || rows.asking) return;
     from.current = count;
     rows.more();
   };
@@ -585,6 +612,7 @@ export function List(props: ListProps) {
                 onChange={(state) => setStates((now) => ({ ...now, [filter.param]: state }))}
                 options={filter.options}
                 lines="one"
+                restores
                 errors={
                   error ? [mistakeText(error, ui, filterField(meta, filter.param).field)] : []
                 }
@@ -622,7 +650,15 @@ export function List(props: ListProps) {
             </Around.Provider>
           )}
           {/* The rows that are shown stay when the next page could not be read. */}
-          {rows.moreError !== null && <Failure error={rows.moreError} retry={rows.more} />}
+          {rows.moreError !== null && (
+            <Failure
+              error={rows.moreError}
+              retry={() => {
+                moreButton.current?.focus();
+                more();
+              }}
+            />
+          )}
           {/* Where the user is: how many rows are shown, of how many when the view says so. */}
           {rows.state === "rows" && (rows.hasMore || rows.total !== null) && (
             <div className="vui-paging">
@@ -631,11 +667,13 @@ export function List(props: ListProps) {
                   ? fill(ui.words.showing, { n: number(count) })
                   : fill(ui.words.showingOf, { n: number(count), total: number(rows.total) })}
               </span>
-              {rows.hasMore && rows.moreError === null && (
+              {/* A button that is disabled, or taken away, loses the keyboard. It waits instead. */}
+              {rows.hasMore && (
                 <button
                   type="button"
+                  ref={moreButton}
                   className={button()}
-                  disabled={rows.loadingMore || rows.asking}
+                  aria-disabled={rows.loadingMore || rows.asking || undefined}
                   aria-busy={rows.loadingMore || undefined}
                   onClick={more}
                 >
@@ -903,6 +941,7 @@ export function Form(props: FormProps) {
   const [seen, setSeen] = useState(false);
   const [checked, setChecked] = useState(0);
   const summary = useRef<HTMLElement>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const label = props.submit ? ui.t(props.submit) : ui.words.submit;
   const name = props.title ? ui.t(props.title) : label;
   const row = useContext(RowName);
@@ -961,6 +1000,8 @@ export function Form(props: FormProps) {
     }
     return () => {
       sent.current = { body: JSON.stringify(body), states };
+      // The button of the error goes away, and the keyboard is at it.
+      sendButton.current?.focus();
       void running.retry();
     };
   };
@@ -998,7 +1039,9 @@ export function Form(props: FormProps) {
     const options = props.fields.find((f) => f.input === input)?.options;
     // An id says nothing to the user.
     if (options || field.choice_set) return ui.words.changedToo;
-    const value = isNothing(from.value) ? ui.words.noValue : formatValue(from.value, field, ui);
+    const value = holdsNothing(from.value, field)
+      ? ui.words.noValue
+      : formatValue(from.value, field, ui);
     const short = value.length > LONG_TEXT ? `${value.slice(0, LONG_TEXT)}…` : value;
     return fill(ui.words.changedTo, { value: short });
   };
@@ -1045,8 +1088,11 @@ export function Form(props: FormProps) {
         {code === "ValidationError" && invalid.length === 0 && <Failure error={running.error} />}
         <button
           type="submit"
+          ref={sendButton}
           className={button(props.emphasis)}
-          disabled={running.busy || uploading > 0 || stuck}
+          // A button that is disabled loses the keyboard. `submit` sends nothing while it is busy.
+          disabled={uploading > 0 || stuck}
+          aria-disabled={running.busy || undefined}
           aria-busy={running.busy || queued || undefined}
           aria-describedby={stuck ? `${id}-stuck` : undefined}
         >
@@ -1108,6 +1154,7 @@ export function Action(props: ActionProps) {
   const known = Object.hasOwn(ui.meta.commands, props.command);
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const [asking, setAsking] = useState(false);
+  const main = useRef<HTMLButtonElement>(null);
   const label = ui.t(props.label);
   const where = inRow(label, row);
   const running = useCommand(props.command, { name: label, where }, props.after);
@@ -1120,13 +1167,20 @@ export function Action(props: ActionProps) {
     <span className="vui-action">
       <button
         type="button"
+        ref={main}
         className={button(props.emphasis, folded)}
-        disabled={running.busy || stuck}
+        disabled={stuck}
+        // A button that is disabled loses the keyboard, and the user their place in the list.
+        aria-disabled={running.busy || undefined}
         aria-busy={running.busy || undefined}
         aria-label={inRow(label, row)}
         aria-describedby={stuck ? `${id}-stuck` : undefined}
         title={stuck ? ui.words.cannot : undefined}
-        onClick={() => (props.confirm ? setAsking(true) : run())}
+        onClick={() => {
+          if (running.busy) return;
+          if (props.confirm) setAsking(true);
+          else run();
+        }}
       >
         <Icon name={props.icon} />
         {label}
@@ -1145,7 +1199,13 @@ export function Action(props: ActionProps) {
           onNo={() => setAsking(false)}
         />
       )}
-      <CommandFailure running={running} retry={() => void running.retry()} />
+      <CommandFailure
+        running={running}
+        retry={() => {
+          main.current?.focus();
+          void running.retry();
+        }}
+      />
     </span>
   );
 }
@@ -1184,11 +1244,13 @@ export function Tab({ children }: { title: TextValue; children: ReactNode }) {
 export function Tabs({ title, children }: { title?: TextValue; children: ReactNode }) {
   const ui = useUi();
   const id = useId();
-  const [open, setOpen] = useState(0);
-  const [seen, setSeen] = useState<readonly number[]>([0]);
   const tabs = Children.toArray(children).filter(isValidElement) as ReactElement<{
     title: TextValue;
   }>[];
+  // The tab that was open is open when the user comes back to the screen.
+  const which = `tabs ${JSON.stringify(tabs.map((tab) => tab.props.title))}`;
+  const [open, setOpen] = useKept(which, () => 0);
+  const [seen, setSeen] = useState<readonly number[]>([open]);
   const show = (index: number) => {
     setOpen(index);
     setSeen((now) => (now.includes(index) ? now : [...now, index]));

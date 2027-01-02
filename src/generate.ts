@@ -1108,7 +1108,7 @@ const port = Number(process.env.PORT ?? 3000);
 // machine may reach the server. HOST names another address to listen on.
 const hostname = process.env.HOST ?? (process.env.VARD_DEV_AUTH === "1" ? "127.0.0.1" : undefined);
 serve({ fetch: server.fetch, port, hostname }, (info) => {
-  console.log(\`${doc.service.name} is running at http://localhost:\${info.port}\`);
+  console.log(\`${(doc.service.name as string).replaceAll(/[\\`]|\$\{/g, "\\$&")} is running at http://localhost:\${info.port}\`);
   if (!existsSync(join(distWeb, "index.html"))) {
     console.log(
       'The screens are not built, so only /api answers here. "npm run dev" shows them on http://localhost:5173, and "npm run build" builds them for this server.',

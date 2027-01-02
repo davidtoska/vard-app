@@ -152,6 +152,8 @@ export class FakeElement extends FakeNode {
   }
   setAttribute(name: string, value: unknown) {
     this.attributes.set(this.attr(name), String(value));
+    // What is disabled cannot have the keyboard: a browser takes it away.
+    if (name === "disabled") this.blur();
     if (name === "value" && this.localName === "option") this.value = String(value);
   }
   getAttribute(name: string): string | null {
@@ -320,16 +322,55 @@ export interface Dom {
   window: any;
   /** Sets the address, as a user who follows a link does. */
   go(hash: string): void;
+  /** Goes one step back, as the button of the browser does. */
+  back(): void;
+  /** Opens the address in a new window, with no history. Nothing that is shown hears of it. */
+  open(hash: string): void;
 }
 
 /** Puts a document where React and the components look for one. */
 export function installDom(): Dom {
   const document = new FakeDocument();
-  const listeners = new Set<Listener>();
+  const listeners = new Map<string, Set<Listener>>();
+  const heard = (type: string) => {
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    return listeners.get(type)!;
+  };
+  // The steps of the history, each with its address and what the page keeps with it.
+  let steps: { hash: string; state: unknown }[] = [{ hash: "", state: null }];
+  let now = 0;
+  const moved = () => {
+    for (const type of ["popstate", "hashchange"]) {
+      for (const listener of [...heard(type)]) listener({ type });
+    }
+  };
+  const back = () => {
+    if (now === 0) return;
+    now--;
+    moved();
+  };
   const window: any = {
     document,
-    location: { hash: "" },
-    history: { back() {} },
+    location: {
+      get hash() {
+        return steps[now]!.hash;
+      },
+      set hash(hash: string) {
+        if (hash === steps[now]!.hash) return;
+        steps = [...steps.slice(0, now + 1), { hash, state: null }];
+        now++;
+        moved();
+      },
+    },
+    history: {
+      back,
+      get state() {
+        return steps[now]!.state;
+      },
+      replaceState(state: unknown) {
+        steps[now]!.state = state;
+      },
+    },
     navigator: { languages: ["en"] },
     // What a browser keeps between two visits.
     localStorage: {
@@ -346,15 +387,17 @@ export function installDom(): Dom {
     },
     HTMLElement: FakeElement,
     HTMLIFrameElement: class {},
-    addEventListener: (type: string, listener: Listener) =>
-      type === "hashchange" && listeners.add(listener),
-    removeEventListener: (_type: string, listener: Listener) => listeners.delete(listener),
+    addEventListener: (type: string, listener: Listener) => heard(type).add(listener),
+    removeEventListener: (type: string, listener: Listener) => heard(type).delete(listener),
     getSelection: () => null,
   };
   document.defaultView = window;
   const go = (hash: string) => {
     window.location.hash = hash;
-    for (const listener of [...listeners]) listener({ type: "hashchange" });
+  };
+  const open = (hash: string) => {
+    steps = [{ hash, state: null }];
+    now = 0;
   };
   Object.assign(globalThis, {
     window,
@@ -362,7 +405,7 @@ export function installDom(): Dom {
     HTMLElement: FakeElement,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
-  return { document, window, go };
+  return { document, window, go, back, open };
 }
 
 /** What an element says, without its tags. */

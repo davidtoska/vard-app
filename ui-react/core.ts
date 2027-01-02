@@ -40,6 +40,8 @@ export interface ViewMeta {
   sort_by?: string[];
   /** Whether the view can say how many rows there are in all. */
   count?: boolean;
+  /** The most rows the view gives in one answer. Without it, that is 100. */
+  max_limit?: number;
 }
 
 export interface CommandMeta {
@@ -110,6 +112,10 @@ const WORDS = {
     changedTo: "Changed meanwhile to: {value}",
     changedToo: "This has been changed meanwhile.",
     changedAway: "It was not done: someone else had changed it.",
+    notChosen: "Choose one from the list.",
+    notAvailable: "Not available",
+    noMatch: "Nothing matches.",
+    toChoose: "{n} to choose from",
   },
   nb: {
     waiting: "Laster…",
@@ -157,6 +163,10 @@ const WORDS = {
     changedTo: "Endret i mellomtiden til: {value}",
     changedToo: "Dette er endret i mellomtiden.",
     changedAway: "Det ble ikke utført: noen andre hadde endret det.",
+    notChosen: "Velg en fra listen.",
+    notAvailable: "Ikke tilgjengelig",
+    noMatch: "Ingen treff.",
+    toChoose: "{n} å velge mellom",
   },
 };
 
@@ -251,6 +261,15 @@ export function isNothing(value: unknown): boolean {
 }
 
 /**
+ * Whether a field holds nothing. In JSON an empty list and an empty text are values like any
+ * other, and only `null` is nothing.
+ */
+export function holdsNothing(value: unknown, field: FieldMeta | undefined): boolean {
+  if (field?.type === "json" && !field.array) return value === null || value === undefined;
+  return isNothing(value);
+}
+
+/**
  * The label of an option that the view brought along with the row: the option of `label_id` is
  * in the row as `label`. `null` when the view did not bring it.
  */
@@ -262,16 +281,18 @@ export function broughtLabel(row: unknown, path: string): string | null {
 
 /**
  * The label of the option of a field with a choice set: the one the view brought along, or the
- * one among `options`, the options of the set. An option that neither has is shown as its id.
+ * one among `options`, the options of the set. An option that neither has, such as one that is
+ * archived, is shown as `unknown`: its id says nothing to the user.
  */
 export function optionLabel(
   row: unknown,
   path: string,
   options: readonly { id: string; label: string }[] | null,
+  unknown: string,
 ): string {
   const value = at(row, path);
   if (isNothing(value)) return "";
-  const one = (id: unknown) => options?.find((o) => o.id === id)?.label ?? String(id);
+  const one = (id: unknown) => options?.find((o) => o.id === id)?.label ?? unknown;
   return broughtLabel(row, path) ?? (Array.isArray(value) ? value.map(one).join(", ") : one(value));
 }
 
@@ -288,10 +309,13 @@ function formatOne(value: unknown, field: FieldMeta, format: Format): string {
     case "bool":
       return value ? format.words.yes : format.words.no;
     case "int":
-    case "float":
-      return typeof value === "number"
-        ? new Intl.NumberFormat(format.language).format(value)
-        : String(value);
+    case "float": {
+      if (typeof value !== "number") return String(value);
+      // Three decimals are enough for a number, but never make a small one look like 0.
+      const small = value !== 0 && Math.abs(value) < 0.001;
+      const options = small ? { maximumSignificantDigits: 3 } : {};
+      return new Intl.NumberFormat(format.language, options).format(value);
+    }
     case "decimal": {
       // A decimal is text all the way. The formatter reads the digits, and never makes a float.
       if (!/^-?\d+(\.\d+)?$/.test(text)) return String(value);
@@ -328,7 +352,7 @@ function formatOne(value: unknown, field: FieldMeta, format: Format): string {
 export function formatValue(value: unknown, field: FieldMeta | undefined, format: Format): string {
   if (value === null || value === undefined) return "";
   if (!field) return typeof value === "object" ? JSON.stringify(value) : String(value);
-  if (Array.isArray(value)) {
+  if (Array.isArray(value) && (field.array || field.type !== "json")) {
     return value.map((v) => formatValue(v, { ...field, array: false }, format)).join(", ");
   }
   return formatOne(value, field, format);
@@ -348,6 +372,37 @@ export interface Uploaded {
  */
 export const UNREAD = { unread: true } as const;
 
+/**
+ * What an input holds while the user searches for what to choose: the text, and what was chosen
+ * before. It is no value: a form with it cannot be sent, so that what the user wrote is never
+ * taken for a choice, and the old choice never for the new one.
+ */
+export interface Search {
+  search: string;
+  was: unknown;
+}
+
+export const isSearch = (state: unknown): state is Search =>
+  typeof state === "object" && state !== null && Object.hasOwn(state, "search");
+
+/** What is chosen in an input, whatever the user is searching for meanwhile. */
+export function settled(state: unknown): unknown {
+  if (Array.isArray(state)) return state.filter((item) => !isSearch(item));
+  return isSearch(state) ? state.was : state;
+}
+
+/**
+ * Whether a label has every word of a search in it. A letter without its mark finds the one with
+ * it, so that "jose" finds "José", and not the other way round.
+ */
+export function matchesSearch(label: string, search: string): boolean {
+  const plain = (text: string) => text.normalize("NFC").toLowerCase();
+  const full = plain(label);
+  const bare = full.normalize("NFD").replaceAll(/\p{M}/gu, "");
+  const words = plain(search).split(/\s+/).filter(Boolean);
+  return words.every((word) => full.includes(word) || bare.includes(word));
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A timestamp as a date and time field wants it, in the user's time zone. */
@@ -359,6 +414,18 @@ function localTime(iso: string): string {
   const ms = d.getMilliseconds();
   const rest = d.getSeconds() || ms ? `:${pad(d.getSeconds())}` : "";
   return `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}${rest}${ms ? `.${String(ms).padStart(3, "0")}` : ""}`;
+}
+
+/** A number with all of its digits and no exponent, as the user would write it: not `1e-7`. */
+function writtenOut(value: number): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(String(value));
+  if (!match) return String(value);
+  const [, sign = "", whole = "", fraction = "", exponent] = match;
+  const digits = whole + fraction;
+  const point = whole.length + Number(exponent);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  const end = digits.slice(point);
+  return `${sign}${digits.slice(0, point).padEnd(point, "0")}${end ? `.${end}` : ""}`;
 }
 
 /** What an input holds while the user fills it in, from a value of the service. */
@@ -378,7 +445,7 @@ export function toState(value: unknown, field: FieldMeta): unknown {
   if (value === null || value === undefined) return "";
   if (field.type === "timestamp") return localTime(String(value));
   if (field.type === "json") return JSON.stringify(value, null, 2);
-  return String(value);
+  return typeof value === "number" ? writtenOut(value) : String(value);
 }
 
 /**
@@ -390,6 +457,7 @@ export type Mistake =
   | "invalidValue"
   | "needed"
   | "badPattern"
+  | "notChosen"
   | { limit: "tooLong" | "tooShort" | "tooSmall" | "tooLarge"; n: number | string };
 
 /** A mistake in the words of the renderer, with the limit in the form of the user's language. */
@@ -503,6 +571,7 @@ export function fromState(state: unknown, field: FieldMeta): Sent {
     return { value: list };
   }
   if (state === UNREAD) return { error: "invalidValue" };
+  if (isSearch(state)) return state.search.trim() ? { error: "notChosen" } : { empty: true };
   if (field.type === "bool") return typeof state === "boolean" ? { value: state } : { empty: true };
   if (field.type === "file") return state ? { value: (state as Uploaded).file } : { empty: true };
   const text = typeof state === "string" ? state : "";
@@ -709,7 +778,7 @@ export function commandBody(
       errors[name] = sent.error;
       continue;
     }
-    if ("value" in sent && !isNothing(sent.value)) {
+    if ("value" in sent && !holdsNothing(sent.value, field)) {
       const limit = outside(sent.value, field);
       if (limit) errors[name] = limit;
       else body[name] = sent.value;
@@ -717,7 +786,7 @@ export function commandBody(
     }
     // The field is empty. What it started with decides what that means.
     const start = from ? fromState(from.state, field) : { empty: true as const };
-    const had = "value" in start && !isNothing(start.value);
+    const had = "value" in start && !holdsNothing(start.value, field);
     const free = field.optional || field.default !== undefined;
     if (field.nullable && from?.initial && had) body[name] = null;
     else if (field.array) {
@@ -796,14 +865,15 @@ export function listRequest(
   for (const { param } of given.filters) {
     const { field, needed } = filterField(view, param);
     const from = Object.hasOwn(first, param) ? first[param] : undefined;
-    const state = states[param];
+    // A list is asked with what is chosen, also while the user searches for something else.
+    const state = settled(states[param]);
     if (untouched(state, field, from)) {
       params[param] = from!.value;
       continue;
     }
     const sent = fromState(state, field);
     if ("error" in sent) errors[param] = sent.error;
-    else if ("value" in sent && !isNothing(sent.value)) {
+    else if ("value" in sent && !holdsNothing(sent.value, field)) {
       const limit = outside(sent.value, field);
       if (limit) errors[param] = limit;
       else params[param] = sent.value;
@@ -927,6 +997,59 @@ export function rowsStep(now: Loaded, event: RowsEvent): Loaded {
   }
 }
 
+/** A page of a view, as the service answers. */
+export interface Page {
+  items: object[];
+  page_info: { has_more: boolean; next_cursor: string | null; total?: number };
+}
+
+/** A choice among this few is made in a plain list. Among more, the user can search. */
+export const FEW = 20;
+
+/** The rows to choose from that have been read so far. */
+export interface SoFar {
+  rows: Row[];
+  /** Where the next rows are, or `null` when there are no more. */
+  cursor: string | null;
+  /** The version of the view that the rows are from. Rows of an older one are read again. */
+  version: number;
+  /** Why the last request failed. The rows from before it stay. */
+  error: unknown;
+}
+
+/**
+ * Reads on in the rows to choose from: the next page, or, when nothing has been read for this
+ * version of the view, from the start, as far as was read before. Not further: a view can have
+ * more rows than anyone wants to wait for, so the rest is read when the user looks for it.
+ */
+export async function readOn(
+  ask: (cursor: string | null) => Promise<Page>,
+  before: SoFar | null,
+  version: number,
+): Promise<SoFar> {
+  let cursor = before?.version === version ? before.cursor : null;
+  const old = before?.rows ?? [];
+  let rows = cursor ? old : [];
+  const enough = cursor ? 0 : Math.max(old.length, FEW + 1);
+  try {
+    do {
+      const page: Page = await ask(cursor);
+      rows = [...rows, ...(page.items as Row[])];
+      cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
+    } while (cursor && rows.length < enough);
+    return { rows, cursor, version, error: null };
+  } catch (failure) {
+    const error = failure ?? new Error("failed");
+    // A place in the rows that the service does not know any more: they are read from the start.
+    const lost = errorCode(error) === "InvalidCursor";
+    if (!keepsRows(error)) return { rows: [], cursor: null, version: Number.NaN, error };
+    if (!lost && rows.length > 0 && rows.length >= old.length) {
+      return { rows, cursor, version, error };
+    }
+    return { rows: old, cursor: null, version: Number.NaN, error };
+  }
+}
+
 /** What has been read once for a screen, such as the rows to choose from. */
 export interface Read<T> {
   data: T | null;
@@ -935,6 +1058,9 @@ export interface Read<T> {
 }
 
 const NOT_READ: Read<never> = { data: null, error: null, loading: true };
+
+/** Reads something. It gets what was read before, so that it can read on from there. */
+type Load = (before: unknown) => Promise<unknown>;
 
 interface Entry {
   read: Read<unknown>;
@@ -970,28 +1096,30 @@ export class Reads {
   }
 
   /** Reads what `key` names, unless it has been read, or is being read, for this version. */
-  need(key: string, load: () => Promise<unknown>, version = 0): void {
+  need(key: string, load: Load, version = 0): void {
     const entry = this.entry(key);
     if (entry.version === version) return;
     entry.version = version;
     this.load(entry, load);
   }
 
-  /** Reads once more, after an error. */
-  again(key: string, load: () => Promise<unknown>): void {
-    this.load(this.entry(key), load);
+  /** Reads once more, after an error or to read further. Not while it is being read. */
+  again(key: string, load: Load): void {
+    const { read, run } = this.entry(key);
+    if (run === 0 || !read.loading) this.load(this.entry(key), load);
   }
 
-  private load(entry: Entry, load: () => Promise<unknown>): void {
+  private load(entry: Entry, load: Load): void {
     const run = ++entry.run;
     const set = (read: Read<unknown>) => {
       if (run !== entry.run) return;
       entry.read = read;
       for (const listener of [...entry.listeners]) listener();
     };
-    set({ data: entry.read.data, error: null, loading: true });
+    const before = entry.read.data;
+    set({ data: before, error: null, loading: true });
     Promise.resolve()
-      .then(load)
+      .then(() => load(before))
       .then(
         (data) => set({ data, error: null, loading: false }),
         (error) => set({ data: null, error: error ?? new Error("failed"), loading: false }),
