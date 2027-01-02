@@ -43,7 +43,8 @@ export interface RuntimeOptions {
   log?: (entry: LogEntry) => void;
   /**
    * Called after the transaction, at least once per event, and with one event at a time. Throw to
-   * get the event again: after a second, and then after longer and longer, up to five minutes.
+   * get the event again: after a second, and then after longer and longer, up to five minutes. A
+   * command that ends in between is also a reason to try.
    */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
   /**
@@ -114,6 +115,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
+  /** The next attempt, while one is planned. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let wait = FIRST_WAIT;
   // Which work of `exclusive` the running code belongs to, also after an await. It is over when
@@ -185,7 +187,6 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     deliverEvents() {
       if (!rt.onEvent || delivering || !db.isOpen) return;
       delivering = true;
-      clearTimeout(retry);
       // onEvent is outside the turn of the command, so it may use the service.
       void turns.run(undefined, deliver);
     },
@@ -208,6 +209,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       while (e) {
         const { seq, name, payload, created_at } = e;
         await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
+        clearTimeout(retry);
+        retry = undefined;
         wait = FIRST_WAIT;
         e = await rt.exclusive(() => {
           rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
@@ -222,13 +225,18 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       // The application has stopped. The event is delivered when it starts again.
       if (!db.isOpen) return;
       rt.log({ level: "error", event: "event_delivery_failed", error });
+      // A command that tried before the planned attempt does not move it, and the wait is not
+      // longer for it: otherwise a busy second would put the next attempt minutes away.
+      if (retry) return;
       deliverLater(wait);
       wait = Math.min(wait * 2, LONGEST_WAIT);
     }
   }
   function deliverLater(ms: number) {
-    clearTimeout(retry);
-    retry = setTimeout(() => void rt.exclusive(() => rt.deliverEvents()), ms);
+    retry = setTimeout(() => {
+      retry = undefined;
+      void rt.exclusive(() => rt.deliverEvents());
+    }, ms);
     // A process that is done does not stay for this.
     retry.unref();
   }

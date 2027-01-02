@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   allow,
@@ -448,6 +448,64 @@ test("an event that failed is delivered again without another command", async ()
   await until(() => s.rows(WAITING).length === 0);
   assert.deepEqual([attempts, s.rows(WAITING)], [2, []]);
   assert.deepEqual(s.logged, ["event_delivery_failed no connection"]);
+});
+
+test("commands that run while onEvent fails do not put off the next attempt", async () => {
+  let down = true;
+  let attempts = 0;
+  const s = setup({
+    onEvent: () => {
+      attempts += 1;
+      if (down) throw new Error("no connection");
+    },
+  });
+  for (let n = 1; n <= 10; n++) {
+    await s.run(emitting(n));
+    await sleep(5);
+  }
+  // Each command is also a reason to try, and so is the start.
+  assert.ok(attempts >= 10, `${attempts} attempts`);
+  attempts = 0;
+  down = false;
+  await until(() => s.rows(WAITING).length === 0);
+  assert.deepEqual([attempts, s.rows(WAITING)], [10, []]);
+});
+
+test("the wait before the next attempt follows the time, and starts again when one goes well", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const settled = () => new Promise((done) => setImmediate(done));
+    let works = 0;
+    let attempts = 0;
+    const s = setup({
+      onEvent: () => {
+        attempts += 1;
+        if (works-- <= 0) throw new Error("no connection");
+      },
+    });
+    const after = async (ms: number) => {
+      mock.timers.tick(ms);
+      await settled();
+      return attempts;
+    };
+    const command = async () => {
+      await s.run(emitting(1));
+      await settled();
+      return attempts;
+    };
+    assert.equal(await after(0), 0);
+    assert.equal(await command(), 1);
+    assert.deepEqual([await after(999), await after(1)], [1, 2]);
+    // The next is two seconds later, and a command in between does not move it.
+    assert.deepEqual([await after(1500), await command()], [2, 3]);
+    assert.deepEqual([await after(499), await after(1)], [3, 4]);
+    // Four seconds now. The first event is delivered, and the second fails: one second again.
+    works = 1;
+    assert.equal(await command(), 6);
+    assert.deepEqual([await after(999), await after(1)], [6, 7]);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("what was not delivered when the service stopped is delivered when it starts", async () => {
