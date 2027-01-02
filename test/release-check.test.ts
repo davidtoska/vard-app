@@ -1,7 +1,7 @@
 // What scripts/release-check.ts looks at before a tag is made, and when one is pushed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -68,6 +68,17 @@ test("a release is refused when its tag, its version or its libraries do not agr
 
     // Before the tag is there, and when it is, also as one with a message.
     assert.deepEqual(releaseProblems(root), []);
+
+    // A link to a checkout says the version of the tag, and can have other code.
+    const installed = join(root, "node_modules/vard-format");
+    renameSync(installed, join(dir, "checkout"));
+    symlinkSync(join(dir, "checkout"), installed, "junction");
+    const linked = releaseProblems(root);
+    assert.equal(linked.length, 1);
+    assert.match(linked[0]!, /^vard-format is a link to .*, and not the tag v0\.9\.0/);
+    rmSync(installed);
+    renameSync(join(dir, "checkout"), installed);
+
     git("tag", "-a", "v0.9.0", "-m", "x");
     git("push", "-q", "origin", "v0.9.0");
     assert.deepEqual(releaseProblems(root, "v0.9.0"), []);

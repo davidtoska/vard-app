@@ -790,11 +790,11 @@ test("vard-app new gives git the lines it lacks, before what is there", async ()
     };
     assert.equal(await main(["new", out]), 0);
     Object.assign(console, { log, error });
-    assert.match(said, /changed: \.gitignore, with data\/, dist\/, /);
+    assert.match(said, /changed: \.gitignore, with \/data\/, \/dist\/, /);
     assert.doesNotMatch(said, /changed: \.gitattributes/);
     assert.equal(
       readFileSync(join(out, ".gitignore"), "utf8"),
-      "data/\r\ndist/\r\n*.db\r\n*.db-*\r\n*.db.*\r\n/node_modules\r\n!keep.db\r\n.env*",
+      "/data/\r\n/dist/\r\n*.db\r\n*.db-*\r\n*.db.*\r\n/node_modules\r\n!keep.db\r\n.env*",
     );
     spawnSync("git", ["init", "-q"], { cwd: out });
     const ignored = (path: string) =>
@@ -803,6 +803,9 @@ test("vard-app new gives git the lines it lacks, before what is there", async ()
       ["data/a.db", "dist/web/index.html", "a.db-wal", ".env", "keep.db"].map(ignored),
       [true, true, true, true, false],
     );
+    // A group of commands can be called data, and its handlers are kept.
+    assert.equal(ignored("src/handlers/data/import.ts"), false);
+    assert.equal(ignored("src/handlers/dist/make.ts"), false);
   } finally {
     Object.assign(console, { log, error });
     rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });

@@ -5,8 +5,8 @@
 // libraries there. When the tag is missing, or is of another commit, every new app gets another
 // vard-app than the one that made it, and nothing else says so.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const LIBRARIES = ["vard-format", "vard-spec", "vard-ui-format", "vard-ui-spec"];
@@ -65,6 +65,13 @@ export function releaseProblems(root: string, tag?: string): string[] {
     if (`v${installed.version}` !== pinned) {
       problems.push(
         `${name} is pinned to ${pinned}, and the one that is installed, and was tested, says it is ${installed.version}.`,
+      );
+    }
+    // A link to a checkout can have the version of the tag, and other code than the tag.
+    const at = realpathSync(join(root, "node_modules", name));
+    if (!at.startsWith(realpathSync(join(root, "node_modules")) + sep)) {
+      problems.push(
+        `${name} is a link to ${at}, and not the tag ${pinned}. Run "pnpm install", and "pnpm check" again.`,
       );
     }
     // Two versions of one library in an app do not know each other's types.

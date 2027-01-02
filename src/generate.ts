@@ -1318,7 +1318,7 @@ export function startFiles(name: string, version: string): Record<string, string
     )}\n`,
     // What is generated is compared as it is written, whatever git is set to on a machine.
     ".gitattributes": "* text=auto eol=lf\n*.db binary\n",
-    ".gitignore": "node_modules/\ndata/\ndist/\n.env*\n!.env.example\n*.db\n*.db-*\n*.db.*\n",
+    ".gitignore": "node_modules/\n/data/\n/dist/\n.env*\n!.env.example\n*.db\n*.db-*\n*.db.*\n",
   };
 }
 

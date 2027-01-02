@@ -361,7 +361,7 @@ test("an app with the server of vard-app 0.1.2 goes on, is told, and is moved in
     );
     assert.match(
       readFileSync(join(dir, ".gitignore"), "utf8"),
-      /^data\/\r\ndist\/\r\n\.env\*\r\n!\.env\.example\r\n\*\.db-\*\r\n\*\.db\.\*\r\nnode_modules\/\r\n\*\.db$/,
+      /^\/data\/\r\n\/dist\/\r\n\.env\*\r\n!\.env\.example\r\n\*\.db-\*\r\n\*\.db\.\*\r\nnode_modules\/\r\n\*\.db$/,
     );
     assert.match(vard(dir, "production", "--files").out, /Nothing was written/);
     assert.ok(readdirSync(dir).includes(".dockerignore"));
