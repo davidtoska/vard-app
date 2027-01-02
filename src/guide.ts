@@ -161,6 +161,36 @@ A file on a row, and in an input, is only its description or its id. The content
 - \`ctx.files.create({ filename: "march.csv", content_type: "text/csv", content: lines.join("\\n") })\` makes one, such as an export, and gives the id to write to a file field. Put the field in \`writes\`, and in a view: the screens then offer it as a download.
 - A port whose input has an \`f.file(...)\` gets a reader as its second argument: \`async send(input, files) { const file = files.read(input.file); ... }\`.
 
+### Which component shows it
+
+The interface makes the screens, and most apps need nothing else. Write in \`interface.vard-ui.ts\`:
+
+| To show or do | Use |
+|---|---|
+| Rows, with filters, an order and a button for each row | \`ui.list\`. A filter the user must fill in first makes the list wait for it |
+| One row, and the rows under it | \`ui.detail\`, with \`rows\` |
+| A count or a sum | \`totals\` in a view of the service, and a column or a field of a list or a detail. The screen never adds up rows |
+| Something to fill in and send | \`ui.form\`. A file, a day, a list of values and a choice get the right field by themselves |
+| One press, such as "Done" or "Delete" | \`ui.action\`, with \`confirm\` for what cannot be taken back |
+| The labels or categories that people change themselves | \`ui.choiceSet\` |
+| Parts of a screen | \`group\`, with \`layout: "tabs"\` when one at a time is enough |
+| Who is signed in, or the day today, as a value | \`me\` and \`today\` |
+
+What the interface cannot say is a screen of your own, beside the others in \`App\`. Make it of the same components, from \`gen/ui/lib/components.tsx\`, and never of another library:
+
+| To show or do | Use |
+|---|---|
+| A table with work on many rows, totals below it, or CSV | \`DataTable\` |
+| Figures at a glance, or a few numbers beside each other | \`Stat\`, \`BarChart\` |
+| A form in parts, or with a rule between its fields | \`FormSteps\`, \`FormLayout\` with the fields, and \`useCommand\` |
+| One of a few, one of many, several | \`Select\` or \`RadioGroup\`, \`Combobox\`, \`MultiSelect\` |
+| A case over time | \`Steps\`, \`Timeline\`, \`CommentList\` |
+| Units or folders, or a list beside what is chosen | \`TreeView\`, \`SplitView\` |
+| A question, a page above the page, a word when it is done | \`ConfirmDialog\`, \`Dialog\` or \`Drawer\`, \`useNotify\` |
+| Something only some may do | \`Can\`, which asks the service. Never read a role in a screen |
+
+Start with \`node_modules/vard-app/docs/own-screens.md\`. All the components, with an example of each, are in \`node_modules/vard-app/docs/components.md\`.
+
 ### Ports: what is outside the service
 
 A command that calls a port holds its transaction open until the port answers. Everyone else waits, and what the port did is not undone when the command then fails. So a port that is slow, that can be down, or whose answer must be stored, is called after the commit:

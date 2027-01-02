@@ -27,17 +27,25 @@
   --vui-text: light-dark(#17202a, #e6eaf0);
   --vui-muted: light-dark(#5d6b7a, #9aa7b6);
   --vui-border: light-dark(#d5dce5, #36404d);
+  /* The edge of a field: it is all that shows where the field is, so it stands out more. */
+  --vui-field-border: light-dark(#7d8a99, #6f7d8e);
   --vui-primary: light-dark(#1f5fbf, #8ab4ff);
   --vui-on-primary: light-dark(#ffffff, #0b1524);
   --vui-danger: light-dark(#b3261e, #ff9087);
   --vui-on-danger: light-dark(#ffffff, #2a0906);
   --vui-warning: light-dark(#8a5a00, #f0c060);
   --vui-error-bg: light-dark(#fdecea, #3a1715);
+  --vui-success: light-dark(#1a6b34, #7ddb96);
+  --vui-success-bg: light-dark(#e6f4ea, #12301c);
+  --vui-information: light-dark(#0b5c86, #84c8f2);
+  --vui-information-bg: light-dark(#e4f1f8, #10293a);
   --vui-radius: 8px;
   --vui-space: 1rem;
   --vui-row: 0.65rem;
   --vui-row-compact: 0.3rem;
   --vui-width: 1080px;
+  /* The same for a screen with a table of many columns. */
+  --vui-wide: 1680px;
   /* The ring around what the keyboard is at. */
   --vui-focus: var(--vui-primary);
   /* The bar at the top, with the name and the menu. */
@@ -46,11 +54,19 @@
   /* A list, a detail and a form are cards: their shadow, and the head of a table. */
   --vui-shadow: none;
   --vui-table-head: transparent;
+  /* What lies above the page: a dialog, a menu, and what is said in the corner. */
+  --vui-shadow-above: 0 8px 30px rgb(0 0 0 / 0.25);
   /* What the pointer is over. */
   --vui-hover: color-mix(in srgb, var(--vui-text) 6%, transparent);
+  /* How wide the menu is when it stands at the side. */
+  --vui-side-width: 15rem;
   /* The widest a field of a form gets, and the narrowest a card of a list gets. */
   --vui-field-width: 28rem;
   --vui-card-width: 240px;
+  /* How high a table gets when its head stays and its rows are scrolled. */
+  --vui-table-height: 70vh;
+  /* The shadow where a table goes on outside its frame. */
+  --vui-more: color-mix(in srgb, var(--vui-text) 20%, transparent);
   /* The smallest a button or a field is where the user points with a finger. */
   --vui-target: 44px;
 }
@@ -62,12 +78,17 @@
     --vui-text: light-dark(#17202a, #e6eaf0);
     --vui-muted: light-dark(#5d6b7a, #9aa7b6);
     --vui-border: light-dark(#d5dce5, #36404d);
+    --vui-field-border: light-dark(#7d8a99, #6f7d8e);
     --vui-primary: light-dark(#1f5fbf, #8ab4ff);
     --vui-on-primary: light-dark(#ffffff, #0b1524);
     --vui-danger: light-dark(#b3261e, #ff9087);
     --vui-on-danger: light-dark(#ffffff, #2a0906);
     --vui-warning: light-dark(#8a5a00, #f0c060);
     --vui-error-bg: light-dark(#fdecea, #3a1715);
+    --vui-success: light-dark(#1a6b34, #7ddb96);
+    --vui-success-bg: light-dark(#e6f4ea, #12301c);
+    --vui-information: light-dark(#0b5c86, #84c8f2);
+    --vui-information-bg: light-dark(#e4f1f8, #10293a);
   }
 }
 
@@ -101,6 +122,10 @@
 
 /* What the keyboard is at always shows. */
 .vui-app :focus-visible {
+  outline: 2px solid var(--vui-focus);
+  outline-offset: 2px;
+}
+.vui-notices :focus-visible {
   outline: 2px solid var(--vui-focus);
   outline-offset: 2px;
 }
@@ -154,10 +179,10 @@
 }
 .vui-nav {
   display: flex;
-  flex: 1;
+  flex: 1 1 12rem;
   flex-wrap: wrap;
   gap: calc(var(--vui-space) * 0.25);
-  min-width: 0;
+  min-width: min(12rem, 100%);
 }
 .vui-nav a {
   display: inline-flex;
@@ -169,43 +194,375 @@
   text-decoration: none;
   white-space: nowrap;
 }
+/* What is in the bar takes its colour from the bar, which may have a colour of its own, also the
+   primary one. Then nothing in it can be told by the primary colour. */
 .vui-nav a:hover {
-  background: var(--vui-hover);
+  background: color-mix(in srgb, var(--vui-header-text) 8%, transparent);
   color: var(--vui-header-text);
 }
 .vui-nav a[aria-current="page"] {
-  color: var(--vui-primary);
-  background: color-mix(in srgb, var(--vui-primary) 12%, transparent);
+  color: var(--vui-header-text);
+  background: color-mix(in srgb, var(--vui-header-text) 14%, transparent);
   font-weight: 600;
+}
+.vui-app .vui-header :focus-visible {
+  outline-color: var(--vui-header-text);
 }
 .vui-language {
   padding: 0.3rem 0.5rem;
-  border: 1px solid var(--vui-border);
+  border: 1px solid var(--vui-field-border);
   border-radius: var(--vui-radius);
   background: var(--vui-surface);
   color: var(--vui-text);
   font: inherit;
   font-size: 0.9em;
 }
-/* On a narrow screen the menu is one line below the name, and moves sideways. */
+/* What opens something in the bar: a group of the menu, the whole menu, and who is signed in. */
+.vui-nav > .vui-nav-group,
+.vui-menu-button,
+.vui-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: color-mix(in srgb, var(--vui-header-text) 70%, transparent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+span.vui-account {
+  cursor: inherit;
+}
+.vui-nav > .vui-nav-group::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  margin: -0.2em 0 0 0.15em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.vui-nav > .vui-nav-group:hover,
+.vui-menu-button:hover,
+button.vui-account:hover {
+  background: color-mix(in srgb, var(--vui-header-text) 8%, transparent);
+  color: var(--vui-header-text);
+}
+.vui-nav > .vui-nav-group[aria-current] {
+  background: color-mix(in srgb, var(--vui-header-text) 14%, transparent);
+  color: var(--vui-header-text);
+  font-weight: 600;
+}
+.vui-menu-button {
+  border: 1px solid color-mix(in srgb, var(--vui-header-text) 40%, transparent);
+  color: var(--vui-header-text);
+}
+/* A word of it is only divided when it is wider than the window. */
+.vui-name {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+/* What is at the end of the bar stays at its end, also when it takes a line of its own. */
+.vui-header-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--vui-space) * 0.5);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.vui-header-end > .vui-field {
+  width: auto;
+}
+.vui-account {
+  max-width: 16rem;
+  color: var(--vui-header-text);
+}
+.vui-account-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.vui-account-note {
+  color: color-mix(in srgb, var(--vui-header-text) 75%, transparent);
+  font-size: 0.85em;
+}
+.vui-shell-notice {
+  padding: calc(var(--vui-space) * 0.5) var(--vui-space);
+  border-bottom: 1px solid var(--vui-border);
+  background: var(--vui-surface);
+}
+
+/* The menu at the side, and the same lines in the drawer of a narrow screen. */
+.vui-shell-body.vui-has-side {
+  display: flex;
+  align-items: flex-start;
+}
+.vui-has-side > .vui-main {
+  flex: 1;
+  min-width: 0;
+}
+/* It stays in sight while the page is scrolled, and scrolls by itself when it is longer than that. */
+.vui-has-side > .vui-side-nav {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: var(--vui-side-width);
+  max-height: 96vh;
+  padding: var(--vui-space) calc(var(--vui-space) * 0.5);
+  overflow-y: auto;
+}
+.vui-side-nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-side-nav ul ul {
+  margin-block-end: calc(var(--vui-space) * 0.5);
+  padding-inline-start: calc(var(--vui-space) * 1.4);
+}
+.vui-side-nav a,
+.vui-side-nav .vui-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-side-nav .vui-nav-group {
+  color: var(--vui-muted);
+  font-weight: 600;
+}
+.vui-side-nav .vui-nav-group > span {
+  flex: 1;
+}
+.vui-side-nav .vui-nav-group::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.vui-side-nav .vui-nav-group[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+.vui-side-nav :is(a, .vui-nav-group):hover {
+  background: var(--vui-hover);
+}
+/* A line at the start says it too, for who does not see the background. */
+.vui-side-nav a[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
+  font-weight: 600;
+}
+.vui-app .vui-side-nav :focus-visible {
+  outline-offset: -2px;
+}
+.vui-drawer-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--vui-space);
+  margin-top: var(--vui-space);
+  padding-top: var(--vui-space);
+  border-top: 1px solid var(--vui-border);
+}
 @media (max-width: 640px) {
   .vui-name {
     flex: 1;
   }
-  .vui-nav {
-    order: 3;
-    flex: none;
-    flex-wrap: nowrap;
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: thin;
+  /* The name is still read: it is in the label of the button. */
+  .vui-account-name {
+    display: none;
   }
+}
+
+/* A person: the first letters of the name, or a picture. */
+.vui-avatar {
+  --vui-avatar: 2.25rem;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vui-avatar);
+  height: var(--vui-avatar);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: calc(var(--vui-avatar) * 0.38);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+.vui-avatar-small {
+  --vui-avatar: 1.75rem;
+}
+.vui-avatar-large {
+  --vui-avatar: 4rem;
+}
+.vui-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The head of a page. */
+.vui-page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  gap: calc(var(--vui-space) * 0.25) var(--vui-space);
+  align-items: start;
+  margin-bottom: calc(var(--vui-space) * 1.25);
+}
+.vui-page-head > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+}
+.vui-page-head > .vui-title:not(:last-child) {
+  grid-column: 1;
+}
+.vui-page-head > .vui-title:has(+ .vui-lead-text:last-child) {
+  grid-column: 1 / -1;
+}
+.vui-page-head > .vui-actions {
+  grid-column: 2;
+  grid-row: var(--vui-title-row, 1);
+}
+.vui-breadcrumbs + .vui-title ~ .vui-actions {
+  --vui-title-row: 2;
+}
+.vui-lead-text {
+  max-width: 65ch;
+  color: var(--vui-muted);
+}
+.vui-breadcrumbs > ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9em;
+}
+.vui-breadcrumbs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-breadcrumbs li:not(:last-child)::after {
+  content: "/";
+  content: "/" / "";
+  margin-inline: 0.5rem;
+  color: var(--vui-muted);
+}
+.vui-breadcrumbs a {
+  color: var(--vui-primary);
+}
+@media (max-width: 640px) {
+  .vui-page-head > * {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+  .vui-page-head > .vui-actions {
+    margin-top: calc(var(--vui-space) * 0.5);
+  }
+}
+
+/* Goes somewhere by its name. */
+.vui-palette > input {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-palette > [role="listbox"] {
+  position: relative;
+  /* It does not move the field while the lines become fewer. */
+  min-height: 9rem;
+  max-height: 50vh;
+  margin-top: calc(var(--vui-space) * 0.5);
+  overflow-y: auto;
+}
+.vui-palette > p:not(.vui-hidden) {
+  margin: calc(var(--vui-space) * 0.5) 0 0;
+}
+.vui-palette-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--vui-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.vui-palette-line:hover {
+  background: var(--vui-hover);
+}
+.vui-palette-line[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
 }
 
 .vui-main {
   max-width: var(--vui-width);
   margin: 0 auto;
   padding: calc(var(--vui-space) * 1.5) var(--vui-space);
+}
+.vui-main:has(.vui-many-columns) {
+  max-width: max(var(--vui-width), var(--vui-wide));
+}
+/* A table with something beside it has less than half of a page, and needs more. */
+.vui-main:has(.vui-columns .vui-some-columns) {
+  max-width: max(var(--vui-width), var(--vui-wide));
+}
+/* The parts of a screen, or of a card, that is written by hand. A generated one has a group. */
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr)
+  + :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr) {
+  margin-top: var(--vui-space);
+}
+/* What stands on a line, such as a button or an avatar, above or below one of them. */
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr)
+  + :is(a, button, span, img):where(:not(.vui-hidden)),
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(a, button, span, img):where(:not(.vui-hidden))
+  + :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr) {
+  margin-top: var(--vui-space);
+}
+/* Two of them beside each other. */
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(a, button, span, img):where(:not(.vui-hidden))
+  + :is(button, img, .vui-has-tooltip, .vui-avatar, .vui-badge, .vui-spinner) {
+  margin-inline-start: calc(var(--vui-space) * 0.5);
+}
+/* What a screen reader hears of a part stands before it, and is not seen. */
+:is(.vui-main, .vui-card, .vui-dialog-body)
+  > :is(a, button, span, img, div, section, article, form, ul, ol, dl, p, nav, figure, table, hr)
+  + .vui-hidden
+  + :is(div, section, article, form, ul, ol, dl, p, nav, figure, table, hr) {
+  margin-top: var(--vui-space);
 }
 .vui-app :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--vui-font-heading);
@@ -254,7 +611,12 @@
 }
 /* A value that is not there. */
 .vui-none {
+  position: relative;
   color: var(--vui-muted);
+}
+/* At the end of a line it would otherwise make a table one pixel wider than its card. */
+.vui-none > .vui-hidden {
+  right: 0;
 }
 .vui-link {
   display: inline-flex;
@@ -262,6 +624,10 @@
   gap: 0.35rem;
   color: var(--vui-primary);
   text-underline-offset: 0.15em;
+}
+.vui-link.vui-wraps {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .vui-link:hover,
 .vui-table a:hover,
@@ -292,6 +658,10 @@
 .vui-children > * {
   min-width: 0;
 }
+/* A group that the caller can use nothing in takes no room, unless a form is still open in it. */
+.vui-closed:not(:has(form, button, [role="alert"])) {
+  display: none;
+}
 .vui-children > .vui-link,
 .vui-children > .vui-action {
   align-self: flex-start;
@@ -300,6 +670,24 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   align-items: start;
+}
+/* A table with several columns takes more of the room than what is beside it, and a line of its own
+   when there is too little for both. */
+.vui-columns > .vui-children:has(> :is(.vui-some-columns, .vui-many-columns)) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.vui-columns > .vui-children:has(> :is(.vui-some-columns, .vui-many-columns)) > * {
+  flex: 1 1 min(280px, 100%);
+  min-width: 0;
+}
+.vui-columns > .vui-children > .vui-some-columns.vui-some-columns {
+  flex: 3 1 min(36rem, 100%);
+}
+.vui-columns > .vui-children > .vui-many-columns.vui-many-columns {
+  flex: 3 1 min(56rem, 100%);
 }
 .vui-tabs {
   display: flex;
@@ -349,11 +737,16 @@
   cursor: pointer;
   user-select: none;
 }
+.vui-button.vui-wraps {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .vui-button.vui-small {
   padding: 0.2rem 0.6rem;
   font-size: 0.9em;
 }
-.vui-button:hover:not(:disabled) {
+.vui-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-text) 7%, var(--vui-surface));
 }
 .vui-button.vui-primary {
@@ -361,7 +754,7 @@
   background: var(--vui-primary);
   color: var(--vui-on-primary);
 }
-.vui-button.vui-primary:hover:not(:disabled) {
+.vui-button.vui-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-primary) 86%, var(--vui-text));
 }
 .vui-button.vui-danger {
@@ -369,13 +762,15 @@
   background: var(--vui-danger);
   color: var(--vui-on-danger);
 }
-.vui-button.vui-danger:hover:not(:disabled) {
+.vui-button.vui-danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: color-mix(in srgb, var(--vui-danger) 86%, var(--vui-text));
 }
-.vui-button:active:not(:disabled) {
+.vui-button:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(1px);
 }
-.vui-button:disabled {
+/* A button that waits for its command is not disabled, so that it keeps the keyboard. */
+.vui-button:disabled,
+.vui-button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -413,8 +808,11 @@
   gap: calc(var(--vui-space) * 0.75);
   min-width: 0;
 }
-.vui-list > :is(p, h2, h3, h4, h5, h6) {
+:is(.vui-list, .vui-detail) > :is(p, h2, h3, h4, h5, h6) {
   margin: 0;
+}
+.vui-detail > :is(h2, h3, h4, h5, h6):first-child + * {
+  margin-top: calc(var(--vui-space) * 0.75);
 }
 /* A view that waits shows a line that moves along its top edge. Nothing else moves: the rows
    that are shown stay where they are, and rows that are on their way have their room already. */
@@ -487,12 +885,79 @@
 }
 /* A table that is wider than its card moves sideways inside it. The page does not. */
 .vui-scroll {
+  /* What is hidden for the eye inside it is placed from here, and so it is cut off here too. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
 }
+/* Where a pixel of the page is not one of the screen, the edge is between two of them. The browser
+   then draws what is scrolled on both, and what stays in place on one: the last pixel is cut off. */
+.vui-scroll[data-stays] {
+  clip-path: inset(0 1px 0 0);
+}
+.vui-scroll-frame {
+  position: relative;
+  min-width: 0;
+}
+/* There is more of the table on this side: a shadow along all its rows. */
+.vui-more-before,
+.vui-more-after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1rem;
+  pointer-events: none;
+}
+.vui-more-before {
+  background: linear-gradient(to right, var(--vui-more), transparent);
+}
+.vui-more-after {
+  background: linear-gradient(to left, var(--vui-more), transparent);
+}
+/* The scroll bar of a wide table is at the foot of the window until its last row is there. It is
+   seen also where a scroll bar usually hides. */
+.vui-scroll[data-bar] {
+  scrollbar-width: none;
+}
+.vui-scroll[data-bar]::-webkit-scrollbar {
+  display: none;
+}
+.vui-scroll-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--vui-surface);
+}
+/* What is scrolled has room at its foot there, and the bar is at the edge all the same. */
+.vui-dialog-body .vui-scroll-bar {
+  bottom: calc(var(--vui-space) * -1);
+}
+.vui-scroll-bar > div {
+  height: 1px;
+}
+.vui-scroll-bar::-webkit-scrollbar {
+  height: 0.75rem;
+}
+.vui-scroll-bar::-webkit-scrollbar-thumb {
+  border: 2px solid var(--vui-surface);
+  border-radius: 1rem;
+  background: var(--vui-field-border);
+}
+/* A text that was written in several lines. They start under each other, also where a value is at the
+   end of its line. */
+.vui-lines {
+  text-align: start;
+  white-space: pre-line;
+}
+/* Each cell draws its own line. One that the table draws is behind what stays in place, and is
+   hidden by it where a row starts between two pixels. */
 .vui-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .vui-table th {
   background: var(--vui-table-head);
@@ -508,10 +973,25 @@
   border-bottom: 1px solid var(--vui-border);
   vertical-align: middle;
 }
+/* Numbers stand under each other, digit under digit. */
+.vui-table .vui-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* There is no room for all of it: what is between the columns gives some. */
+.vui-scroll[data-crowded] > .vui-table:not(.vui-cards) :is(th, td) {
+  padding-inline: 0.4rem;
+}
 /* A long text takes several lines, and a word longer than the column is broken. */
 .vui-table td {
   max-width: 32rem;
   overflow-wrap: break-word;
+}
+/* A date and a number are on one line: the other columns have room to give. */
+@media (min-width: 641px) {
+  .vui-table:not(.vui-cards) :is(.vui-number, [data-type="date"]) {
+    white-space: nowrap;
+  }
 }
 .vui-table.vui-compact th,
 .vui-table.vui-compact td {
@@ -529,8 +1009,18 @@
 .vui-table tr.vui-opens {
   cursor: pointer;
 }
+/* A row has one colour over all of it, also where a part of it stays while the rest is scrolled. */
+.vui-table tr {
+  --vui-row-tint: transparent;
+  background: var(--vui-row-tint);
+}
 .vui-table tbody tr.vui-opens:hover {
-  background: var(--vui-hover);
+  --vui-row-tint: var(--vui-hover);
+  background: var(--vui-row-tint);
+}
+.vui-table tbody tr[data-chosen] {
+  --vui-row-tint: color-mix(in srgb, var(--vui-primary) 9%, transparent);
+  background: var(--vui-row-tint);
 }
 .vui-app .vui-table tr:focus-visible {
   outline-offset: -2px;
@@ -573,13 +1063,229 @@
   flex-wrap: nowrap;
   justify-content: flex-end;
 }
-.vui-row-actions > .vui-actions:has(> .vui-fold[open]) {
+/* What takes something away is there in every row. It is filled where it is the one thing to do. */
+.vui-row-actions > .vui-actions .vui-button.vui-small.vui-danger {
+  background: none;
+  color: var(--vui-danger);
+}
+.vui-row-actions
+  > .vui-actions
+  .vui-button.vui-small.vui-danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--vui-danger) 12%, transparent);
+}
+/* What went wrong has a line of its own below them, as wide as they are together or as a few words
+   need. It counts for nothing in how wide they are, so they stay on their line. */
+.vui-row-actions > .vui-actions > .vui-action:has(> .vui-error) {
+  display: contents;
+}
+.vui-row-actions > .vui-actions:has(> .vui-error, > .vui-action > .vui-error) {
   flex-wrap: wrap;
+  width: max-content;
+  min-width: 16rem;
+  margin-left: auto;
+}
+.vui-row-actions > .vui-actions > .vui-error,
+.vui-row-actions > .vui-actions > .vui-action > .vui-error {
+  order: 1;
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  white-space: normal;
+  text-align: left;
 }
 
-/* A table as cards: when the document asks for it, and on a narrow screen. */
-.vui-table.vui-cards thead {
+.vui-table caption {
+  padding: 0 0 0.5rem;
+  font-weight: 600;
+  text-align: left;
+}
+/* The totals: a line above them parts them from the rows they are of. */
+.vui-table tfoot th,
+.vui-table tfoot td {
+  border-top: 1px solid var(--vui-border);
+  border-bottom: 0;
+  background: none;
+  color: var(--vui-text);
+  font-size: inherit;
+  font-weight: 600;
+  white-space: normal;
+}
+.vui-table tfoot tr:first-child > * {
+  border-top-width: 2px;
+}
+.vui-table tfoot .vui-none {
+  font-weight: 400;
+}
+.vui-total-note {
+  margin: 0;
+  font-size: 0.9em;
+}
+/* What stays while the rest is scrolled has a background of its own: the rest goes under it. */
+.vui-stick-head {
+  max-height: var(--vui-table-height);
+  overflow-y: auto;
+}
+.vui-stick-head thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: linear-gradient(var(--vui-table-head), var(--vui-table-head)), var(--vui-surface);
+}
+/* A long word in it is broken, so that it does not take the room from the other columns. */
+@media (min-width: 641px) {
+  .vui-stick-column:not(.vui-cards, .vui-has-lead) tr > :first-child,
+  .vui-stick-column.vui-has-lead:not(.vui-cards) tr > .vui-lead + * {
+    max-width: 18rem;
+  }
+}
+.vui-stick-column tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(var(--vui-row-tint), var(--vui-row-tint)), var(--vui-surface);
+  box-shadow: inset -1px 0 var(--vui-border);
+}
+/* What can be done with a row stays at its end, however wide the table is. */
+@media (min-width: 641px) {
+  .vui-table:not(.vui-cards) tr > .vui-row-end {
+    position: sticky;
+    /* One pixel past the edge: see [data-stays] above. */
+    right: -1px;
+    z-index: 1;
+    background: linear-gradient(var(--vui-row-tint), var(--vui-row-tint)), var(--vui-surface);
+  }
+  .vui-table:not(.vui-cards) thead tr > .vui-row-end {
+    z-index: 3;
+    background: linear-gradient(var(--vui-table-head), var(--vui-table-head)), var(--vui-surface);
+  }
+  .vui-table.vui-of-many:not(.vui-cards) tr > .vui-row-end {
+    box-shadow: inset 1px 0 var(--vui-border);
+  }
+  /* The name of a row is not squeezed into a few letters by the columns after it. */
+  .vui-table.vui-of-many:not(.vui-cards, .vui-has-lead) tr > :first-child:not(.vui-number, [data-type="date"]),
+  .vui-table.vui-of-many.vui-has-lead:not(.vui-cards) tr > .vui-lead + :not(.vui-number, [data-type="date"]) {
+    min-width: 14rem;
+    max-width: 32rem;
+    overflow-wrap: anywhere;
+  }
+  .vui-scroll[data-crowded] > .vui-table.vui-of-many:not(.vui-cards, .vui-has-lead) tr > :first-child:not(.vui-number, [data-type="date"]),
+  .vui-scroll[data-crowded] > .vui-table.vui-of-many.vui-has-lead:not(.vui-cards) tr > .vui-lead + :not(.vui-number, [data-type="date"]) {
+    min-width: 12rem;
+  }
+}
+.vui-stick-column thead tr > :first-child {
+  z-index: 3;
+}
+/* The boxes to tick stay too, and the first column beside them. */
+.vui-stick-column.vui-has-lead tr > .vui-lead {
+  box-shadow: none;
+}
+.vui-stick-column.vui-has-lead tr > .vui-lead + * {
+  position: sticky;
+  /* One pixel over the boxes, so that nothing is seen between the two. */
+  left: calc(var(--vui-lead) - 1px);
+  z-index: 1;
+  background: linear-gradient(var(--vui-row-tint), var(--vui-row-tint)), var(--vui-surface);
+  box-shadow: inset -1px 0 var(--vui-border);
+}
+.vui-stick-column.vui-has-lead thead tr > .vui-lead + * {
+  z-index: 3;
+}
+/* There is no room for the name to stay and the other columns to be read, or not for the actions
+   either: see Frame in table.tsx. The head may still stay at the top. */
+.vui-scroll:is([data-stays="end"], [data-stays="none"])
+  > .vui-stick-column
+  tr
+  > :is(:first-child, .vui-lead + *) {
+  left: auto;
+  box-shadow: none;
+}
+.vui-scroll[data-stays="none"] > .vui-table.vui-table:not(.vui-cards) tr > .vui-row-end {
+  right: auto;
+  box-shadow: none;
+}
+/* What stays in place is drawn above the ring around its row, and has its own part of it. */
+@media (min-width: 641px) {
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > * {
+    --vui-ring-above: inset 0 2px var(--vui-focus), inset 0 -2px var(--vui-focus);
+    box-shadow: var(--vui-ring-above);
+  }
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > :first-child {
+    box-shadow: inset 2px 0 var(--vui-focus), var(--vui-ring-above);
+  }
+  .vui-app .vui-scroll > .vui-table:not(.vui-cards) tr:focus-visible > :last-child {
+    box-shadow: inset -2px 0 var(--vui-focus), var(--vui-ring-above);
+  }
+  /* It goes one pixel past the edge, and one is cut off. */
+  .vui-app .vui-scroll[data-stays] > .vui-table:not(.vui-cards) tr:focus-visible > :last-child {
+    box-shadow: inset -4px 0 var(--vui-focus), var(--vui-ring-above);
+  }
+}
+
+/* What is before the first column: a box to tick, and the button that folds out more. */
+.vui-has-lead {
+  --vui-lead: 2.9rem;
+}
+.vui-has-lead.vui-wide-lead {
+  --vui-lead: 5.2rem;
+}
+.vui-table .vui-lead {
+  box-sizing: border-box;
+  width: var(--vui-lead);
+  min-width: var(--vui-lead);
+  max-width: var(--vui-lead);
+  white-space: nowrap;
+}
+.vui-pick {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.vui-pick > input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--vui-primary);
+}
+.vui-lead > .vui-unfolds {
+  vertical-align: middle;
+}
+.vui-lead > .vui-pick + .vui-unfolds {
+  margin-left: 0.5rem;
+}
+.vui-unfolds > .vui-icon {
+  transition: transform 0.15s;
+}
+.vui-unfolds[aria-expanded="true"] > .vui-icon {
+  transform: rotate(90deg);
+}
+.vui-table tr.vui-fold > td {
+  background: var(--vui-hover);
+  white-space: normal;
+}
+
+/* A table as cards: when the document asks for it, and on a narrow screen. The names of the
+   columns are with each value then. What is left of the head is what the rows can be ordered by,
+   on a line above them. */
+.vui-table.vui-cards thead:not(:has(.vui-sort)):not(:has(.vui-pick)),
+.vui-table.vui-cards thead th:not(:has(.vui-sort)):not(:has(.vui-pick)) {
   display: none;
+}
+.vui-table.vui-cards thead,
+.vui-table.vui-cards thead th {
+  display: block;
+}
+.vui-table.vui-cards thead > tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem var(--vui-space);
+  padding: 0 0 calc(var(--vui-space) * 0.5);
+  border: 0;
+  border-radius: 0;
+}
+.vui-table.vui-cards thead th {
+  padding: 0;
+  border: 0;
 }
 .vui-table.vui-cards tbody {
   display: grid;
@@ -596,6 +1302,8 @@
 .vui-table.vui-cards td.vui-row-actions {
   display: flex;
   justify-content: space-between;
+  /* The label is level with its value, also when that is a link with room around it. */
+  align-items: baseline;
   gap: var(--vui-space);
   width: auto;
   max-width: none;
@@ -615,9 +1323,67 @@
   flex-wrap: wrap;
   padding-top: 0.35rem;
 }
+.vui-table.vui-cards .vui-row-actions > .vui-actions:has(> .vui-error, > .vui-action > .vui-error) {
+  width: auto;
+  min-width: 0;
+}
+.vui-table.vui-cards.vui-stick-column tr > :first-child {
+  position: static;
+  box-shadow: none;
+}
+.vui-table.vui-cards td.vui-lead {
+  justify-content: flex-start;
+}
+.vui-table.vui-cards.vui-has-lead tr > .vui-lead + * {
+  position: static;
+  box-shadow: none;
+}
+.vui-table.vui-cards .vui-lead {
+  min-width: 0;
+}
+.vui-table.vui-cards tr.vui-fold > td {
+  display: block;
+  padding: 0.5rem;
+  text-align: left;
+}
+.vui-table.vui-cards caption,
+.vui-table.vui-cards tfoot,
+.vui-table.vui-cards tfoot th {
+  display: block;
+}
+.vui-table.vui-cards tfoot {
+  margin-top: calc(var(--vui-space) * 0.75);
+}
+.vui-table.vui-cards tfoot th {
+  padding: 0.15rem 0;
+}
+.vui-table.vui-cards tfoot tr > * {
+  border: 0;
+}
+.vui-table.vui-cards .vui-badges {
+  justify-content: flex-end;
+}
+.vui-table.vui-cards tfoot td:not([data-label]) {
+  display: none;
+}
 @media (max-width: 640px) {
-  .vui-table thead {
+  .vui-table thead,
+  .vui-table thead th {
+    display: block;
+  }
+  .vui-table thead:not(:has(.vui-sort)):not(:has(.vui-pick)),
+  .vui-table thead th:not(:has(.vui-sort)):not(:has(.vui-pick)) {
     display: none;
+  }
+  .vui-table thead > tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem var(--vui-space);
+  }
+  .vui-table thead th,
+  .vui-table.vui-compact thead th {
+    padding: 0;
+    border: 0;
   }
   .vui-table tr {
     display: block;
@@ -632,6 +1398,7 @@
   .vui-table td.vui-row-actions {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: var(--vui-space);
     width: auto;
     max-width: none;
@@ -651,20 +1418,69 @@
     flex-wrap: wrap;
     padding-top: 0.35rem;
   }
+  .vui-row-actions > .vui-actions:has(> .vui-error, > .vui-action > .vui-error) {
+    width: auto;
+    min-width: 0;
+  }
+  .vui-stick-head {
+    max-height: none;
+  }
+  .vui-stick-head thead th,
+  .vui-stick-column tr > :first-child {
+    position: static;
+    box-shadow: none;
+  }
+  .vui-table td.vui-lead {
+    justify-content: flex-start;
+  }
+  .vui-table .vui-lead {
+    min-width: 0;
+  }
+  .vui-stick-column.vui-has-lead tr > .vui-lead + * {
+    position: static;
+    box-shadow: none;
+  }
+  .vui-table tr.vui-fold > td {
+    display: block;
+    padding: 0.5rem;
+    text-align: left;
+  }
+  .vui-table caption {
+    display: block;
+  }
+  .vui-table tfoot {
+    display: block;
+    border-top: 2px solid var(--vui-border);
+  }
+  .vui-table tfoot th {
+    display: block;
+    padding: 0.15rem 0;
+  }
+  .vui-table tfoot tr > * {
+    border: 0;
+  }
+  .vui-table tbody .vui-badges {
+    justify-content: flex-end;
+  }
+  .vui-table tfoot td:not([data-label]) {
+    display: none;
+  }
 }
 
 /* detail */
-.vui-detail dl {
+.vui-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: var(--vui-space);
   margin: 0;
 }
-.vui-detail dt {
+.vui-fields dt,
+.vui-stats dt {
   color: var(--vui-muted);
   font-size: 0.85em;
 }
-.vui-detail dd {
+.vui-fields dd,
+.vui-stats dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -674,6 +1490,40 @@
 }
 .vui-related > p {
   margin: 0;
+}
+
+/* Figures to see at a glance. They take a new line where there is no room beside. */
+.vui-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--vui-space);
+  margin: 0;
+}
+.vui-stats:empty {
+  display: none;
+}
+.vui-stat {
+  min-width: 0;
+  padding: calc(var(--vui-space) * 0.75) var(--vui-space);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+}
+.vui-figure {
+  font-size: 1.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+/* Words in the place of a figure are not as large as one. */
+.vui-figure > :is(.vui-none, .vui-waiting, .vui-failure),
+.vui-figure > span > .vui-none {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.vui-stats dd.vui-muted {
+  font-size: 0.85em;
 }
 
 /* form */
@@ -694,6 +1544,12 @@
   width: auto;
   min-width: 10rem;
 }
+/* As wide before its choices are there as after: nothing moves when they arrive. */
+@media (min-width: 641px) {
+  .vui-filters .vui-field:has(> select, > .vui-combobox) {
+    width: 13rem;
+  }
+}
 .vui-field > label,
 .vui-field > .vui-label {
   font-size: 0.9em;
@@ -705,21 +1561,21 @@
   content: " *";
   color: var(--vui-danger);
 }
-.vui-field input:not([type="checkbox"], [type="file"]),
+.vui-field input:not([type="checkbox"], [type="radio"], [type="file"]),
 .vui-field select,
 .vui-field textarea {
   width: 100%;
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--vui-border);
+  border: 1px solid var(--vui-field-border);
   border-radius: var(--vui-radius);
   background: var(--vui-surface);
   color: var(--vui-text);
   font: inherit;
 }
-.vui-field :is(input, select, textarea):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--vui-text) 45%, var(--vui-border));
+.vui-field :is(input, select, textarea):hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: color-mix(in srgb, var(--vui-text) 45%, var(--vui-field-border));
 }
-.vui-field :is(input, select, textarea):disabled {
+.vui-field :is(input, select, textarea):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -737,6 +1593,17 @@
   max-height: 24rem;
   resize: vertical;
 }
+/* A text without a limit, or with line breaks: one line until it has more. */
+.vui-field textarea.vui-open-text {
+  min-height: 0;
+}
+/* What the user should know about the value of a field. */
+.vui-note {
+  color: var(--vui-warning);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 .vui-count {
   align-self: flex-end;
   font-size: 0.85em;
@@ -749,6 +1616,73 @@
 .vui-clearable > input {
   flex: 1;
   min-width: 0;
+}
+/* A field to search for what to choose in, and the list below it. */
+.vui-combobox {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.vui-field .vui-combobox > input {
+  padding-right: 1.9rem;
+}
+.vui-combobox::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 0.3rem);
+  right: 0.8rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  opacity: 0.7;
+  pointer-events: none;
+}
+/* There is nothing to open where the value can only be read. */
+.vui-combobox:has(> input:read-only:not(:disabled))::after {
+  content: none;
+}
+.vui-choices {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  box-shadow: var(--vui-shadow-above);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.vui-choices > p {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+}
+.vui-choice {
+  min-height: 1.45em;
+  padding: 0.4rem 0.5rem;
+  border-radius: calc(var(--vui-radius) * 0.5);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-choice > .vui-dot {
+  margin-right: 0.4rem;
+}
+.vui-choice:hover {
+  background: var(--vui-hover);
+}
+.vui-choice[aria-selected="true"] {
+  font-weight: 600;
+}
+/* What Enter chooses. */
+.vui-choice.vui-active {
+  background: color-mix(in srgb, var(--vui-primary) 16%, transparent);
+  outline: 2px solid var(--vui-focus);
+  outline-offset: -2px;
 }
 .vui-switch,
 .vui-check input {
@@ -763,6 +1697,60 @@
   align-items: flex-start;
   gap: 0.35rem;
 }
+/* The values of a list, each with a button that removes it. */
+.vui-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.05rem 0.2rem 0.05rem 0.6rem;
+  border: 1px solid var(--vui-border);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--vui-text) 6%, transparent);
+}
+.vui-tag > span:not(.vui-dot) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-tag > button {
+  display: inline-flex;
+  flex: none;
+  padding: 0.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.vui-tag > button:hover:not(:disabled) {
+  background: var(--vui-hover);
+}
+.vui-tag.vui-wrong {
+  border-color: var(--vui-danger);
+  background: var(--vui-error-bg);
+  color: var(--vui-danger);
+}
+/* A field, and what belongs at its end. */
+.vui-adding {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+.vui-adding > input {
+  flex: 1;
+  min-width: 0;
+}
 .vui-many-row,
 .vui-check,
 .vui-uploaded,
@@ -771,14 +1759,64 @@
   align-items: center;
   gap: 0.4rem;
 }
+.vui-check {
+  max-width: 100%;
+}
+.vui-check > input {
+  flex: none;
+}
+.vui-check > input:disabled ~ span {
+  color: var(--vui-muted);
+}
+.vui-check > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .vui-many-row {
   width: 100%;
+}
+.vui-many-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .vui-file {
   flex-wrap: wrap;
 }
-.vui-file > input {
+/* The field of the browser lies over the button, and is not seen: it is what is pressed. */
+.vui-choose-file {
+  position: relative;
+  display: inline-flex;
   max-width: 100%;
+}
+.vui-choose-file > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.vui-choose-file > input::file-selector-button {
+  cursor: pointer;
+}
+.vui-choose-file > input:focus-visible + .vui-button {
+  outline: 2px solid var(--vui-focus);
+  outline-offset: 2px;
+}
+.vui-choose-file > input[aria-invalid="true"] + .vui-button {
+  border-color: var(--vui-danger);
+}
+.vui-choose-file > input:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+}
+.vui-choose-file > input:is(:disabled, [aria-disabled="true"]) + .vui-button {
+  opacity: 0.55;
+}
+.vui-choose-file > input:hover:not(:disabled, [aria-disabled="true"]) + .vui-button {
+  background: var(--vui-hover);
 }
 .vui-uploaded {
   overflow-wrap: anywhere;
@@ -841,7 +1879,7 @@ ul.vui-error {
   }
 }
 
-/* action, and a form in a row */
+/* action */
 .vui-action {
   display: inline-flex;
   flex-wrap: wrap;
@@ -861,7 +1899,7 @@ ul.vui-error {
   font: inherit;
   text-align: left;
   white-space: normal;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+  box-shadow: var(--vui-shadow-above);
 }
 .vui-confirm::backdrop {
   background: rgb(0 0 0 / 0.45);
@@ -882,50 +1920,553 @@ ul.vui-error {
 .vui-confirm[data-emphasis="danger"] h2 {
   color: var(--vui-danger);
 }
-.vui-fold {
-  display: inline-block;
+
+/* A dialog: in the middle, or along a side as a drawer. What is in it scrolls, and its title and
+   its buttons stay in sight. */
+.vui-dialog {
+  width: min(var(--vui-dialog-width), calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
   text-align: left;
   white-space: normal;
+  box-shadow: var(--vui-shadow-above);
 }
-.vui-fold > summary {
-  list-style: none;
+.vui-dialog[open] {
+  display: flex;
 }
-.vui-fold > summary::-webkit-details-marker {
-  display: none;
+.vui-size-small {
+  --vui-dialog-width: 24rem;
 }
-.vui-fold[open] > .vui-form {
-  min-width: min(20rem, calc(100vw - 4rem));
-  margin-top: 0.5rem;
+.vui-size-normal {
+  --vui-dialog-width: 36rem;
 }
-/* An open form gets a line of its own, below the buttons beside it. */
-.vui-actions > .vui-fold[open] {
-  display: block;
-  flex-basis: 100%;
-  order: 1;
+.vui-size-large {
+  --vui-dialog-width: 60rem;
+}
+.vui-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.vui-dialog-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.vui-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--vui-space);
+  padding: var(--vui-space) var(--vui-space) calc(var(--vui-space) * 0.5);
+}
+.vui-dialog-head > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The title gets the keyboard when there is no field: it is read from there. */
+.vui-app :is(.vui-dialog, .vui-confirm) h2:focus,
+.vui-app :is(.vui-dialog, .vui-confirm) h2:focus-visible,
+.vui-app .vui-layer:focus,
+.vui-app .vui-layer:focus-visible {
+  outline: none;
+}
+.vui-dialog-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: calc(var(--vui-space) * 0.5) var(--vui-space) var(--vui-space);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.vui-dialog-foot {
+  justify-content: flex-end;
+  padding: calc(var(--vui-space) * 0.75) var(--vui-space);
+  border-top: 1px solid var(--vui-border);
+}
+/* The dialog, or the card of the sign-in, is the frame of the form already. */
+:is(.vui-dialog-body, .vui-sign-in) > .vui-form {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:is(.vui-dialog-body, .vui-sign-in) > .vui-form > .vui-field {
+  max-width: none;
+}
+.vui-drawer {
+  height: 100%;
+  max-height: none;
+  margin: 0 0 0 auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+.vui-drawer.vui-at-start {
+  margin: 0 auto 0 0;
+  border-width: 0 1px 0 0;
+}
+@media (max-width: 640px) {
+  .vui-dialog {
+    width: 100%;
+    max-height: 100%;
+    margin: 0 0 auto;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  .vui-dialog.vui-drawer {
+    height: 100%;
+    border-width: 0;
+  }
 }
 
-/* That something went well: said at the bottom of the window, above the screens, for a while. */
-.vui-toasts {
+/* What opens beside something: a popover, a menu and a tooltip. Where it is, is set as it opens. */
+.vui-layer {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  box-shadow: var(--vui-shadow-above);
+}
+.vui-popover {
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: var(--vui-space);
+}
+.vui-menu {
+  min-width: 11rem;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 0.25rem;
+}
+.vui-menu > hr {
+  margin: 0.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--vui-border);
+}
+.vui-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: calc(var(--vui-radius) * 0.5);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-app .vui-menu .vui-menu-item {
+  color: var(--vui-text);
+  font-weight: inherit;
+}
+.vui-app .vui-menu .vui-menu-item.vui-danger {
+  color: var(--vui-danger);
+}
+.vui-menu-item > .vui-icon {
+  margin-top: 0.15em;
+}
+/* The texts stand in one column, also where only some of the items have an icon. */
+.vui-menu:has(.vui-menu-item > .vui-icon) .vui-menu-item:not(:has(> .vui-icon))::before {
+  content: "";
+  flex: none;
+  width: 1.1em;
+}
+.vui-menu-item:hover,
+.vui-menu-item:focus {
+  background: var(--vui-hover);
+}
+.vui-app .vui-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+.vui-app .vui-menu .vui-menu-item[aria-disabled="true"] {
+  color: var(--vui-muted);
+  cursor: not-allowed;
+}
+.vui-why {
+  display: block;
+  font-size: 0.9em;
+}
+.vui-has-tooltip {
+  display: inline-flex;
+  max-width: 100%;
+}
+.vui-tooltip {
+  border: 0;
+  pointer-events: auto;
+}
+.vui-tooltip:not(.vui-hidden) {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 16px));
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: calc(var(--vui-radius) * 0.5);
+  background: var(--vui-text);
+  color: var(--vui-surface);
+  font-size: 0.85em;
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: var(--vui-shadow-above);
+}
+
+/* small components */
+.vui-icon-button {
+  padding: 0.5rem;
+}
+.vui-button.vui-small.vui-icon-button {
+  padding: 0.3rem;
+}
+.vui-icon-button > .vui-icon {
+  width: 1.25em;
+  height: 1.25em;
+}
+/* Buttons that belong together stand as one. */
+.vui-button-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.vui-button-group > * + * {
+  margin-left: -1px;
+}
+.vui-button-group > *:not(:first-child) .vui-button {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.vui-button-group > *:not(:last-child) .vui-button {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.vui-app .vui-button-group .vui-button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+.vui-spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.vui-ring {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  box-sizing: border-box;
+  border: 2px solid var(--vui-primary);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: vui-turn 0.7s linear infinite;
+}
+.vui-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem var(--vui-space);
+  overflow-wrap: anywhere;
+}
+.vui-bar {
+  width: 100%;
+  height: 0.6rem;
+  overflow: hidden;
+  border: 1px solid var(--vui-field-border);
+  border-radius: 1rem;
+  background: var(--vui-surface);
+}
+.vui-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--vui-primary);
+}
+.vui-bar > .vui-going {
+  width: 40%;
+  animation: vui-go 1.3s ease-in-out infinite alternate;
+}
+@keyframes vui-go {
+  to {
+    margin-left: 60%;
+  }
+}
+/* What a tone looks like: its colour, its background, and an edge. */
+.vui-is-information {
+  --vui-tone: var(--vui-information);
+  --vui-tone-bg: var(--vui-information-bg);
+}
+.vui-is-success {
+  --vui-tone: var(--vui-success);
+  --vui-tone-bg: var(--vui-success-bg);
+}
+.vui-is-warning {
+  --vui-tone: var(--vui-warning);
+  --vui-tone-bg: color-mix(in srgb, var(--vui-warning) 12%, var(--vui-surface));
+}
+.vui-is-error {
+  --vui-tone: var(--vui-danger);
+  --vui-tone-bg: var(--vui-error-bg);
+}
+.vui-tone-box {
+  border: 1px solid color-mix(in srgb, var(--vui-tone) 35%, transparent);
+  background: var(--vui-tone-bg);
+  color: var(--vui-text);
+}
+.vui-tone-box > .vui-icon {
+  color: var(--vui-tone);
+}
+/* A style sheet gives a badge a colour by the value it shows: see data-value in the docs. */
+.vui-badge {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.05rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--vui-badge-bg, color-mix(in srgb, var(--vui-text) 9%, transparent));
+  color: var(--vui-badge-text, var(--vui-text));
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.vui-badge.vui-wraps {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.vui-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* The colour of an option. There is a ring around it, so that it is seen on every page. */
+.vui-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--vui-text) 35%, transparent);
+}
+.vui-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vui-option > span:last-child {
+  min-width: 0;
+}
+.vui-unfold {
+  padding: 0.05rem 0.3rem;
+  border: 0;
+  background: none;
+  color: var(--vui-primary);
+  font: inherit;
+  font-size: 0.9em;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.vui-badge:is(.vui-is-information, .vui-is-success, .vui-is-warning, .vui-is-error) {
+  background: var(--vui-tone-bg);
+  color: var(--vui-tone);
+}
+.vui-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--vui-radius);
+}
+.vui-alert > .vui-icon {
+  margin-top: 0.15em;
+}
+.vui-alert-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.vui-empty-state > strong {
+  color: var(--vui-text);
+}
+.vui-empty-state > p {
+  max-width: 32rem;
+  margin: 0;
+}
+.vui-empty-state > .vui-icon {
+  width: 2em;
+  height: 2em;
+}
+.vui-empty-state > .vui-actions {
+  justify-content: center;
+}
+.vui-card {
+  min-width: 0;
+  padding: var(--vui-space);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  box-shadow: var(--vui-shadow);
+  overflow-wrap: anywhere;
+}
+.vui-card > .vui-actions {
+  margin-top: var(--vui-space);
+}
+.vui-divider {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--vui-border);
+}
+div.vui-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 0;
+  color: var(--vui-muted);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+div.vui-divider::before,
+div.vui-divider::after {
+  content: "";
+  flex: 1;
+  min-width: 1rem;
+  border-top: 1px solid var(--vui-border);
+}
+.vui-accordion {
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+}
+.vui-accordion-item + .vui-accordion-item {
+  border-top: 1px solid var(--vui-border);
+}
+.vui-app .vui-accordion-item > :is(h2, h3, h4, h5, h6) {
+  margin: 0;
+  font-size: 1em;
+}
+.vui-accordion-item > :first-child > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vui-space);
+  width: 100%;
+  padding: 0.7rem var(--vui-space);
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-accordion-item > :first-child > button:hover {
+  background: var(--vui-hover);
+}
+.vui-app .vui-accordion-item > :first-child > button:focus-visible {
+  outline-offset: -2px;
+}
+.vui-accordion-item > :first-child > button::after {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.2rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+.vui-accordion-item > :first-child > button[aria-expanded="true"]::after {
+  transform: translateY(0.1rem) rotate(225deg);
+}
+.vui-accordion-part {
+  padding: 0.25rem var(--vui-space) var(--vui-space);
+}
+
+/* What is said to the user, at the bottom of the window. What failed stays until they close it,
+   and what went well is there for a while. */
+.vui-notices {
+  color-scheme: var(--vui-scheme);
   position: fixed;
   inset: auto 0 var(--vui-space);
   z-index: 1000;
   display: flex;
-  justify-content: center;
-  padding: 0 var(--vui-space);
-  pointer-events: none;
-}
-.vui-toast {
-  display: inline-flex;
+  flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  max-width: min(32rem, 100%);
-  margin: 0;
+  box-sizing: border-box;
+  padding: 0 var(--vui-space);
+  color: var(--vui-text);
+  font-family: var(--vui-font);
+  font-size: var(--vui-size);
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+.vui-failures,
+.vui-toasts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+.vui-failures > .vui-error,
+.vui-toast {
+  box-sizing: border-box;
+  max-width: min(40rem, 100%);
+  box-shadow: var(--vui-shadow-above);
+  overflow-wrap: anywhere;
+}
+.vui-failures > .vui-error,
+.vui-toast:has(button) {
+  pointer-events: auto;
+}
+.vui-said {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* There is room for the icon beside it, also when it takes several lines. */
+  max-width: calc(100% - 1.1em - 0.5rem);
+}
+.vui-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.6rem 1rem;
   border-radius: var(--vui-radius);
-  background: var(--vui-text);
-  color: var(--vui-surface);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
-  overflow-wrap: anywhere;
   animation: vui-rise 0.18s ease-out;
 }
 @keyframes vui-rise {
@@ -933,6 +2474,83 @@ ul.vui-error {
     opacity: 0;
     transform: translateY(0.5rem);
   }
+}
+
+/* The options of a choice set, for who manages it. */
+.vui-choice-set {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--vui-space) * 0.75);
+  padding: var(--vui-space);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  box-shadow: var(--vui-shadow);
+}
+.vui-options {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-options > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem var(--vui-space);
+  padding: var(--vui-row) 0;
+  border-bottom: 1px solid var(--vui-border);
+}
+.vui-option-name {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  min-width: 0;
+}
+.vui-option-name > code {
+  overflow-wrap: anywhere;
+}
+/* The mark says that it is archived. Its label is as easy to read as the others. */
+.vui-archived .vui-option {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--vui-border);
+}
+.vui-color {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.vui-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.vui-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+.vui-field .vui-swatch > input[type="radio"] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--vui-primary);
+}
+.vui-swatch > .vui-dot,
+.vui-own-color .vui-dot {
+  width: 1rem;
+  height: 1rem;
+}
+.vui-own-color > span:first-child {
+  font-size: 0.9em;
 }
 
 /* Signing in: the line with the one who is signed in, and what is in front of the screens. */
@@ -965,26 +2583,28 @@ ul.vui-error {
   color: var(--vui-text);
   font: inherit;
 }
-.vui-sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--vui-space) * 0.75);
-  width: 100%;
-  max-width: calc(var(--vui-field-width) + 2 * var(--vui-space));
+.vui-signing > .vui-main:has(> .vui-sign-in) > .vui-alert {
+  max-width: calc(var(--vui-field-width) + 4 * var(--vui-space));
   margin: 0 auto var(--vui-space);
 }
-.vui-sign-in > :is(p, h1) {
-  margin: 0;
+.vui-sign-in {
+  width: 100%;
+  max-width: calc(var(--vui-field-width) + 4 * var(--vui-space));
+  margin: calc(var(--vui-space) * 2) auto var(--vui-space);
 }
-.vui-link-made {
-  padding: var(--vui-space);
-  border: 1px solid var(--vui-primary);
-  border-radius: var(--vui-radius);
-}
-.vui-link-made p {
+.vui-sign-in > h1 {
   margin-top: 0;
 }
-.vui-link-made input {
+.vui-signing > .vui-main > .vui-language {
+  display: block;
+  margin-inline: auto;
+}
+.vui-alert-body p {
+  margin: 0;
+}
+.vui-made-link {
+  margin-top: 0.5rem;
+  width: 100%;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--vui-border);
   border-radius: var(--vui-radius);
@@ -993,7 +2613,7 @@ ul.vui-error {
   font: inherit;
 }
 .vui-accounts {
-  margin: 0;
+  margin: var(--vui-space) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -1001,44 +2621,962 @@ ul.vui-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem var(--vui-space);
   padding: var(--vui-row) 0;
   border-bottom: 1px solid var(--vui-border);
 }
-.vui-account {
+.vui-accounts > li > .vui-actions {
+  margin-inline-start: auto;
+}
+.vui-account-row {
   display: flex;
+  flex: 1 1 14rem;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.vui-asked {
+
+/* Where the user points with a finger, what can be pressed is large enough to hit. */
+/* Fields written by hand. What is read only is part of the page, and not something to fill in. */
+.vui-field :is(input, textarea):read-only:not(:disabled):not([type="checkbox"], [type="radio"], [type="file"]) {
+  border-style: dashed;
+  background: transparent;
+}
+.vui-choice-help {
+  display: block;
+  font-size: 0.9em;
+}
+.vui-check > input[aria-readonly="true"],
+[aria-readonly="true"] .vui-check > input {
+  opacity: 0.7;
+}
+.vui-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.vui-search > .vui-icon {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--vui-muted);
+  pointer-events: none;
+}
+.vui-field .vui-search > input {
+  padding-left: 2.1rem;
+  padding-right: 2.2rem;
+  appearance: none;
+}
+.vui-search > input::-webkit-search-cancel-button {
+  display: none;
+}
+.vui-search > button {
+  position: absolute;
+  right: 0.35rem;
+  display: inline-flex;
+  padding: 0.35rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-muted);
+  cursor: pointer;
+}
+.vui-search > button:hover {
+  background: var(--vui-hover);
+  color: var(--vui-text);
+}
+/* One of a few, beside each other. They go below each other where there is no room. */
+.vui-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  overflow: hidden;
+}
+.vui-field > .vui-segments {
+  align-self: flex-start;
+}
+.vui-segment {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.45rem 0.8rem;
+  box-shadow: 1px 1px 0 0 var(--vui-border);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-segment > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: inherit;
+}
+.vui-field .vui-segment > input,
+.vui-segment > input {
+  opacity: 0;
+}
+.vui-segment:hover {
+  background: var(--vui-hover);
+}
+.vui-segment:has(:checked) {
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+  font-weight: 600;
+}
+.vui-segment:has(:disabled) {
+  cursor: not-allowed;
+}
+.vui-segment:has(:disabled) > span {
+  opacity: 0.6;
+}
+.vui-segment:has(:focus-visible) {
+  outline: 2px solid var(--vui-focus);
+  outline-offset: -4px;
+}
+.vui-segment:has(:checked:focus-visible) {
+  outline-color: var(--vui-on-primary);
+}
+
+/* A switch has the look of one, so that it is not taken for a box that is sent with a form. */
+.vui-switch[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 2.2rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid var(--vui-field-border);
+  border-radius: 1rem;
+  background: var(--vui-surface);
+  cursor: pointer;
+}
+.vui-switch[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.15rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--vui-field-border);
+  transform: translateY(-50%);
+  transition: left 0.12s;
+}
+.vui-switch[role="switch"]:checked {
+  border-color: var(--vui-primary);
+  background: var(--vui-primary);
+}
+.vui-switch[role="switch"]:checked::before {
+  left: calc(100% - 0.95rem);
+  background: var(--vui-on-primary);
+}
+.vui-switch[role="switch"]:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+.vui-switch[role="switch"]:disabled {
+  opacity: 0.5;
+}
+/* The colours are the user's own, and a background is not drawn: the knob is a border then. */
+@media (forced-colors: active) {
+  .vui-switch[role="switch"]::before {
+    box-sizing: border-box;
+    border: 0.4rem solid ButtonText;
+  }
+}
+
+/* A field with a button at its end, and the calendar it opens. */
+.vui-with-button {
+  display: flex;
+  flex: 1;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.vui-with-button > input {
+  flex: 1;
+  min-width: 0;
+}
+.vui-with-button .vui-icon-button,
+.vui-range .vui-icon-button {
+  min-height: 100%;
+}
+/* A date, and a time beside it, or below it where there is no room. */
+.vui-moment {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.vui-moment > .vui-with-button {
+  flex: 1 1 10rem;
+}
+.vui-field .vui-moment > input[type="time"] {
+  flex: 0 1 auto;
+  width: 8rem;
+}
+.vui-days {
+  width: max-content;
+  max-width: 100%;
+}
+.vui-days-head {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.vui-days-head > strong {
+  flex: 1;
+  font-size: min(1em, 4.6vw);
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.vui-days-head [aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.vui-days table {
+  margin: 0.35rem 0;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+.vui-days :is(th, td) {
+  position: relative;
+  padding: 0;
+  text-align: center;
+}
+.vui-days th {
+  /* With large text on a phone, the seven days still have room beside each other. */
+  min-width: min(1.9rem, 8vw);
+  color: var(--vui-muted);
+  font-size: min(0.8em, 3.4vw);
+  font-weight: 500;
+}
+.vui-days tbody th {
+  padding-right: 0.25rem;
+}
+.vui-day {
+  width: min(2.35rem, 9.5vw);
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-text);
+  font: inherit;
+  font-size: min(1em, 4.6vw);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vui-day:hover {
+  background: var(--vui-hover);
+}
+.vui-day[aria-current="date"] {
+  border-color: var(--vui-primary);
+  font-weight: 700;
+}
+.vui-day[aria-disabled="true"],
+.vui-day:disabled {
+  color: var(--vui-muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+/* What is between the two ends of a range has a lighter colour. */
+.vui-day.vui-chosen {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--vui-primary) 16%, var(--vui-surface));
+}
+.vui-days td:not(:has(.vui-first, .vui-last)) > .vui-day.vui-chosen:not(.vui-between),
+.vui-day.vui-first,
+.vui-day.vui-last {
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+  font-weight: 700;
+}
+.vui-days td > .vui-day.vui-chosen:not(.vui-first, .vui-last, .vui-between) {
+  border-radius: var(--vui-radius);
+}
+.vui-day.vui-first {
+  border-radius: var(--vui-radius) 0 0 var(--vui-radius);
+}
+.vui-day.vui-last {
+  border-radius: 0 var(--vui-radius) var(--vui-radius) 0;
+}
+/* A day that is read only is not one that is closed. */
+[aria-readonly="true"] .vui-day:not(.vui-closed-day) {
+  color: inherit;
+  text-decoration: none;
+}
+[aria-readonly="true"] .vui-day.vui-chosen:not(.vui-between) {
+  color: var(--vui-on-primary);
+}
+.vui-calendar {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+}
+.vui-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+.vui-range-end {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  min-width: 0;
+}
+.vui-range-end > label {
+  font-size: 0.85em;
+}
+.vui-range-step {
+  margin: 0 0 0.35rem;
+  font-size: 0.9em;
+}
+
+/* files */
+.vui-file-field {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 1 1 16rem;
 }
-.vui-asked > p {
+.vui-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border: 2px dashed var(--vui-field-border);
+  border-radius: var(--vui-radius);
+}
+.vui-drop.vui-over {
+  border-color: var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-primary) 9%, transparent);
+}
+.vui-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-files > li[data-state="failed"] {
+  border-color: var(--vui-danger);
+}
+.vui-file-name {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-file-name > .vui-muted {
+  font-size: 0.85em;
 }
 
-/* Where the user points with a finger, what can be pressed is large enough to hit. */
+/* what is around the fields of a form */
+.vui-form-layout {
+  width: 100%;
+}
+.vui-form-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: calc(var(--vui-space) * 0.75);
+  width: 100%;
+}
+.vui-form-fields.vui-columns-2 {
+  grid-template-columns: repeat(auto-fit, minmax(min(max(14rem, 34%), 100%), 1fr));
+}
+.vui-form-fields.vui-columns-3,
+.vui-form-fields.vui-beside {
+  grid-template-columns: repeat(auto-fit, minmax(min(max(10rem, 26%), 100%), 1fr));
+}
+.vui-form-fields > :is(.vui-field-group, .vui-summary) {
+  grid-column: 1 / -1;
+}
+.vui-field-group {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: calc(var(--vui-space) * 0.75);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-field-group > legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vui-field-group > p {
+  margin: 0 0 0.5rem;
+}
+.vui-summary {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.vui-summary > ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+}
+.vui-summary a {
+  color: inherit;
+}
+
+/* what is set of the filters */
+.vui-filter-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+.vui-filter-bar > .vui-filters {
+  width: 100%;
+}
+.vui-set-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+/* many rows */
+.vui-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.vui-table-tools > .vui-muted {
+  font-size: 0.9em;
+}
+.vui-many-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-many-bar[data-chosen] {
+  border-color: var(--vui-primary);
+}
+/* Its own texts, and not the one of the question that it asks. */
+.vui-many-bar > p,
+.vui-many-bar > [role="status"] > p {
+  margin: 0;
+  font-size: 0.9em;
+}
+.vui-many-bar > [role="status"] > p.vui-well {
+  color: var(--vui-success);
+}
+.vui-many-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.vui-many-run {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.vui-many-run > .vui-progress {
+  flex: 1;
+  min-width: 0;
+}
+.vui-adjust {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.vui-adjust > ul {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-adjust li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.vui-adjust li > .vui-check {
+  flex: 1;
+  min-width: 0;
+}
+.vui-adjust p {
+  margin: 0;
+}
+.vui-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem var(--vui-space);
+  font-size: 0.95em;
+}
+.vui-pages > nav,
+.vui-pages > nav > ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-page-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vui-page-size > select {
+  padding: 0.3rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+}
+.vui-copy-failed {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.vui-copy-failed > input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+
+/* Steps, one after the other. On a narrow screen they stand under each other. */
+.vui-steps {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: calc(var(--vui-space) * 0.5) var(--vui-space);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-steps > li {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding-top: 0.5rem;
+  border-top: 3px solid var(--vui-border);
+}
+.vui-steps > li:is([data-state="done"], [data-state="now"]) {
+  border-top-color: var(--vui-primary);
+}
+.vui-steps > li[data-state="failed"] {
+  border-top-color: var(--vui-danger);
+}
+@media (max-width: 40rem) {
+  /* Under each other, with the line along the side. */
+  .vui-steps {
+    flex-flow: column nowrap;
+    gap: 0;
+  }
+  .vui-steps > li {
+    flex: none;
+    padding: 0.25rem 0 0.25rem var(--vui-space);
+    border-top: 0;
+    border-inline-start: 3px solid var(--vui-border);
+  }
+  .vui-steps > li:is([data-state="done"], [data-state="now"]) {
+    border-inline-start-color: var(--vui-primary);
+  }
+  .vui-steps > li[data-state="failed"] {
+    border-inline-start-color: var(--vui-danger);
+  }
+}
+.vui-step {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vui-muted);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.vui-step > span:last-child {
+  position: relative;
+  min-width: 0;
+}
+button.vui-step {
+  color: var(--vui-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+[data-state="done"] > span.vui-step {
+  color: var(--vui-text);
+}
+:is([data-state="now"], [data-state="failed"]) > .vui-step {
+  color: var(--vui-text);
+  font-weight: 600;
+}
+.vui-step-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+[data-state="now"] > .vui-step > .vui-step-mark {
+  border-color: var(--vui-primary);
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+}
+[data-state="failed"] > .vui-step > .vui-step-mark {
+  border-color: var(--vui-danger);
+  background: var(--vui-danger);
+  color: var(--vui-on-danger);
+}
+.vui-step-note {
+  display: block;
+  padding-inline-start: 2rem;
+  color: var(--vui-muted);
+  font-size: 0.9em;
+}
+.vui-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--vui-space);
+}
+.vui-part-head > :is(h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.vui-app .vui-part-head:focus-visible {
+  outline: none;
+}
+.vui-form-fields[hidden] {
+  display: none;
+}
+
+/* What has happened: a line down through the marks. */
+.vui-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-timeline > li {
+  position: relative;
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: var(--vui-space);
+}
+.vui-timeline > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 1.6rem;
+  bottom: 0;
+  left: calc(0.8rem - 1px);
+  border-left: 2px solid var(--vui-border);
+}
+.vui-timeline-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 2px solid var(--vui-tone, var(--vui-field-border));
+  border-radius: 50%;
+  background: var(--vui-surface);
+  color: var(--vui-tone, var(--vui-muted));
+  font-size: 0.8em;
+}
+.vui-timeline-tone {
+  margin-inline-end: 0.35rem;
+  color: var(--vui-tone);
+}
+.vui-timeline-tone > .vui-icon {
+  vertical-align: -0.15em;
+}
+.vui-timeline-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-by {
+  display: block;
+  font-size: 0.9em;
+}
+.vui-comments > ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vui-space);
+  margin: 0 0 var(--vui-space);
+  padding: 0;
+  list-style: none;
+}
+.vui-comments li {
+  display: flex;
+  gap: 0.75rem;
+}
+.vui-comments li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* As it was written, with its lines. */
+.vui-comments li p {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+}
+.vui-comments > form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--vui-space) * 0.5);
+}
+
+/* Things inside each other. */
+.vui-tree-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding-block: 0.3rem;
+  padding-inline-end: 0.5rem;
+  border-radius: var(--vui-radius);
+  cursor: pointer;
+}
+.vui-tree-line > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-tree-line > .vui-icon {
+  margin-top: 0.15em;
+}
+.vui-tree-line:hover {
+  background: var(--vui-hover);
+}
+.vui-tree-line[aria-selected="true"] {
+  box-shadow: inset 3px 0 0 var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-text) 9%, transparent);
+  font-weight: 600;
+}
+.vui-app .vui-tree-line:focus-visible {
+  outline-offset: -2px;
+}
+.vui-tree-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.45em;
+  color: var(--vui-muted);
+}
+.vui-tree-fold[data-open="true"] > .vui-icon {
+  transform: rotate(90deg);
+}
+
+/* A list with its detail beside it. */
+.vui-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--vui-space);
+  align-items: start;
+}
+.vui-split > [hidden] {
+  display: none;
+}
+.vui-split > section:focus-visible {
+  outline-offset: 4px;
+}
+.vui-back {
+  margin-bottom: calc(var(--vui-space) * 0.75);
+}
+@media (max-width: 640px) {
+  .vui-split {
+    display: block;
+  }
+}
+
+/* Bars: a table with a bar under each name. */
+/* Numbers that are wider than the window, with large text, move inside it. The page does not. */
+.vui-chart {
+  position: relative;
+  overflow-x: auto;
+}
+.vui-chart > table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vui-chart caption {
+  padding-bottom: 0.5rem;
+  font-weight: 600;
+  text-align: start;
+}
+.vui-chart :is(th, td) {
+  padding: 0.35rem 0;
+  font-weight: inherit;
+  text-align: start;
+  vertical-align: top;
+}
+.vui-chart thead th {
+  color: var(--vui-muted);
+  font-size: 0.9em;
+}
+.vui-chart th:first-child {
+  position: relative;
+  width: 100%;
+  min-width: 5rem;
+  overflow-wrap: anywhere;
+}
+.vui-chart .vui-number {
+  padding-inline-start: var(--vui-space);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.vui-chart-room {
+  position: relative;
+  display: block;
+  height: 0.75rem;
+  margin-top: 0.2rem;
+}
+.vui-chart-room > span {
+  position: absolute;
+  inset-block: 0;
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+  background: var(--vui-primary);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+/* Below zero the end that is rounded is the other one. */
+.vui-chart-room > [data-below] {
+  border-radius: 4px 0 0 4px;
+}
+@media (forced-colors: active) {
+  .vui-chart-room > span {
+    background: CanvasText;
+  }
+}
+
+/* A page for paper. */
+.vui-paper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vui-space);
+  max-width: 50rem;
+}
+.vui-sheet {
+  padding: calc(var(--vui-space) * 1.5);
+  border: 1px solid var(--vui-border);
+  background: var(--vui-surface);
+}
+.vui-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--vui-space);
+  margin-bottom: var(--vui-space);
+}
+.vui-sheet-head > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-sheet-foot {
+  margin-top: var(--vui-space);
+  padding-top: var(--vui-space);
+  border-top: 1px solid var(--vui-border);
+}
+
 @media (pointer: coarse) {
   .vui-button,
   .vui-button.vui-small,
   .vui-nav a,
+  .vui-nav-group,
+  .vui-menu-button,
+  .vui-account,
+  .vui-side-nav a,
+  .vui-palette-line,
+  .vui-palette > input,
+  .vui-tree-line,
+  button.vui-step,
   .vui-tabs button,
   .vui-language,
   .vui-sort,
+  .vui-choice,
   .vui-file-link,
   .vui-link,
   .vui-check,
-  .vui-field input:not([type="checkbox"], [type="file"]),
+  .vui-swatch,
+  .vui-unfold,
+  .vui-tag > button,
+  .vui-menu-item,
+  .vui-field input:not([type="checkbox"], [type="radio"], [type="file"]),
+  .vui-field textarea.vui-open-text,
   .vui-field select {
     min-height: var(--vui-target);
   }
-  .vui-button.vui-small {
+  .vui-button.vui-small,
+  .vui-tag > button,
+  .vui-icon-button {
     min-width: var(--vui-target);
+  }
+  button.vui-step {
+    align-items: center;
+  }
+  .vui-tag > button {
+    align-items: center;
+    justify-content: center;
   }
   .vui-table a {
     display: inline-flex;
@@ -1049,6 +3587,9 @@ ul.vui-error {
   .vui-check input {
     width: 1.5rem;
     height: 1.5rem;
+  }
+  .vui-switch[role="switch"] {
+    width: 2.6rem;
   }
 }
 
@@ -1066,21 +3607,101 @@ ul.vui-error {
     background: var(--vui-primary);
     opacity: 0.5;
   }
+  /* A bar that does not move, and that says with its stripes that nobody knows how far it is. */
+  .vui-bar > .vui-going {
+    width: 100%;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--vui-primary) 0 0.5rem,
+      transparent 0.5rem 1rem
+    );
+  }
 }
 
 /* On paper there is what the screen says, and nothing to press. */
 @media print {
+  /* Paper is light, whatever the screen is: light letters on it cannot be read. */
+  :root {
+    --vui-scheme: light !important;
+  }
   .vui-header,
-  .vui-who,
+  .vui-side-nav,
+  .vui-shell-notice,
+  .vui-comments > form,
+  .vui-back,
   .vui-skip,
-  .vui-toasts,
+  .vui-notices,
+  .vui-tooltip,
+  .vui-layer,
   .vui-paging,
   .vui-actions,
-  .vui-row-actions,
-  .vui-filters {
+  .vui-row-end,
+  .vui-unfold,
+  .vui-tag > button,
+  .vui-adding,
+  .vui-options .vui-button-group,
+  .vui-choice-set > .vui-button,
+  .vui-filters,
+  .vui-filter-bar,
+  .vui-table-tools,
+  .vui-many-bar,
+  .vui-lead,
+  .vui-pages > nav,
+  .vui-page-size,
+  .vui-copy,
+  .vui-with-button > .vui-has-tooltip,
+  .vui-range > .vui-has-tooltip,
+  .vui-search > button,
+  .vui-drop,
+  .vui-more-before,
+  .vui-more-after,
+  .vui-scroll-bar {
     display: none;
   }
   .vui-scroll {
+    max-height: none;
     overflow: visible;
+  }
+  .vui-scroll[data-stays] {
+    clip-path: none;
+  }
+  /* Paper is not scrolled: nothing stays in place, and every column has to find room. */
+  .vui-table.vui-of-many {
+    font-size: 0.8em;
+  }
+  .vui-table:not(.vui-cards) :is(th, td) {
+    position: static !important;
+    min-width: 0 !important;
+    padding-inline: 0.3rem !important;
+    background: none !important;
+    box-shadow: none !important;
+    white-space: normal !important;
+    overflow-wrap: break-word !important;
+  }
+  /* When there is something made for paper, that is all there is on it. */
+  .vui-main:has(.vui-paper) > :not(.vui-paper, :has(.vui-paper)) {
+    display: none;
+  }
+  .vui-main:has(.vui-paper) {
+    max-width: none;
+    padding: 0;
+  }
+  .vui-paper {
+    max-width: none;
+  }
+  .vui-sheet {
+    padding: 0;
+    border: 0;
+  }
+  /* A line of a table is not parted, and a title is not left alone at the foot of a page. */
+  :is(.vui-table, .vui-chart) tr,
+  .vui-timeline > li,
+  .vui-comments li,
+  .vui-stat,
+  .vui-sheet-foot {
+    break-inside: avoid;
+  }
+  .vui-app :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
   }
 }

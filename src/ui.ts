@@ -6,8 +6,16 @@
 // from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
-import { hasWordsFor } from "../ui-react/core.ts";
+import {
+  hasWordsFor,
+  relationMeta,
+  type ServiceMeta,
+  type Uses,
+  viewField,
+} from "../ui-react/core.ts";
+import { clientMeta } from "./meta.ts";
 import { ROOT } from "./self.ts";
+import { roleSource } from "./sign-in.ts";
 
 type Doc = Record<string, any>;
 
@@ -74,14 +82,30 @@ const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : js(name)
 /** What is code in a line of a screen: a text of the document is always inside quotes. */
 const code = (line: string) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
 
-/** The name of the component of a screen: `project_list` gives `ProjectListScreen`. */
-export const screenComponent = (screen: string) => `${pascal(screen)}Screen`;
+/**
+ * The name of the component of each screen: `project_list` gives `ProjectListScreen`. Two screens
+ * whose names only differ in their underscores would get the same one: the second, in the order of
+ * the alphabet, then gets a 2 after it.
+ */
+export function screenComponents(screens: readonly string[]): Map<string, string> {
+  const names = new Map<string, string>();
+  const count = new Map<string, number>();
+  for (const screen of [...screens].sort()) {
+    const name = `${pascal(screen)}Screen`;
+    const n = (count.get(name) ?? 0) + 1;
+    count.set(name, n);
+    names.set(screen, n === 1 ? name : `${name}${n}`);
+  }
+  return names;
+}
 
 /** Where a value comes from, as an expression in a screen. */
 function valueExpr(value: Doc): string {
   if ("param" in value) return `params.${value.param}`;
   if ("field" in value) return `at(row, ${js(value.field)})`;
   if ("output" in value) return `at(output, ${js(value.output)})`;
+  // Who is signed in, and the day at the service. Neither is known before the screen runs.
+  if ("var" in value) return `known(${js(value.var)})`;
   return js(value.value);
 }
 
@@ -95,6 +119,34 @@ const wayExpr = (go: Doc) =>
 
 const afterExpr = (after: unknown) =>
   typeof after === "string" ? js(after) : `(output) => (${wayExpr(after as Doc)})`;
+
+/**
+ * What a component has in it, by name, also what is in the groups inside it. What is in
+ * `row_actions` and `actions` is not counted: it is nothing without its row. The screen, or the
+ * group, is closed when the service answers that the caller can use none of it.
+ */
+export function usesOf(components: Doc, id: string): Uses {
+  const found = {
+    views: new Set<string>(),
+    commands: new Set<string>(),
+    choice_sets: new Set<string>(),
+    links: new Set<string>(),
+  };
+  const look = (id: string) => {
+    const c = components[id] as Doc;
+    if (c.type === "list" || c.type === "detail") found.views.add(c.view);
+    else if (c.type === "form" || c.type === "action") found.commands.add(c.command);
+    else if (c.type === "choice_set") found.choice_sets.add(c.choice_set);
+    else if (c.type === "link") found.links.add(c.to.screen);
+    else if (c.type === "group") for (const child of c.children as string[]) look(child);
+  };
+  look(id);
+  return Object.fromEntries(
+    Object.entries(found)
+      .filter(([, names]) => names.size > 0)
+      .map(([what, names]) => [what, [...names].sort()]),
+  );
+}
 
 const PARAM_TYPES: Record<string, string> = { int: "number", bool: "boolean" };
 
@@ -142,6 +194,7 @@ class ScreenWriter {
     if (typeof filter === "string") return js(filter);
     const parts = [`param: ${js(filter.param)}`];
     if (filter.label !== undefined) parts.push(`label: ${js(filter.label)}`);
+    if (filter.help !== undefined) parts.push(`help: ${js(filter.help)}`);
     if (filter.options) parts.push(this.options(filter.options));
     if (filter.initial !== undefined) parts.push(`initial: ${valueExpr(filter.initial)}`);
     return `{ ${parts.join(", ")} }`;
@@ -177,6 +230,8 @@ class ScreenWriter {
         return element(
           this.use("List"),
           {
+            // The id is the component's own on its screen: what the user set is remembered by it.
+            name: js(id),
             view: js(c.view),
             title: text(c.title),
             params: values(c.params),
@@ -256,7 +311,8 @@ class ScreenWriter {
         const children = c.children as string[];
         if (c.layout !== "tabs") {
           const inner = children.flatMap((child) => this.component(child, `${pad}  `));
-          const props = { title: text(c.title), layout: text(c.layout) };
+          const uses = js(usesOf(this.screen.components, id));
+          const props = { title: text(c.title), layout: text(c.layout), uses };
           return element(this.use("Group"), props, inner, pad);
         }
         // Each child of tabs is a group with a title, which names the tab.
@@ -265,10 +321,13 @@ class ScreenWriter {
           const shown = { ...group, title: undefined };
           const writer = this.fork({ ...this.screen.components, [child]: shown });
           const inner = writer.component(child, `${pad}    `);
-          return element(this.use("Tab"), { title: js(group.title) }, inner, `${pad}  `);
+          const uses = js(usesOf(this.screen.components, child));
+          return element(this.use("Tab"), { title: js(group.title), uses }, inner, `${pad}  `);
         });
-        return element(this.use("Tabs"), { title: text(c.title) }, tabs, pad);
+        return element(this.use("Tabs"), { name: js(id), title: text(c.title) }, tabs, pad);
       }
+      case "choice_set":
+        return element(this.use("ChoiceSet"), { set: js(c.choice_set) }, null, pad);
       case "text":
         return element(this.use("Text"), { text: js(c.text), tone: text(c.tone) }, null, pad);
       case "link": {
@@ -288,7 +347,7 @@ class ScreenWriter {
   }
 }
 
-function screenFile(name: string, screen: Doc): string {
+function screenFile(name: string, component: string, screen: Doc): string {
   const writer = new ScreenWriter(screen);
   const body = element(
     "Screen",
@@ -296,7 +355,9 @@ function screenFile(name: string, screen: Doc): string {
     writer.component(screen.root, "      "),
     "    ",
   );
-  const imports = [...writer.used, "Screen"].sort((a, b) => a.localeCompare(b));
+  const knows = body.some((line) => code(line).includes("known("));
+  const imports = [...writer.used, "Screen", ...(knows ? ["useKnown"] : [])];
+  imports.sort((a, b) => a.localeCompare(b));
   const params = Object.entries<Doc>(screen.params ?? {});
   const types = params.map(([param, def]) => `${key(param)}: ${PARAM_TYPES[def.type] ?? "string"}`);
   const uses = body.some((line) => code(line).includes("params."));
@@ -304,18 +365,18 @@ function screenFile(name: string, screen: Doc): string {
   return `${HEADER}import { ${imports.join(", ")} } from "../lib/components.tsx";
 
 /** The screen \`${name}\` of the interface. */
-export function ${screenComponent(name)}(${props}) {
-  return (
+export function ${component}(${props}) {
+${knows ? "  const known = useKnown();\n" : ""}  return (
 ${body.join("\n")}
   );
 }
 `;
 }
 
-function appFile(ui: Doc): string {
+function appFile(ui: Doc, components: Map<string, string>): string {
   const names = Object.keys(ui.screens);
   const imports = names.map(
-    (name) => `import { ${screenComponent(name)} } from "./screens/${name}.tsx";`,
+    (name) => `import { ${components.get(name)} } from "./screens/${name}.tsx";`,
   );
   const shared = {
     name: ui.interface.name,
@@ -323,32 +384,53 @@ function appFile(ui: Doc): string {
     start: ui.start,
     navigation: ui.navigation,
     enums: ui.enums,
+    errors: ui.errors,
   };
   const screens = names.map((name) => {
+    const screen = ui.screens[name] as Doc;
     const params = Object.fromEntries(
-      Object.entries<Doc>(ui.screens[name].params ?? {}).map(([param, def]) => [param, def.type]),
+      Object.entries<Doc>(screen.params ?? {}).map(([param, def]) => [param, def.type]),
     );
-    return `  ${key(name)}: { component: ${screenComponent(name)}, params: ${js(params)} },`;
+    const uses = js(usesOf(screen.components, screen.root));
+    return `  ${key(name)}: { component: ${components.get(name)}, params: ${js(params)}, uses: ${uses} },`;
   });
   return `${HEADER}import type { VardClient } from "../client.ts";
 import { serviceMeta } from "../meta.ts";
-import { type Interface, type ScreenDef, VardUi } from "./lib/components.tsx";
+import {
+  type AppPlaces,
+  type Interface,
+  type NavEntry,
+  type ScreenDef,
+  type Theme,
+  VardUi,
+  type WordsByLanguage,
+} from "./lib/components.tsx";
 import "./lib/ui.css";
 ${imports.join("\n")}
 
 /** The parts of the interface that are not a screen. */
 export const ui: Interface = ${JSON.stringify(shared, null, 2)};
 
-/** Every screen, and the type of each of its params. */
+/**
+ * Every screen, with the type of each of its params, and the names of what is in it. By those the
+ * screen is open or closed, as the service answers.
+ */
 export const screens: Record<string, ScreenDef> = {
 ${screens.join("\n")}
 };
 
 export interface AppProps {
-  /** The client of the service, with the headers that say who is calling. */
+  /**
+   * The client of the service, with the headers that say who is calling. Another client is another
+   * user: what the one before asked for is not told to the next one. Give App a \`key\` that is
+   * new for each user too, and nothing that was typed or shown is left.
+   */
   client: VardClient;
-  /** Lets the user sign in, when the service answers that they must. */
-  onSignIn?: () => void;
+  /**
+   * Lets the user sign in, when the service answers that they must. \`someoneElse\` is when they
+   * are signed in already, and want to be another user.
+   */
+  onSignIn?: (someoneElse?: boolean) => void;
   /**
    * The language the application wants, such as the one of a profile. Without it, the screens
    * are in the language the user chose here before, or in the one of the browser.
@@ -356,10 +438,41 @@ export interface AppProps {
   language?: string;
   /** The user chose a language. The application may keep it where it keeps a profile. */
   onLanguage?: (language: string) => void;
+  /**
+   * Words for a language the components have none for, such as \`{ de: { … } }\`, or other ones
+   * than theirs: "Save", "Cancel", "Loading…". The texts of the screens are in the interface.
+   */
+  words?: WordsByLanguage;
+  /**
+   * Screens you have written yourself, beside the generated ones, with the components in
+   * lib/components.tsx. Each has an address by its name, as the others do. Write them outside the
+   * component that shows App, so that they are the same ones each time.
+   */
+  screens?: Record<string, ScreenDef>;
+  /**
+   * More of the menu, after what the interface has there: a way to a screen of your own, or a
+   * group of them under a title.
+   */
+  navigation?: readonly NavEntry[];
+  /** Who is signed in, at the end of the header, such as an \`AccountMenu\`. */
+  account?: AppPlaces["account"];
+  /** Help, and other small things of the header. */
+  help?: AppPlaces["help"];
+  /** Something everyone must see, across the top of every screen. */
+  notice?: AppPlaces["notice"];
+  /** Where the menu is. Without it: at the side when it has more than six lines. */
+  menu?: AppPlaces["menu"];
+  /**
+   * What can be gone to or done with Ctrl+K or Cmd+K, besides the menu. \`false\` turns it off.
+   */
+  palette?: AppPlaces["palette"];
+  /** Light, dark, or as the device. The application keeps what the user chose: see \`ThemeSwitch\`. */
+  theme?: Theme;
 }
 
 /** The interface \`${ui.interface.id}\`, version ${ui.interface.version}. */
-export function App({ client, onSignIn, language, onLanguage }: AppProps) {
+export function App(props: AppProps) {
+  const { client, onSignIn, language, onLanguage, words, screens: own, navigation, ...places } = props;
   return (
     <VardUi
       client={client}
@@ -369,22 +482,77 @@ export function App({ client, onSignIn, language, onLanguage }: AppProps) {
       onSignIn={onSignIn}
       language={language}
       onLanguage={onLanguage}
+      words={words}
+      ownScreens={own}
+      ownNavigation={navigation}
+      {...places}
     />
   );
 }
 `;
 }
 
+/**
+ * The fields with a choice set that are shown from a view that does not bring their option along.
+ * The screen then asks for the options of the set, and only the active ones are there.
+ */
+function withoutOption(doc: Doc, service: Doc): string[] {
+  const { views } = clientMeta(service, doc.client) as unknown as ServiceMeta;
+  const found = new Set<string>();
+  const look = (view: string, shown: Doc[], relation?: string) => {
+    const meta = relation ? relationMeta(views[view], relation) : views[view];
+    for (const { field: path } of shown) {
+      const field = viewField(meta, path)?.field;
+      // The options of a list of them cannot be brought along.
+      if (!field?.choice_set || field.array || !path.endsWith("_id")) continue;
+      const option = path.slice(0, -"_id".length);
+      if (viewField(meta, `${option}.label`)) continue;
+      const at = relation ? `${relation}.` : "";
+      found.add(
+        `The view "${view}" shows "${at}${path}" without its option, so a row with an archived option shows no label. Include "${at}${option}" with its "label" in the view, in service.vard.ts.`,
+      );
+    }
+  };
+  for (const screen of Object.values<Doc>(doc.screens)) {
+    for (const c of Object.values<Doc>(screen.components)) {
+      if (c.type === "list") look(c.view, c.columns);
+      if (c.type !== "detail") continue;
+      look(c.view, c.fields);
+      for (const table of (c.rows ?? []) as Doc[]) look(c.view, table.columns, table.relation);
+    }
+  }
+  return [...found];
+}
+
+/**
+ * The screens of a document, and the application around them. It checks nothing: `generateUi` does
+ * that first.
+ */
+export function writeScreens(doc: Doc, service?: Doc): Record<string, string> {
+  const components = screenComponents(Object.keys(doc.screens));
+  const gen: Record<string, string> = {
+    "gen/ui/app.tsx": appFile(doc, components),
+    "gen/ui/sign-in.tsx": signInFile(doc, service),
+  };
+  for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
+    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
+  }
+  return gen;
+}
+
 /** gen/ui/sign-in.tsx: the sign-in, with the name and the languages of the interface. */
-function signInFile(ui: Doc): string {
+function signInFile(ui: Doc, service?: Doc): string {
+  // The roles of the people are the values of a field. Its labels are what they are called.
+  const stored = service && roleSource(service)?.from === "field";
+  const roles = stored && ui.enums?.[service.entities.User.fields.role.type];
   return `${HEADER}import { SignIn as Screens, type SignInProps } from "./lib/sign-in.tsx";
 import "./lib/ui.css";
 
 const languages: string[] = ${js(ui.languages)};
-
+${roles ? `const roleNames: SignInProps<unknown>["roleNames"] = ${js(roles)};\n` : ""}
 /** Shows what is inside to the one who is signed in, and the sign-in to everybody else. */
 export function SignIn<C>(props: Omit<SignInProps<C>, "name" | "languages">) {
-  return <Screens<C> name={${js(ui.interface.name)}} languages={languages} {...props} />;
+  return <Screens<C> name={${js(ui.interface.name)}} languages={languages}${roles ? " roleNames={roleNames}" : ""} {...props} />;
 }
 `;
 }
@@ -398,13 +566,7 @@ export function generateUi(
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
   const doc = ui as Doc;
-  const gen: Record<string, string> = {
-    "gen/ui/app.tsx": appFile(doc),
-    "gen/ui/sign-in.tsx": signInFile(doc),
-  };
-  for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
-    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, screen);
-  }
+  const gen = writeScreens(doc, service);
   for (const file of readdirSync(LIB).sort()) {
     const text = readFileSync(new URL(file, LIB), "utf8");
     gen[`gen/ui/lib/${file}`] = file.endsWith(".css")
@@ -416,11 +578,11 @@ export function generateUi(
     .filter((language) => !hasWordsFor(language))
     .map(
       (language) =>
-        `The screens have no words of their own for "${language}": "Save", "Cancel", "Loading…" and the like are shown in English there. The texts of interface.vard-ui.ts are not touched.`,
+        `The screens have no words of their own for "${language}": "Save", "Cancel", "Loading…" and the like are shown in English there, unless you give App your own as \`words\` in web/App.tsx. The texts of interface.vard-ui.ts are not touched.`,
     );
   return {
     gen,
     warnings: checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
-    own,
+    own: [...own, ...withoutOption(doc, service)],
   };
 }

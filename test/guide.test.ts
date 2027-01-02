@@ -449,3 +449,30 @@ test("every event that the page on running an app names is one that the log has"
     .replace(/^\s*(\*|\/\/).*$/gm, "");
   for (const name of named) assert.ok(code.includes(`"${name}"`), name);
 });
+
+test("every component that the guide names is there, and so are the pages it points to", () => {
+  const guide = appGuide("x");
+  const part = guide.slice(guide.indexOf("### Which component"), guide.indexOf("### Ports"));
+  const [of, own] = part.split("What the interface cannot say");
+  const lib = readFileSync(new URL("../ui-react/components.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../docs/components.md", import.meta.url), "utf8");
+  const names = [...own!.matchAll(/`((?:use)?[A-Z]\w+)`/g)].map(([, name]) => name!);
+  assert.ok(names.length > 15);
+  // `App` is the generated one.
+  for (const name of names.filter((name) => name !== "App")) {
+    assert.match(lib, new RegExp(`\\b${name}\\b`), name);
+    assert.match(page, new RegExp(`\\b${name}\\b`), name);
+  }
+  const spec = readFileSync(
+    new URL("../node_modules/vard-ui-spec/api.txt", import.meta.url),
+    "utf8",
+  );
+  const words = [...of!.matchAll(/`ui\.(\w+)`/g)].map(([, name]) => name!);
+  assert.deepEqual(words, ["list", "detail", "form", "action", "choiceSet"]);
+  for (const word of [...words, "me", "today", "group"]) {
+    assert.match(spec, new RegExp(`\\b${word}\\b`), word);
+  }
+  for (const [, file] of part.matchAll(/node_modules\/vard-app\/docs\/([\w-]+\.md)/g)) {
+    assert.ok(readFileSync(new URL(`../docs/${file}`, import.meta.url), "utf8").length > 0);
+  }
+});

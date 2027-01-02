@@ -99,7 +99,7 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 | Files | Written | Content |
 |---|---|---|
 | `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` and `server.ts` (Hono), `ops.ts` (the database where the app runs), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
-| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
+| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, `sign-in.tsx`, and [the components](docs/components.md) in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
 | `src/auth.ts`, `src/main.ts`, `src/config.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | What the server in `gen/server.ts` is given. Left out with `--no-scaffold` |
@@ -163,7 +163,7 @@ A command with `clients: []` can be reached by no request, and the application i
 
 ## What the browser gets
 
-`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values, choice sets, and which clients may use what. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
+`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values and choice sets. With screens, it has only what their client is listed for. It does not say who may use what: the screens ask `POST /caller` for that. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
 
 `guarded` on a field is for a screen of your own: a row can come without the field, for a caller who may not read it. The generated screens do not need it, since they show what a row has. It does not say who the field is hidden from.
 
@@ -171,7 +171,7 @@ A command with `clients: []` can be reached by no request, and the application i
 
 A vard-ui/1 document names the views and commands of one vard/1 service, and is checked against it. `vard-app gen` writes its screens in React, as `gen/ui`, from the components in [`ui-react/`](ui-react).
 
-An app shows them by giving `App` of `gen/ui/app.tsx` its client, as the `web/App.tsx` that is written with the first screens does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself.
+An app shows them by giving `App` of `gen/ui/app.tsx` its client, as the `web/App.tsx` that is written with the first screens does. `web/` is written once, with the first screens, and by nothing before them. An app with a `web/` folder of its own must do this itself. [A screen of your own](docs/own-screens.md) tells how to add one that the document cannot describe.
 
 ## Tests
 
