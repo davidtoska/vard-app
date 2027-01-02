@@ -21,6 +21,10 @@ Every command is a script in \`package.json\`.
 | \`npm run build\` | Builds the screens to \`dist/web\`, where the server serves them |
 | \`npm start\` | The server as it runs for real: it lets nobody in until \`src/auth.ts\` is written |
 | \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
+| \`npm run release\` | Says that the service as it is now is the one in use. Run it when the app is first put into use, and for each version after that |
+| \`npm run migration\` | For a service in use, with a name after it: drafts what the stored rows become, after a change that could lose something or needs a value |
+| \`npm run db:try\` | Does that to a copy of the database, and says what happened. It changes nothing |
+| \`npm run db:migrate\` | Does it to the database, after a backup. Stop the server first |
 
 ## The files
 
@@ -34,6 +38,7 @@ web/styles.css             8  the look
 src/auth.ts                   who is calling: signing in is yours to write
 src/main.ts                   the server: the port, the database, the first user, events
 src/ports.ts                  what the commands call outside the service, when the service has ports
+migrations/                   what the stored rows become when a service in use changes. Commit it
 src/lib/                      code that several handlers share. Make it when you need it
 web/App.tsx, web/main.tsx     the start of the screens
 web/dev-sign-in.tsx           the sign-in for development: choose who to be, at the top of the page
@@ -59,6 +64,18 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 - Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
 - \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.
 
+## When the app is in use
+
+From the day someone has rows to keep, the database must follow the service. The server makes the changes that cannot lose anything by itself, after a backup, and refuses to start when something must be decided. Before the first real use: \`npm run release\`, and commit \`migrations/\`. Then for each change:
+
+1. Change \`service.vard.ts\`, and \`npm run gen\`. It names what must be decided about the stored rows, if anything.
+2. When it does: \`npm run migration <name>\`. Answer each \`todo\` in \`migrations/\`, with what a person has decided, and finish the test of it in \`test/\`. Write rows, never tables.
+3. \`npm run check\`, and then \`npm run db:try\` with \`DATABASE\` set to the database in use, or to a copy of it.
+4. \`npm run release\`, and commit. A migration that is released is never changed: write a new one.
+5. Where it runs: stop the server, \`node gen/migrate.ts\`, start the new one.
+
+Everything about it, with what to do when the server does not start: \`node_modules/vard-app/docs/changing-a-service.md\`.
+
 ## How to write
 
 - The service: \`node_modules/vard-spec/docs/guide.md\`.
@@ -66,7 +83,7 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 - A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. Test each command, and for each rule of access both one who may and one who may not.
 - The screens: \`node_modules/vard-ui-spec/docs/guide.md\`.
 - The look: the values at the top of \`gen/ui/lib/ui.css\`, which \`web/styles.css\` gives other values.
-- A service that is in use: \`node_modules/vard-app/docs/changing-a-service.md\`, before a change that touches rows that are stored.
+- A migration: \`node_modules/vard-app/docs/changing-a-service.md\`.
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
@@ -105,6 +122,8 @@ The error codes there are, with what each means, are the type \`ErrorCode\` in \
 - Who may see and do what is said in the service, and nowhere else. A screen that hides something protects nothing.
 - A screen shows only what a view returns, and runs only a command the service has. When a screen lacks something, add it to the service.
 - Ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than before.
+- Ask a person before a migration that has a \`drop\`, since the values are gone for good, and before anything is run on a database that people use. Never make up what an old row gets: ask.
+- Never change the tables of a database by hand, and never remove a backup.
 - Ask a person before anyone but you can reach the server: \`npm run dev\` lets a request say itself who it is from.
 - When a library is in the way, report it as an issue in its repository, and do not work around it. See "Reporting what was in the way" in \`node_modules/vard-ui-spec/docs/guide.md\`.
 `;

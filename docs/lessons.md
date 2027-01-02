@@ -164,6 +164,16 @@ These were guessed wrong more than once, by people and by AI. The guides should 
 - **A release is two repositories in a fixed order.** The test that the versions agree fails until the format is tagged, and a tag is never moved.
 - **Ask once.** Questions that were not answered are listed below instead of being asked again.
 
+## Migrations
+
+What was tried on SQLite before the tool for migrations was written, and would have failed in use:
+
+- A migration that imports the command that is loading it never finishes: Node exits with 13. So `gen/migration.ts` and `gen/migrate.ts` are two files.
+- A table cannot be made again under its old name when an SQL view, or a trigger on another table, names it. `PRAGMA legacy_alter_table` is on meanwhile.
+- A backup beside a change that is not stored needs the database to be in WAL mode. Two processes that turn that on at once can both be told that the database is locked, with a timeout too.
+- `UPDATE OR REPLACE` deletes rows, `WITH ... DELETE` passes as a read, and a value that is not given becomes null. None of them say so.
+- A crash just after a backup, and a new try in the same second, met its own file. Only the test that stops a process at each point found it.
+
 ## The releases of 1 January 2027
 
 What the sessions up to then had found was put into the four libraries, and released the same day.

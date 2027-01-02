@@ -82,6 +82,8 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
       "ports?: Ports",
       Object.keys(doc.ports ?? {}).length ? "ports: Ports" : "ports?: Ports",
     ),
+    "gen/migration.ts": MIGRATION,
+    "gen/migrate.ts": MIGRATE,
     "gen/meta.ts": metaFile(doc, HEADER),
     "gen/testing.ts": TESTING,
     "gen/client.ts": CLIENT,
@@ -146,6 +148,33 @@ ${entries.join("\n")}
 
 // --- Files that are the same for every app -------------------------------------------------------
 
+/** For the files in migrations/, which import nothing else. Apart from the command that loads them. */
+const MIGRATION = `${HEADER}// The only thing a file in migrations/ imports.
+export { type Migration, type MigrationDb, migration, todo } from "./runtime/changes.ts";
+`;
+
+/** The version is in the record of a database, so that one can see what made it. */
+const MADE_BY = JSON.stringify(PACKAGE.version);
+
+const MIGRATE = `${HEADER}// Makes a database fit the service: node gen/migrate.ts --help
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// node:sqlite says that it is experimental, which is nothing to the one who runs this.
+const warn = process.emitWarning;
+process.emitWarning = ((warning: string | Error, ...rest: never[]) => {
+  if (!String(warning).includes("SQLite")) warn.call(process, warning, ...rest);
+}) as typeof process.emitWarning;
+const { migrateCommand } = await import("./runtime/migrate-cli.ts");
+
+process.exitCode = await migrateCommand({
+  doc: JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8")),
+  root: fileURLToPath(new URL("../", import.meta.url)),
+  made_by: ${MADE_BY},
+  args: process.argv.slice(2),
+});
+`;
+
 const APP = `${HEADER}import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -158,10 +187,14 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
+import { readMigrations } from "./runtime/changes.ts";
+import { useWal } from "./runtime/schema.ts";
 import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
+/** Thrown by \`createApp\` when the database does not fit the service. Its message says what to do. */
+export { DatabaseRefused } from "./runtime/migrate.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 
 export interface App extends Omit<RuntimeApp, "system"> {
@@ -181,11 +214,17 @@ export interface App extends Omit<RuntimeApp, "system"> {
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
 
+/** What is in migrations/: which changes of stored rows this version of the app knows. */
+export const migrations = readMigrations(new URL("../", import.meta.url), ${MADE_BY});
+
 /** Opens a database file, and makes it if it is not there. \`:memory:\` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+  const db = new DatabaseSync(path, { timeout: 5000 });
+  if (path !== ":memory:") {
+    useWal(db);
+    db.exec("PRAGMA synchronous = NORMAL;");
+  }
   return db;
 }
 
@@ -207,7 +246,8 @@ export type Authenticate = (
   read: <T>(work: (tx: StoredRows) => T) => Promise<T>,
 ) => Credentials | null | Promise<Credentials | null>;
 
-export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate"> {
+export interface Options
+  extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate" | "migrations"> {
   authenticate: Authenticate;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
@@ -276,6 +316,7 @@ export function createApp(options: Options): App {
   const core = createRuntimeApp({
     ...options,
     doc,
+    migrations,
     handlers: { ...handlers, ...options.handlers } as never,
     ports: options.ports as never,
   });
@@ -374,15 +415,19 @@ export function createApp(options: Options): App {
     handle: core.handle,
     bodyLimit: core.bodyLimit,
     system: core.system,
+    databaseFits: core.databaseFits,
     runtime: core.runtime,
   };
 }
 `;
 
 const TESTING = `${HEADER}import assert from "node:assert/strict";
+import type { DatabaseSync } from "node:sqlite";
 import type { Options } from "./app.ts";
-import { createApp, doc, openDatabase } from "./app.ts";
-import { insertRow } from "./runtime/runtime.ts";
+import { createApp, doc, migrations, openDatabase } from "./app.ts";
+import { migrateDatabase } from "./runtime/migrate.ts";
+import { loadMigrations } from "./runtime/migrate-cli.ts";
+import { createRuntime, insertRow, type Runtime } from "./runtime/runtime.ts";
 import { uuidv7 } from "./runtime/util.ts";
 import type {
   ChoiceOption,
@@ -488,7 +533,10 @@ export interface TestOptions
  * - \`log\`: gets what the application reports: \`(entry) => { entry.event; entry.reason }\`.
  */
 export function createTestApp(options: TestOptions = {}) {
-  const db = openDatabase();
+  return testApp(openDatabase(), options);
+}
+
+function testApp(db: DatabaseSync, options: TestOptions) {
   // A port the test did not give is still there, and says what is missing when it is called.
   const ports: Record<string, Record<string, unknown>> = {};
   for (const [port, def] of Object.entries<{ methods: object }>(doc.ports ?? {})) {
@@ -522,7 +570,6 @@ export function createTestApp(options: TestOptions = {}) {
     },
   });
   const rt = app.runtime;
-  const now = () => rt.now();
 
   const actorHeaders = (actor: TestActor | null): Record<string, string> =>
     actor ? { "x-test-actor": JSON.stringify(actor) } : {};
@@ -636,51 +683,16 @@ export function createTestApp(options: TestOptions = {}) {
      * The limits and the invariants of the entity hold here too: a row that breaks one is not
      * stored, and the error says which. A file field takes what \`t.file()\` gives.
      */
-    seed<E extends keyof Rows>(entity: E, values: Seed<E>): Rows[E] {
-      const caller = { actor: { id: null, role: null, kind: "test" }, client: "test", now: now() };
-      // System fields are set by the runtime, so the ones given here are written afterwards.
-      const system = ["id", "created_at", "updated_at", "version", "created_by_id"];
-      const given = Object.entries(values as Record<string, unknown>);
-      // A row that is refused must not be left behind for the rest of the test.
-      db.exec("SAVEPOINT vard_seed");
-      try {
-        const own = Object.fromEntries(given.filter(([k]) => !system.includes(k)));
-        const row = insertRow(rt, caller, entity, own);
-        let id = row.id as string;
-        for (const [field, value] of given.filter(([k]) => system.includes(k))) {
-          db.prepare(\`UPDATE "\${entity}" SET "\${field}" = ? WHERE "id" = ?\`).run(value as string, id);
-          if (field === "id") id = value as string;
-          row[field] = value;
-        }
-        db.exec("RELEASE vard_seed");
-        return row as Rows[E];
-      } catch (err) {
-        db.exec("ROLLBACK TO vard_seed; RELEASE vard_seed");
-        throw err;
-      }
-    },
+    seed: <E extends keyof Rows>(entity: E, values: Seed<E>) =>
+      storeRow(rt, entity, values as Record<string, unknown>) as Rows[E],
     /**
      * Stores a file that no row has yet, and gives its id: the value of a file field in \`seed\`.
      * A command gets its file from \`caller.upload(...)\`, and not from here.
      */
-    file(
-      file: { filename?: string; contentType?: string; bytes?: Uint8Array } = {},
-    ): string {
-      const id = uuidv7();
-      const bytes = file.bytes ?? new TextEncoder().encode("text");
-      db.prepare(
-        \`INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "created_at") VALUES (?, ?, ?, ?, ?, ?)\`,
-      ).run(id, bytes, file.filename ?? "file.txt", file.contentType ?? "text/plain", bytes.length, now());
-      return id;
-    },
+    file: (file: TestFile = {}) => storeFile(rt, file),
     /** Adds an option to a choice set, and gives its id. */
-    option(set: ChoiceSetName, key: string, label = key, active = true): string {
-      const id = uuidv7();
-      db.prepare(
-        \`INSERT INTO "_vard_options" ("id", "set_name", "key", "label", "active") VALUES (?, ?, ?, ?, ?)\`,
-      ).run(id, set, key, label, Number(active));
-      return id;
-    },
+    option: (set: ChoiceSetName, key: string, label = key, active = true) =>
+      storeOption(rt, set, key, label, active),
     /** The events that commands have emitted, in order. */
     events() {
       emitted.length = 0;
@@ -689,6 +701,99 @@ export function createTestApp(options: TestOptions = {}) {
       }
       return emitted;
     },
+    close: () => db.close(),
+  };
+}
+
+/** A file for a test. What is left out is a small text. */
+export interface TestFile {
+  filename?: string;
+  contentType?: string;
+  bytes?: Uint8Array;
+}
+
+function storeRow(rt: Runtime, entity: string, values: Record<string, unknown>) {
+  const { db } = rt;
+  const caller = { actor: { id: null, role: null, kind: "test" }, client: "test", now: rt.now() };
+  // System fields are set by the runtime, so the ones given here are written afterwards.
+  const system = ["id", "created_at", "updated_at", "version", "created_by_id"];
+  const given = Object.entries(values);
+  // A row that is refused must not be left behind for the rest of the test.
+  db.exec("SAVEPOINT vard_seed");
+  try {
+    const own = Object.fromEntries(given.filter(([k]) => !system.includes(k)));
+    const row = insertRow(rt, caller, entity, own);
+    let id = row.id as string;
+    for (const [field, value] of given.filter(([k]) => system.includes(k))) {
+      db.prepare(\`UPDATE "\${entity}" SET "\${field}" = ? WHERE "id" = ?\`).run(value as string, id);
+      if (field === "id") id = value as string;
+      row[field] = value;
+    }
+    db.exec("RELEASE vard_seed");
+    return row;
+  } catch (err) {
+    db.exec("ROLLBACK TO vard_seed; RELEASE vard_seed");
+    throw err;
+  }
+}
+
+function storeFile(rt: Runtime, file: TestFile): string {
+  const id = uuidv7();
+  const bytes = file.bytes ?? new TextEncoder().encode("text");
+  rt.db
+    .prepare(
+      \`INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "created_at") VALUES (?, ?, ?, ?, ?, ?)\`,
+    )
+    .run(id, bytes, file.filename ?? "file.txt", file.contentType ?? "text/plain", bytes.length, rt.now());
+  return id;
+}
+
+function storeOption(rt: Runtime, set: string, key: string, label: string, active: boolean) {
+  const id = uuidv7();
+  rt.db
+    .prepare(
+      \`INSERT INTO "_vard_options" ("id", "set_name", "key", "label", "active") VALUES (?, ?, ?, ?, ?)\`,
+    )
+    .run(id, set, key, label, Number(active));
+  return id;
+}
+
+/**
+ * A database of the service as it was before a migration, to try the migration on. Store the rows
+ * it must take care of with \`seed\`, run it with \`migrate\`, and look at what came of them with
+ * what it gives: the same as \`createTestApp\`, on that database. \`fails\` is for rows that the
+ * migration must refuse.
+ */
+export async function migrationTest(name: string) {
+  const at = migrations.files.findIndex((file) => file.name === name);
+  const before = migrations.files[at]?.before;
+  if (!before) throw new Error(\`There is no migrations/\${name}.ts with a \${name}.json beside it.\`);
+  const later = migrations.files.slice(at).map((file) => file.name);
+  const { loaded, problems } = await loadMigrations(migrations, later);
+  if (problems.length) throw new Error(problems.join("\\n"));
+  const db = openDatabase();
+  // The service as it was, without handlers: only its tables, its limits and its invariants.
+  const earlier = { ...migrations, files: migrations.files.slice(0, at) };
+  const rt = createRuntime({ doc: before, db, handlers: {}, migrations: earlier });
+  const run = () =>
+    migrateDatabase(db, doc, { migrations: { ...migrations, problems: [] }, loaded, unreleased: true });
+  return {
+    db,
+    /** Stores a row as the service was before, with its limits then, and gives the id of the row. */
+    seed: (entity: string, values: Record<string, unknown>): string =>
+      storeRow(rt, entity, values).id as string,
+    /** Stores a file for a file field in \`seed\`, and gives its id. */
+    file: (file: TestFile = {}) => storeFile(rt, file),
+    /** Adds an option to a choice set, and gives its id. */
+    option: (set: string, key: string, label = key, active = true) =>
+      storeOption(rt, set, key, label, active),
+    /** Runs the migration, and the ones after it. */
+    migrate(options: TestOptions = {}) {
+      run();
+      return testApp(db, options);
+    },
+    /** Fails the test unless the migration is refused, with a message like this. */
+    fails: (message: RegExp) => assert.throws(run, message),
     close: () => db.close(),
   };
 }
@@ -862,6 +967,11 @@ export function startFiles(name: string, version: string): Record<string, string
           build: "vite build",
           start: "node --disable-warning=ExperimentalWarning src/main.ts",
           "db:reset": "vard-app reset",
+          // For a service that is in use: what becomes of the rows when it changes.
+          release: "vard-app release",
+          migration: "vard-app migration",
+          "db:migrate": "node gen/migrate.ts",
+          "db:try": "node gen/migrate.ts --try",
         },
         dependencies: {
           "@hono/node-server": "^2.2.0",
@@ -901,7 +1011,7 @@ export function startFiles(name: string, version: string): Record<string, string
           types: ["node"],
           noEmit: true,
         },
-        include: ["src", "web", "gen", "test", "*.ts"],
+        include: ["src", "web", "gen", "test", "migrations", "*.ts"],
         exclude: ["dist", "node_modules"],
       },
       null,
@@ -1066,7 +1176,11 @@ const vard = createApp({
 ${setUp}
 
 const server = new Hono();
-server.get("/health", (c) => c.json({ ok: true, service: "${id}" }));
+// Not healthy when the tables were changed under a server that is running: it must start again.
+server.get("/health", (c) => {
+  const ok = vard.databaseFits();
+  return c.json({ ok, service: "${id}" }, ok ? 200 : 503);
+});
 ${devHint}// Everything under /api is answered by the service, an address it does not have too.
 // The screens are served from here and by Vite in development, which both are the same origin
 // as /api. So no other origin is let in: add cors from "hono/cors", with the origins you trust,

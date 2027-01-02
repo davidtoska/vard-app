@@ -40,6 +40,19 @@ CREATE TABLE IF NOT EXISTS "_vard_replies" (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "_vard_replies_created_at" ON "_vard_replies" ("created_at");
 
+-- What the tables were made from. Rows are only added: the last one is the database as it is.
+CREATE TABLE IF NOT EXISTS "_vard_schema" (
+  "generation" INTEGER PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "release" INTEGER NOT NULL,
+  "service" TEXT NOT NULL,
+  "migrations" TEXT NOT NULL,
+  "steps" TEXT NOT NULL,
+  "backup" TEXT,
+  "made_by" TEXT NOT NULL,
+  "applied_at" TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS "User" (
   "id" TEXT PRIMARY KEY,
   "created_at" TEXT NOT NULL,

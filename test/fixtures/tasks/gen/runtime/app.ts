@@ -84,6 +84,11 @@ export interface App {
    * Never give it anything a request has sent without checking it first.
    */
   system<T>(work: (tx: any) => T): Promise<T>;
+  /**
+   * False when somebody has changed the tables since the server started. Every request is then
+   * answered 503, and only a new start helps: let the health check fail.
+   */
+  databaseFits(): boolean;
   runtime: Runtime;
 }
 
@@ -119,22 +124,22 @@ export function createApp(options: AppOptions): App {
   const read: ReadStored = (work) =>
     rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: rt.now() };
-      return work(storedRows(rt, caller, "authenticate", () => ({ read: true })));
+      const tx = storedRows(rt, caller, "authenticate", () => ({ read: true }));
+      return rt.transaction("read", () => work(tx));
     });
 
   function system<T>(work: (tx: any) => T): Promise<T> {
-    return rt.exclusive(() => {
+    return rt.exclusive(async () => {
       const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
-      rt.db.exec("BEGIN IMMEDIATE");
       try {
-        const result = work(storedRows(rt, caller, "The application", everything));
-        if (result instanceof Promise) {
-          throw new Error("The work of system must not be async: it is one transaction.");
-        }
-        rt.db.exec("COMMIT");
-        return result;
+        return await rt.transaction("write", () => {
+          const result = work(storedRows(rt, caller, "The application", everything));
+          if (result instanceof Promise) {
+            throw new Error("The work of system must not be async: it is one transaction.");
+          }
+          return result;
+        });
       } catch (err) {
-        if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
         throw storageProblem(err) ?? err;
       }
     });
@@ -200,7 +205,12 @@ export function createApp(options: AppOptions): App {
       throw new Problem(403, "ClientNotAllowed", "This client cannot use this.");
     }
     // "For every caller that is not anonymous, actor.id is the id of a User row."
-    if (!rt.get(`SELECT 1 AS "found" FROM "User" WHERE "id" = :id`, { id: id.value })) {
+    const stored = await rt.exclusive(() =>
+      rt.transaction("read", () =>
+        rt.get(`SELECT 1 AS "found" FROM "User" WHERE "id" = :id`, { id: id.value }),
+      ),
+    );
+    if (!stored) {
       throw unknownCaller(
         "info",
         `The caller ${id.value} is not a row in User. authenticate must return the id of a stored User.`,
@@ -231,7 +241,7 @@ export function createApp(options: AppOptions): App {
     const parse = jsonBody(req);
     const caller = await authenticate(req, doc.views[name].clients);
     const body = parse();
-    return rt.exclusive(() => ok(runView(rt, caller, name, body)));
+    return rt.exclusive(() => rt.transaction("read", () => ok(runView(rt, caller, name, body))));
   }
 
   async function command(req: Request, name: string): Promise<Response> {
@@ -241,10 +251,9 @@ export function createApp(options: AppOptions): App {
     const key = req.headers["idempotency-key"];
     checkKey(def, key);
     const input = parseFields(doc, commandInput(doc, name) as any, parse());
-    return rt.exclusive(async () => {
-      const reply = await runCommand(rt, caller, name, key, input);
-      return ok(reply.json, reply.replayed ? { "Idempotent-Replayed": "true" } : {});
-    });
+    const reply = await rt.exclusive(() => runCommand(rt, caller, name, key, input));
+    void rt.deliverEvents();
+    return ok(reply.json, reply.replayed ? { "Idempotent-Replayed": "true" } : {});
   }
 
   // --- Options ----------------------------------------------------------------------------------
@@ -264,7 +273,7 @@ export function createApp(options: AppOptions): App {
     const caller = await authenticate(req, set.clients);
     const manages = set.managed_by_roles.includes(caller.actor.role);
     const body = parse();
-    return rt.exclusive(() => {
+    const answer = () => {
       if (action === undefined) {
         const fields = { include_archived: { type: "bool", default: false } };
         const { include_archived } = parseFields(doc, fields, body);
@@ -325,7 +334,8 @@ export function createApp(options: AppOptions): App {
         });
       }
       return ok({ data: showOption(find(id)) });
-    });
+    };
+    return rt.exclusive(() => rt.transaction(action === undefined ? "read" : "write", answer));
   }
 
   // --- Files ------------------------------------------------------------------------------------
@@ -359,7 +369,7 @@ export function createApp(options: AppOptions): App {
       throw invalid([{ field: "Vard-Filename", message: "Must be a file name." }]);
     }
     const id = uuidv7();
-    return rt.exclusive(() => {
+    const store = () => {
       rt.run(
         `INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "owner_id", "command", "input", "created_at") VALUES (:id, :content, :filename, :type, :size, :owner, :command, :input, :now)`,
         {
@@ -376,7 +386,8 @@ export function createApp(options: AppOptions): App {
       );
       const json = { file: id, filename, content_type: declared, size: bytes.length };
       return { status: 201, headers: JSON_HEADERS, json };
-    });
+    };
+    return rt.exclusive(() => rt.transaction("write", store));
   }
 
   /** Whether a view returns the field, also through an include. */
@@ -392,7 +403,7 @@ export function createApp(options: AppOptions): App {
       .filter((v) => shows(v, v.from, entity, field))
       .flatMap((v) => v.clients as string[]);
     const caller = await authenticate(req, clients);
-    return rt.exclusive((): Response => {
+    const load = (): Response => {
       const c = createCtx(doc, caller);
       const rows = { row: { alias: "t0", entity } };
       const row = policySql(c, doc.entities[entity].visibility.row, { known: c.base, rows });
@@ -410,7 +421,8 @@ export function createApp(options: AppOptions): App {
           "Cache-Control": "private, no-store",
         },
       };
-    });
+    };
+    return rt.exclusive(() => rt.transaction("read", load));
   }
 
   // --- Test hooks -------------------------------------------------------------------------------
@@ -620,7 +632,7 @@ export function createApp(options: AppOptions): App {
     }
   }
 
-  return { call, handle, bodyLimit, system, runtime: rt };
+  return { call, handle, bodyLimit, system, databaseFits: rt.databaseFits, runtime: rt };
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };

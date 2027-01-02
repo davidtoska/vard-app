@@ -399,7 +399,8 @@ export type ErrorCode =
   | "UnsupportedMediaType"
   | "ValidationError"
   | "VersionConflict"
-  | "PayloadTooLarge";
+  | "PayloadTooLarge"
+  | "DatabaseChanged";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

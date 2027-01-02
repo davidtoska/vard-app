@@ -11,10 +11,14 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
+import { readMigrations } from "./runtime/changes.ts";
+import { useWal } from "./runtime/schema.ts";
 import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
+/** Thrown by `createApp` when the database does not fit the service. Its message says what to do. */
+export { DatabaseRefused } from "./runtime/migrate.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 
 export interface App extends Omit<RuntimeApp, "system"> {
@@ -34,11 +38,17 @@ export interface App extends Omit<RuntimeApp, "system"> {
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
 
+/** What is in migrations/: which changes of stored rows this version of the app knows. */
+export const migrations = readMigrations(new URL("../", import.meta.url), "0.1.2");
+
 /** Opens a database file, and makes it if it is not there. `:memory:` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+  const db = new DatabaseSync(path, { timeout: 5000 });
+  if (path !== ":memory:") {
+    useWal(db);
+    db.exec("PRAGMA synchronous = NORMAL;");
+  }
   return db;
 }
 
@@ -60,7 +70,8 @@ export type Authenticate = (
   read: <T>(work: (tx: StoredRows) => T) => Promise<T>,
 ) => Credentials | null | Promise<Credentials | null>;
 
-export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate"> {
+export interface Options
+  extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate" | "migrations"> {
   authenticate: Authenticate;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
@@ -129,6 +140,7 @@ export function createApp(options: Options): App {
   const core = createRuntimeApp({
     ...options,
     doc,
+    migrations,
     handlers: { ...handlers, ...options.handlers } as never,
     ports: options.ports as never,
   });
@@ -227,6 +239,7 @@ export function createApp(options: Options): App {
     handle: core.handle,
     bodyLimit: core.bodyLimit,
     system: core.system,
+    databaseFits: core.databaseFits,
     runtime: core.runtime,
   };
 }

@@ -47,20 +47,17 @@ export async function runCommand(
   const remember = key !== undefined && command.idempotency !== "none";
   const slot = JSON.stringify([caller.client, caller.actor.id, name, key]);
   const hash = createHash("sha256").update(canonicalJson(input)).digest("hex");
-  if (remember) {
-    const sql = `SELECT "hash", "reply" FROM "_vard_replies" WHERE "slot" = :slot`;
-    const earlier = rt.get(sql, { slot });
-    if (earlier) {
-      if (earlier.hash !== hash) {
-        throw new Problem(422, "IdempotencyKeyReused", "This key was used with other input.");
+  const work = async (): Promise<Reply> => {
+    if (remember) {
+      const sql = `SELECT "hash", "reply" FROM "_vard_replies" WHERE "slot" = :slot`;
+      const earlier = rt.get(sql, { slot });
+      if (earlier) {
+        if (earlier.hash !== hash) {
+          throw new Problem(422, "IdempotencyKeyReused", "This key was used with other input.");
+        }
+        return { json: JSON.parse(earlier.reply), replayed: true };
       }
-      return { json: JSON.parse(earlier.reply), replayed: true };
     }
-  }
-
-  // IMMEDIATE takes the write lock now, so the target cannot change before the end.
-  rt.db.exec("BEGIN IMMEDIATE");
-  try {
     const target = loadTarget(rt, caller, name, input);
     checkAccess(rt, caller, name, input, target);
     if (command.target?.check_version && target!.version !== input.expected_version) {
@@ -88,11 +85,12 @@ export async function runCommand(
         { slot, hash, reply: JSON.stringify(json), now: caller.now },
       );
     }
-    rt.db.exec("COMMIT");
-    void rt.deliverEvents();
     return { json, replayed: false };
+  };
+  // The write lock is taken first, so the target cannot change before the end.
+  try {
+    return await rt.transaction("write", work);
   } catch (err) {
-    if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
     throw storageProblem(err) ?? err;
   }
 }

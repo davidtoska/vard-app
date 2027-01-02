@@ -737,6 +737,7 @@ export type ErrorCode =
   | "ValidationError"
   | "VersionConflict"
   | "PayloadTooLarge"
+  | "DatabaseChanged"
   | "HiredTooEarly"
   | "Stopped";
 export type ViewName = keyof Views;

@@ -49,6 +49,8 @@ Every command of an app is a script in its `package.json`:
 | `npm run build` | Builds the screens to `dist/web`, where the server serves them |
 | `npm start` | The server as it runs for real |
 | `npm run db:reset` | Removes the database for development |
+| `npm run release`, `npm run migration <name>` | For a service that is in use: what is released, and what the stored rows become when it changes |
+| `npm run db:try`, `npm run db:migrate` | Applies that, on a copy and for real |
 
 The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md).
 
@@ -64,6 +66,8 @@ vard-app check [folder]   Writes nothing, and fails if a generated file is not u
 vard-app dev [folder]     Runs the server and the screens for development: a request says
                           itself who it is from. --api: only the server.
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.
+vard-app release          Says that the service as it is now is the one in use. --check, --from <vard.json>.
+vard-app migration <name> Drafts what the stored rows become after a change that could lose something.
 ```
 
 ## What it builds on
@@ -181,7 +185,7 @@ The six apps that were here until 1 January 2027 are in the history: `git show 6
 The tests do not cover everything, and neither does this generator:
 
 - **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside.
-- **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table that exists. A database whose tables differ from the document is refused at startup, with a list of what differs. What to do then is in [changing a service that is in use](docs/changing-a-service.md).
+- **Tables follow the service, and never by a guess.** The server makes the changes that cannot lose anything, in one transaction after a backup. Everything else waits for a migration that someone wrote, and is applied with `node gen/migrate.ts`. A database that does not fit is refused at startup, unchanged, with what differs. See [changing a service that is in use](docs/changing-a-service.md).
 - **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
 - **Events** are stored with the changes and given to `onEvent` afterwards, again after a restart only when another command runs.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails.

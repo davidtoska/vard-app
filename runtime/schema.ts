@@ -47,6 +47,19 @@ CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "created_at" TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "_vard_replies_created_at" ON "_vard_replies" ("created_at");
+
+-- What the tables were made from. Rows are only added: the last one is the database as it is.
+CREATE TABLE IF NOT EXISTS "_vard_schema" (
+  "generation" INTEGER PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "release" INTEGER NOT NULL,
+  "service" TEXT NOT NULL,
+  "migrations" TEXT NOT NULL,
+  "steps" TEXT NOT NULL,
+  "backup" TEXT,
+  "made_by" TEXT NOT NULL,
+  "applied_at" TEXT NOT NULL
+) STRICT;
 `;
 
 /** The whole schema as SQL. It only creates what is missing, and never changes a table. */
@@ -86,51 +99,36 @@ export function schemaSql(doc: Doc): string {
 }
 
 /**
- * How the tables that are already in the database differ from the document: columns, their types
- * and whether they can be empty. A table that is not there yet is no difference: it is made.
+ * Values in the rows that their enum does not have. Views would return them, so the server does
+ * not start on them.
  */
-export function schemaDrift(db: DatabaseSync, doc: Doc): string[] {
+export function unknownValues(db: DatabaseSync, doc: Doc): string[] {
   const out: string[] = [];
   for (const entity of Object.keys(doc.entities)) {
-    const stored = db.prepare(`PRAGMA table_info(${q(entity)})`).all() as Record<string, any>[];
-    if (stored.length === 0) continue;
-    const fields = entityFields(doc, entity) as Record<string, any>;
-    for (const [name, field] of Object.entries(fields)) {
-      const column = stored.find((c) => c.name === name);
-      if (!column) {
-        out.push(`${entity}.${name} is not in the database.`);
-        continue;
-      }
-      const type = sqlType(field);
-      if (column.type !== type) {
-        out.push(
-          `${entity}.${name} is ${column.type} in the database, and ${type} in the document.`,
-        );
-      }
-      if (name !== "id" && Boolean(column.notnull) === Boolean(field.nullable)) {
-        const [is, says] = field.nullable ? ["cannot", "can"] : ["can", "cannot"];
-        out.push(`${entity}.${name} ${is} be empty in the database, and ${says} in the document.`);
-      }
-      // A value that was removed from an enum must not stay in the rows: views would return it.
+    for (const [name, field] of Object.entries<any>(entityFields(doc, entity))) {
       const values: string[] | undefined = doc.types?.[field.type]?.values;
-      if (values && column.type === "TEXT") {
-        const known = values.map((_, i) => `:v${i}`).join(", ");
-        const sql = `SELECT ${q(name)} AS "value", COUNT(*) AS "n" FROM ${q(entity)} WHERE ${q(name)} IS NOT NULL AND ${q(name)} NOT IN (${known}) GROUP BY ${q(name)}`;
-        const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
-        for (const row of db.prepare(sql).all(params) as Record<string, any>[]) {
-          out.push(
-            `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${field.type} has no such value. Give the rows another value.`,
-          );
-        }
-      }
-    }
-    for (const column of stored) {
-      if (!Object.hasOwn(fields, column.name)) {
-        out.push(`${entity}.${column.name} is in the database, and not in the document.`);
-      }
+      if (values) out.push(...outsideEnum(db, entity, name, name, field.type, values));
     }
   }
   return out;
+}
+
+/** The values of one column that an enum does not have, with the number of rows of each. */
+export function outsideEnum(
+  db: DatabaseSync,
+  entity: string,
+  name: string,
+  column: string,
+  type: string,
+  values: string[],
+): string[] {
+  const known = values.map((_, i) => `:v${i}`).join(", ");
+  const sql = `SELECT ${q(column)} AS "value", COUNT(*) AS "n" FROM ${q(entity)} WHERE ${q(column)} IS NOT NULL AND ${q(column)} NOT IN (${known}) GROUP BY ${q(column)}`;
+  const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
+  return (db.prepare(sql).all(params) as Record<string, any>[]).map(
+    (row) =>
+      `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${type} has no such value. Give the rows another value.`,
+  );
 }
 
 /** Where the database is, when it is a file. */
@@ -142,26 +140,26 @@ export function databaseFile(db: DatabaseSync): string | null {
   }
 }
 
-/** What to tell the one who starts a service on a database of an earlier document. */
-export function driftMessage(db: DatabaseSync, drift: string[]): string {
-  const file = databaseFile(db);
-  return [
-    `The database${file ? ` ${file}` : ""} was made from another version of the document:`,
-    ...drift.map((d) => `  ${d}`),
-    "The runtime makes the tables that are missing, and never changes one.",
-    "- A database for development: remove the file, and it is made again when the server starts.",
-    "- A database with rows to keep: take a copy of the file, and change the tables to match.",
-    "  How, and what to think of, is in node_modules/vard-app/docs/changing-a-service.md.",
-  ].join("\n");
+/**
+ * Makes sure that a database file is in WAL mode, where one can read while another writes. Two
+ * servers that start on a new database at once can be told that it is locked here, whatever
+ * timeout they have, so it is tried again for a while.
+ */
+export function useWal(db: DatabaseSync, patience = 5000): void {
+  const until = Date.now() + patience;
+  while (true) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      return;
+    } catch (err: any) {
+      if (err?.errcode !== 5 || Date.now() > until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
 }
 
 /** Functions that the generated SQL uses for what SQLite cannot do the way the standard says. */
-export function prepareDatabase(db: DatabaseSync, doc: Doc): void {
-  db.exec("PRAGMA foreign_keys = ON;");
-  // A table that exists is never changed, so one from an earlier document must be found here.
-  const drift = schemaDrift(db, doc);
-  if (drift.length) throw new Error(driftMessage(db, drift));
-  db.exec(schemaSql(doc));
+export function addFunctions(db: DatabaseSync): void {
   const fn = (name: string, f: (...args: any[]) => unknown) =>
     db.function(name, { deterministic: true }, f as never);
   fn("vard_dcmp", (a, b) => (a === null || b === null ? null : compareDecimals(a, b)));

@@ -6,7 +6,6 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { schemaDrift } from "../runtime/schema.ts";
 import { declared } from "./drafts.ts";
 import {
   type Generated,
@@ -18,6 +17,15 @@ import {
   testPath,
 } from "./generate.ts";
 import { appGuide } from "./guide.ts";
+import {
+  draftMigration,
+  migrationsOf,
+  type Outcome,
+  release,
+  releaseCheck,
+  releaseFrom,
+  waitingFor,
+} from "./migration.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -35,6 +43,14 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
                             made again, empty, when the server starts.
 
   In an app these are scripts of package.json: npm run gen, check, dev and db:reset.
+
+  For a service that is in use, in the folder of the app:
+
+  vard-app release          Says that the service as it is now is the one in use, in
+                            migrations/released.json. --from <vard.json>: an older one is.
+                            --check: fails unless the service is what was released.
+  vard-app migration <name> Drafts what the rows that are stored become after a change that could
+                            lose something or needs a value. Applied with node gen/migrate.ts.
 
   You write service.vard.ts, the handlers in src/handlers, interface.vard-ui.ts and
   web/styles.css. gen writes the rest: vard.json, service.ts, vard-ui.json and gen/, and once
@@ -330,6 +346,9 @@ const readJson = (path: string): Record<string, any> | null => {
  * pass without a word: what a person should approve, and what stored rows need.
  */
 async function reportChanges(dir: string, before: Record<string, any>, after: Record<string, any>) {
+  // What is released says what rows there can be, whatever was generated since.
+  const waiting = waitingFor(dir, after);
+  if (waiting?.length) console.error(waiting.join("\n"));
   let changes: { level: string; code: string; path: string; message: string }[];
   try {
     const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
@@ -352,47 +371,34 @@ async function reportChanges(dir: string, before: Record<string, any>, after: Re
       ].join("\n"),
     );
   }
-  if (data.length) {
+  if (data.length && !waiting) {
     console.error(
       [
         "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
         ...data,
+        '  When the service is in use: "npx vard-app release --from <the vard.json in use>", and then "npx vard-app migration <name>".',
       ].join("\n"),
     );
   }
 }
 
-/** The database the server of the app uses for development, when it does not fit the document. */
+/** The database the server of the app uses for development, when the server will not start on it. */
 async function reportDatabase(dir: string, doc: Record<string, any>) {
   const file = resolve(dir, process.env.DATABASE ?? `data/${doc.service?.id}.db`);
   if (!existsSync(file)) return;
   // node:sqlite says that it is experimental, which is nothing to the one who runs gen.
   const emit = process.emitWarning;
   process.emitWarning = () => {};
-  let drift: string[] = [];
   try {
-    const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      drift = schemaDrift(db, doc);
-    } finally {
-      db.close();
-    }
+    const { refusalOf } = await import("../runtime/migrate-cli.ts");
+    const refused = refusalOf(file, doc, migrationsOf(dir));
+    if (refused)
+      console.error(`warning: the server will not start:\n  ${refused.replaceAll("\n", "\n  ")}`);
   } catch {
-    return;
+    // It cannot be read now, for example because it is no database. The server says why.
   } finally {
     process.emitWarning = emit;
   }
-  if (drift.length === 0) return;
-  const path = relative(dir, file).replaceAll("\\", "/");
-  console.error(
-    [
-      `warning: the database ${path} was made from an earlier version of the service, and the server will not start on it:`,
-      ...drift.map((d) => `    ${d}`),
-      `  For development: "npm run db:reset" removes it, and it is made again when the server starts.`,
-      "  With rows to keep: see docs/changing-a-service.md of vard-app.",
-    ].join("\n"),
-  );
 }
 
 /** Steps 2, 3, 6 and 7 of the workflow for the app in a folder, in that order. */
@@ -464,7 +470,70 @@ async function flow(args: string[], check: boolean): Promise<number> {
   // Steps 3 and 7: the application, and the screens in gen/ui.
   status = generateFrom({ ...common, ui: hasScreens ? join(dir, "vard-ui.json") : undefined });
   if (status === 0) await reportDatabase(dir, service);
+  if (status === 0 && check && existsSync(join(dir, "migrations"))) status = checkMigrations(dir);
   return status;
+}
+
+/** The files in migrations/, checked by the app itself: it is the app that applies them. */
+function checkMigrations(dir: string): number {
+  return (
+    spawnSync(process.execPath, [join(dir, "gen/migrate.ts"), "--check"], {
+      cwd: dir,
+      stdio: "inherit",
+    }).status ?? 1
+  );
+}
+
+/** Shows what a command says, and gives its exit code. */
+function say({ code, lines }: Outcome): number {
+  for (const line of lines) (code === 0 ? console.log : console.error)(line);
+  return code;
+}
+
+/** The service of the app in this folder, when what is generated from it is up to date. */
+function currentService(dir: string): Record<string, any> | null {
+  const args = ["build", "service.vard.ts", "--out", "vard.json", "--check"];
+  const built =
+    existsSync(join(dir, "service.vard.ts")) &&
+    spawnSync(process.execPath, [languageCli("vard-spec", dir), ...args], { cwd: dir }).status ===
+      0;
+  const doc = readJson(join(dir, "vard.json"));
+  const made = readJson(join(dir, "gen/vard.json"));
+  const same = doc && made && JSON.stringify(doc) === JSON.stringify(made);
+  if (built && same && existsSync(join(dir, "gen/migrate.ts"))) return doc;
+  console.error(`What is generated in ${dir} is not up to date. Run "npm run gen" first.`);
+  return null;
+}
+
+function releaseApp(args: string[]): number {
+  let values: { from?: string; check?: boolean };
+  try {
+    const options = { from: { type: "string" }, check: { type: "boolean" } } as const;
+    values = parseArgs({ args, options }).values;
+  } catch {
+    console.error(USAGE);
+    return 2;
+  }
+  if (values.from !== undefined && values.check) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = process.cwd();
+  if (values.from !== undefined) return say(releaseFrom(dir, resolve(values.from)));
+  const doc = currentService(dir);
+  if (!doc) return 1;
+  if (values.check) return say(releaseCheck(dir, doc));
+  const status = checkMigrations(dir);
+  return status === 0 ? say(release(dir, doc)) : status;
+}
+
+function migrationOf(args: string[]): number {
+  if (args.length !== 1 || args[0]!.startsWith("-")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const doc = currentService(process.cwd());
+  return doc ? say(draftMigration(process.cwd(), doc, args[0]!)) : 1;
 }
 
 /** What a package.json lacks of the scripts, the packages and the settings an app starts with. */
@@ -633,6 +702,14 @@ function reset(args: string[]): number {
       ? `Removed data/${id}.db. It is made again, empty, when the server starts.`
       : `There is no data/${id}.db to remove.`,
   );
+  // The file can also have been the database in use, and these are then the only way back.
+  const backups = existsSync(join(dir, "data"))
+    ? readdirSync(join(dir, "data")).filter((name) => name.startsWith(`${id}.db.before-`))
+    : [];
+  if (backups.length) {
+    console.log("Backups of it were left. They have the rows that were in it:");
+    for (const name of backups) console.log(`  data/${name}`);
+  }
   return 0;
 }
 
@@ -644,6 +721,8 @@ export async function main(args: string[]): Promise<number> {
   if (command === "check") return flow(rest, true);
   if (command === "dev") return dev(rest);
   if (command === "reset") return reset(rest);
+  if (command === "release") return releaseApp(rest);
+  if (command === "migration") return migrationOf(rest);
   if (command === "generate") return generateApp(rest);
   const help = command === undefined || command === "--help" || command === "-h";
   (help ? console.log : console.error)(USAGE);

@@ -456,6 +456,10 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
       "build",
       "start",
       "db:reset",
+      "release",
+      "migration",
+      "db:migrate",
+      "db:try",
     ]);
     const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
     for (const name of Object.keys(scripts)) {
@@ -482,8 +486,11 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;
     writeFileSync(join(out, "data", `${id}.db`), "");
     writeFileSync(join(out, "data", "other.db"), "");
+    // A backup is left: the file can have been the database in use.
+    const backup = `${id}.db.before-2-20270102T100000Z.db`;
+    writeFileSync(join(out, "data", backup), "");
     assert.equal(await main(["reset", out]), 0);
-    assert.deepEqual(readdirSync(join(out, "data")), ["other.db"]);
+    assert.deepEqual(readdirSync(join(out, "data")).sort(), [backup, "other.db"].sort());
     assert.equal(await main(["reset", out]), 0);
   } finally {
     Object.assign(console, { log, error });

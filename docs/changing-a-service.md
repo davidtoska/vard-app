@@ -1,43 +1,191 @@
 # Changing a service that is in use
 
-A service changes: a new field, a stricter limit, an entity that is no longer needed. The code follows by itself, since `npm run gen` writes it again. The rows that are already stored do not. This is what to do about them, and what must be approved by a person first.
+A service changes: a new field, a stricter limit, an entity that is no longer needed. The code follows by itself, since `npm run gen` writes it again. The rows that are already stored must follow too, and nobody may lose one without having said so. This is how that is done, and what must be approved by a person first.
 
-There is no tool for migrations yet. It is on the [roadmap](roadmap.md), and how it should work is a person's decision. Until then the tables of a database with rows to keep are changed by hand, as described here.
+In short:
+
+- **What cannot lose anything is done by the server** when it starts: in one transaction, after a backup.
+- **What can lose something, or needs a value, is never guessed.** It becomes a migration: a file that you write, from a draft that says what must be decided. A command applies it once.
+- **A server never runs on a database that does not fit.** It says what differs, and has changed nothing.
+
+## The order of work
+
+Once, when the app is first put into use, and then commit `migrations/`:
+
+```sh
+npx vard-app release     # this service is now what is in use
+```
+
+Then, for each change:
+
+1. Change `service.vard.ts`, and `npm run gen`. It says what the stored rows need, if anything.
+2. `npm run migration <name>` when it does. It drafts `migrations/0001-<name>.ts`, with a line for each decision, and a test of it. When `gen` says nothing, there is nothing to write: go to step 5.
+3. Decide, write what the rows become, and finish the test. `npm run check`.
+4. Try it on a copy of the database in use: `npm run db:try`, with `DATABASE` set to the file.
+5. `npx vard-app release`, and commit. From now on that migration is never changed.
+
+Where the app is in use:
+
+```sh
+node gen/migrate.ts --status    # what would happen. Changes nothing
+node gen/migrate.ts --try       # does it on a copy, and says how long it took. Changes nothing
+# stop every server that uses the database
+node gen/migrate.ts             # does it, after a backup
+# start the new server
+```
+
+`DATABASE` names the file, and without it the command uses `data/<service id>.db`. The first two can run while the old server does. `migrations/` and `gen/` are deployed with the app.
+
+## What needs a migration
+
+| The change | What happens to the rows |
+|---|---|
+| A new entity, a new field that may be null, a new index that is not unique | Nothing to decide |
+| A field that may now be null, is no longer unique, has a looser limit or a new enum value | Nothing to decide |
+| A new field that must have a value, with a `default` | Old rows get the default. The server says how many |
+| A new field that must have a value, without a `default` | `fill`: you say which value |
+| A field or an entity that is gone | `drop`: the values are gone for good |
+| A field of another type, or with fewer decimals | `convert`: you say what each value becomes |
+| A field that may no longer be null | `require`: rows without a value need one |
+| A field or an index that is now unique | `unique`: rows that are the same must be made different |
+| A field that refers to another entity or choice set | `refer`: each value must point to a row there |
+| A value removed from an enum | `values`: rows with it need another one |
+| A stricter limit, rule for files, or more decimals | `fit`: rows that do not fit need another value |
+| A new or changed invariant | `hold`: rows that break it must be made right |
+| Another `service.id` | `service`: is this the right database? |
+
+`npm run check` asks for a migration for every line with a name, since it cannot see the rows in use. The server and the command can. Without a file they make such a change only when the rows show that nothing is lost: a field may become required when no row lacks it. A field or an entity that is gone is never removed without a file, also when it is empty.
+
+A field that may be null stays null in old rows, also when it has a `default`: a default is for a new row.
+
+## Writing a migration
+
+The draft for a new field `priority` and a removed field `note`:
+
+```ts
+import { migration, todo } from "../gen/migration.ts";
+
+export default migration({
+  // Each line is a decision. "drop" throws the values away for good: a person approves it.
+  decides: ["drop Task.note", "fill Task.priority"],
+  run(db) {
+    todo("Task.note is removed. Are its values needed somewhere else? Copy them here.");
+    todo("Task.priority (int) must have a value in every row. Which one?");
+    // db.run(`UPDATE "Task" SET "priority" = :value`, { value: 0 });
+  },
+});
+```
+
+The tool changes the tables. You only say what the rows become. While `run` runs, the new fields are there and empty, and what is removed is still there. Nothing is stricter than it was or will be: a field that may now be null can be set to null. When `run` is done the rows are checked, and when one does not fit, nothing of it is stored.
+
+Remove each `todo` when you have answered it. `check` and the command refuse a file that has one left.
+
+| In `run` | |
+|---|---|
+| `db.all(sql, values)` | The rows of a question. It cannot change anything |
+| `db.run(sql, values)` | One `INSERT INTO`, `UPDATE` or `DELETE FROM`, on an entity or on `_vard_options`. Gives the number of rows that changed |
+| `db.now`, `db.newId()` | The time of the migration, and an id for a new row |
+
+Values are named: `:value` in the SQL, and `{ value: 0 }` beside it.
+
+- **A new type.** The old values keep the name, and the new ones are written to `"_new_<field>"`: `` db.run(`UPDATE "Task" SET "_new_cost" = CAST("cost" AS INTEGER)`) ``. A row that had a value and gets none is refused, unless `decides` also has `drop Task.cost`.
+- **A new name** is a new field and a removed one: `` db.run(`UPDATE "Task" SET "title" = "name"`) ``, with `fill Task.title` and `drop Task.name`. An entity with a new name is the same: `INSERT INTO "Member" (...) SELECT ... FROM "Person"`.
+- **An enum that becomes a choice set.** Make the options in `_vard_options` (`id`, `set_name`, `key`, `label`), and set the new field to their ids.
+- **Only rows.** A migration with an empty `decides` changes rows and nothing else. `npm run migration <name>` drafts one when nothing in the service has changed.
+- **A new row** needs `id`, `created_at`, `updated_at` and `version` too: `db.newId()`, `db.now` twice, and `1`.
+- **A deleted row** takes nothing with it: `on_delete` is not followed. Rows that refer to it must be changed first.
+- `version` and `updated_at` are raised for you in rows where a value that was there before is changed. A form that was opened before then gets `VersionConflict`, and cannot write over it.
+- A migration imports nothing but `../gen/migration.ts`. Code that it shared with the app could change after it was applied.
+
+How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, a decimal with all its decimals, such as `12.50`, and a list of values as JSON.
+
+### The test of a migration
+
+```ts
+const m = await migrationTest("0001-task-priority");
+const id = m.seed("Task", { title: "Old", note: "x" }); // the service as it was before
+const t = m.migrate();                                  // as createTestApp, on that database
+```
+
+Store rows like those in use, and the odd ones: empty fields, old values, two that are the same. `m.fails(/Task\.priority/)` instead of `m.migrate()` says that rows must be refused. `m.option(set, key)` and `m.file({ ... })` make what a field can point to. The test may be removed when the migration is applied everywhere. The migration itself stays: a database that is restored from an old backup needs it.
+
+## The files
+
+| File | |
+|---|---|
+| `migrations/released.json` | What is in use: a number, and what the service stores. Written by `vard-app release` |
+| `migrations/0001-task-priority.ts` | What the rows become. Yours, until it is released |
+| `migrations/0001-task-priority.json` | The service before and after it. Made by the tool |
+| `gen/migrate.ts` | The command. `node gen/migrate.ts --help` lists what it takes |
+
+All are committed. Two branches that both release something get a conflict in `released.json`, which is right: one of them must come after the other. Take the other branch's file, and make your migration again on top of it.
+
+The database itself has a table `_vard_schema`, with a row for each change: what the service was, which files were applied, what was done, and where the backup is.
+
+`npx vard-app release --check` fails when the service or a migration is not what was released. Run it before a deployment.
+
+## When the server does not start
+
+It has changed nothing, and the version before can be started again. The message says what to do. The cases:
+
+- **It waits for a migration.** Stop every server, and run `node gen/migrate.ts`.
+- **It does not fit, and there is no migration.** Write one. For a database for development, `npm run db:reset` is enough.
+- **It was changed by a newer version of the app.** Start that version. Going back means restoring the backup from before, and what was stored since is then lost.
+- **A migration that was applied is another file now.** Put it back as it was.
+- **A table is gone.** Is it the right file?
+- **It has no record**, and fits nothing: see below.
+
+A server that is running when its database is changed answers `503` with `DatabaseChanged` to everything from then on, and stores nothing. Start it again with the new code.
+
+If a migration is stopped in the middle, by a crash or a lost connection, the database is as it was before. Run the command again. Two that run at once do no harm: the second waits, and then finds nothing to do. A stop can leave a half written backup that ends in `.partial`, or a copy from `--try`: `--status` names them, and they can be removed.
+
+## Backups
+
+A backup is made before a change is stored, beside the database: `data/tasks.db.before-3-20270102T100000Z.db`. It is a whole database, with everyone's data and files in it, and the same rules for who may read the file. Nothing removes it, and `npm run db:reset` leaves it. Decide how long they are kept: what is removed from the service is still in them.
+
+To go back to one: stop the server, remove the database with the files beside it that end in `-wal` and `-shm`, and put the backup in its place with its name. Start the version of the app that fits it.
+
+A large database needs about three times its size on the disk while this runs.
+
+## An app from before this
+
+An app made with vard-app 0.1.2 or older has a database without a record.
+
+1. Move to the new version of vard-app **without changing the service**. `npm run gen`, `npx vard-app release`, and commit.
+2. While the old server runs, with `DATABASE` set to its file: `node gen/migrate.ts --status`. It says whether the new server will start, and names rows that break a rule.
+3. **Stop the old server**, deploy, and start the new one. It compares the tables with the service, writes a record, and goes on. Never let an old server run beside a new one: it does not notice that the database has changed.
+
+Nothing in `src/main.ts` has to change. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
+
+If the service has changed since it was last deployed, say what is in use first:
+
+```sh
+git show <what is in use>:vard.json > old.json
+npx vard-app release --from old.json
+npm run migration <name>
+```
+
+A table that was changed by hand may lack a rule that the service has, such as `UNIQUE`. It is put in place when the rows allow it. When they do not, the server does not start, and the way out is a migration that only changes rows.
+
+If the database fits both before and after a migration, nobody but you knows whether it is done. The command says so, and takes the answer: `--adopt 0001-fix-codes` when it is, `--adopt start` when none are.
 
 ## What `npm run gen` says about a change
 
-`gen` compares the service as it was with the service as it is now, and prints the changes that need attention. They are the levels of [`vard diff`](https://github.com/davidtoska/vard-spec/blob/main/docs/diff.md):
+`gen` compares the service as it was with the service as it is now. Besides what the rows need, it prints the changes that [`vard diff`](https://github.com/davidtoska/vard-spec/blob/main/docs/diff.md) calls `review`:
 
 | Level | Means | What to do |
 |---|---|---|
 | `review` | Someone may see or do more than before: a rule that lets more through, a new command, a new role, a handler that may write something new | **Stop, and ask a person to approve it.** An AI never approves this itself |
-| `data` | Rows that are already stored need attention: a field that is gone, a new field that must have a value, a stricter limit, a value removed from an enum | Follow this page |
+| `data` | Rows that are already stored need attention | Follow this page. When a release is written, `gen` compares with that instead, and names each decision |
 | `breaking` | A client that was written for the old service no longer fits: an input that is gone, a view that returns less | Change the screens and every other client. `npm run check` finds the ones in the app |
 | `info` | Everything else | Nothing |
 
-`gen` prints `review` and `data`. To see every change between two documents, with `breaking` and `info`:
+To see every change between two documents, with `breaking` and `info`:
 
 ```sh
 git show HEAD:vard.json > old.json
 npx vard diff old.json vard.json
 ```
-
-## What the server does when it starts
-
-The server makes the tables and indexes that are missing, and **never changes a table that is there**. Before it does anything, it compares each table with the service:
-
-- a field of the service that is not a column, or a column that is no field,
-- a column of another type than the field,
-- a column that can be empty where the field cannot, or the other way round,
-- a row with a value that its enum no longer has.
-
-When one of these is true the server does not start. It names the database file and every difference. `npm run gen` says the same as a warning, for the database for development.
-
-Three things the server does not see, and that are yours to check:
-
-- **A field that became unique.** The rule is part of the table, so a table made before the change does not have it. Rebuild the table, as below.
-- **A stricter limit**, such as a shorter longest length or a new pattern. Rows that are stored keep their values, and a view returns them as they are. Find them with a query, and decide what they become.
-- **A new invariant.** Rows that are stored are not checked against it until a command writes them. Such a command is then refused, also when it changed something else. Find the rows with a query first.
 
 ## A database for development
 
@@ -47,65 +195,13 @@ npm run db:reset
 
 It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. `src/main.ts` then makes the first user again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names.
 
+To keep the rows there instead, apply the migration you are writing with `node gen/migrate.ts --unreleased`. If you then change the file, that database must be made again.
+
 Tests are not touched by any of this. They run on a database in memory that is made from the service each time.
-
-## A database with rows to keep
-
-1. **Read what `gen` printed** as `data`, and decide for each change what happens to the rows: which value a new field gets, what becomes of rows with a value that is removed.
-2. **Stop the server.**
-3. **Take a copy of the database file**, and of the files beside it that end in `-wal` and `-shm`, if they are there.
-4. **Change the tables** with the `sqlite3` command or another tool for SQLite, as the table below says. `gen/schema.sql` is what every table must look like when you are done: the same columns, with the same types.
-5. **Start the server.** It says what still differs, and does not start until nothing does.
-6. **Try the app** on the changed database before anyone else uses it.
-
-How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, and a list of values as JSON.
-
-| The change | What to do |
-|---|---|
-| A new entity | Nothing. The server makes the table |
-| A new index that is not unique | Nothing. The server makes the index |
-| A new unique index | Make sure no two rows have the same values first: the server fails to make the index otherwise |
-| A new field that may be null | `ALTER TABLE "Task" ADD COLUMN "due_on" TEXT;` |
-| A new field that must have a value | `ALTER TABLE "Task" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0;` and then an `UPDATE` where the rows need different values |
-| A field that is gone | `ALTER TABLE "Task" DROP COLUMN "note";` The values are gone for good. SQLite refuses when the column is unique or has an index: rebuild the table |
-| A value removed from an enum | `UPDATE "Task" SET "status" = 'done' WHERE "status" = 'archived';` |
-| A field that may no longer be null, or that now may | Rebuild the table, with a value for the rows that have none |
-| A field of another type | Rebuild the table, and turn each value into the new type |
-| A field that became unique | Rebuild the table, after making the values different |
-| An entity that is gone | `DROP TABLE "Draft";` when the rows are not needed. The server does not mind a table it does not know |
-
-### Rebuilding a table
-
-SQLite cannot change the type of a column or whether it may be empty. The table is made again, and the rows copied:
-
-```sql
-PRAGMA foreign_keys = OFF;
-BEGIN;
--- CREATE TABLE "Task" from gen/schema.sql, with the name "Task_new" and without its indexes.
-CREATE TABLE "Task_new" (
-  "id" TEXT PRIMARY KEY,
-  "created_at" TEXT NOT NULL,
-  "updated_at" TEXT NOT NULL,
-  "version" INTEGER NOT NULL,
-  "created_by_id" TEXT REFERENCES "User" ("id"),
-  "title" TEXT NOT NULL,
-  "status" TEXT NOT NULL
-) STRICT;
-INSERT INTO "Task_new" ("id", "created_at", "updated_at", "version", "created_by_id", "title", "status")
-  SELECT "id", "created_at", "updated_at", "version", "created_by_id", "title", COALESCE("status", 'todo')
-  FROM "Task";
-DROP TABLE "Task";
-ALTER TABLE "Task_new" RENAME TO "Task";
-PRAGMA foreign_key_check;
-COMMIT;
-PRAGMA foreign_keys = ON;
-```
-
-Make the new table under another name, and give it the name last, in that order: the tables that refer to `Task` then still do. Name every column, so that each value lands where it belongs. `PRAGMA foreign_key_check` must return nothing before `COMMIT`: a row it names refers to a row that is not there. The indexes went with the old table, and the server makes them again when it starts.
 
 ## What a person decides
 
 - Every change that `gen` reports as `review`.
+- Every `drop`: the values are gone for good.
 - What happens to rows that a change leaves without a valid value: it is the data of the users, and the answer is seldom technical.
-- Removing a field or an entity with values in it.
-- Running anything on the database that people use. An AI prepares the SQL and tries it on a copy.
+- Running anything on the database that people use, and when it is stopped. An AI writes the migration, tests it, and tries it on a copy.

@@ -100,8 +100,13 @@ const numbers = (doc: Doc, entity: string) =>
       .map(([name]) => name),
   );
 
-/** The codes of chapter 4 of the standard, and the one this runtime has for a body that is too large. */
-const STANDARD_ERRORS = [...new Set([...(RESERVED_ERROR_CODES as string[]), "PayloadTooLarge"])];
+/**
+ * The codes of chapter 4 of the standard, and two of this runtime: a body that is too large, and a
+ * server whose database was changed by a newer version of the app, so that it must start again.
+ */
+const STANDARD_ERRORS = [
+  ...new Set([...(RESERVED_ERROR_CODES as string[]), "PayloadTooLarge", "DatabaseChanged"]),
+];
 
 export interface TypesResult {
   /** Names the file declares twice, which the document must change. */

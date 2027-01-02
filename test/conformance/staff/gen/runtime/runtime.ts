@@ -2,8 +2,10 @@
 // What every part of the runtime shares: the document, the database, and how rows are stored.
 import type { DatabaseSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
-import { type Caller, compile, createCtx } from "./conditions.ts";
-import { fromDb, prepareDatabase, q, toDb } from "./schema.ts";
+import { type Migrations, NO_MIGRATIONS } from "./changes.ts";
+import { brokenRules, type Caller } from "./conditions.ts";
+import { generationOf, migrateDatabase, migratedText } from "./migrate.ts";
+import { databaseFile, fromDb, q, toDb } from "./schema.ts";
 import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
 
 export interface LogEntry {
@@ -11,6 +13,8 @@ export interface LogEntry {
   /**
    * `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`, and `unknown_caller`
    * when what `authenticate` gave names no client, role or user of the service.
+   * `database_migrated` when the server changed the tables as it started, and `database_changed`
+   * when somebody else changed them under a server that is running: it must be started again.
    */
   event: string;
   operation?: string;
@@ -46,6 +50,8 @@ export interface RuntimeOptions {
    * the clock. What it gives is checked, and stored in UTC with milliseconds.
    */
   now?: () => string;
+  /** What is in migrations/ of the app. `readMigrations` reads it. */
+  migrations?: Migrations;
 }
 
 type Row = Record<string, any>;
@@ -60,6 +66,14 @@ export interface Runtime extends RuntimeOptions {
   run(sql: string, params?: Params): void;
   /** Runs one request at a time, so that nobody reads what a running command has not saved. */
   exclusive<T>(work: () => T | Promise<T>): Promise<T>;
+  /**
+   * Runs the work in one transaction, which is rolled back when it throws: `write` holds the
+   * lock from the start, and `read` sees the database as it was when it started. Only inside
+   * `exclusive`. When somebody has changed the tables since the server started, nothing is run.
+   */
+  transaction<T>(kind: "read" | "write", work: () => T | Promise<T>): Promise<T>;
+  /** Whether the tables are still those that the server started on. */
+  databaseFits(): boolean;
   files: {
     describe(id: string | null): Omit<FileInfo, "id"> | null;
     info(id: string | null): FileInfo | null;
@@ -77,7 +91,7 @@ function used(sql: string, params: Params): Params {
 
 export function createRuntime(options: RuntimeOptions): Runtime {
   const { db, doc } = options;
-  prepareDatabase(db, doc);
+  const started = migrateDatabase(db, doc, { migrations: options.migrations ?? NO_MIGRATIONS });
   // A port that is missing is found now, and not by the first caller of a command that uses it.
   for (const [port, def] of Object.entries<any>(doc.ports ?? {})) {
     for (const method of Object.keys(def.methods ?? {})) {
@@ -91,6 +105,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
+  let deliverAgain = false;
+  let changeSaid = false;
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
@@ -98,6 +114,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       options.log ??
       ((entry) => {
         if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
+        else if (entry.event === "database_migrated") console.log(entry.reason);
       }),
     // Times are compared as texts, so a clock that gives another form would answer wrong.
     now: () => {
@@ -118,6 +135,21 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       queue = result.catch(() => {});
       return result;
     },
+    async transaction(kind, work) {
+      db.exec(kind === "write" ? "BEGIN IMMEDIATE" : "BEGIN");
+      try {
+        // Compared inside the transaction, so that nothing can come between this and the work.
+        if (!rt.databaseFits()) throw databaseChanged();
+        const result = work();
+        const done = result instanceof Promise ? await result : result;
+        db.exec("COMMIT");
+        return done;
+      } catch (err) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+    databaseFits: () => generationOf(db) === started.generation,
     files: {
       info(id) {
         if (id === null) return null;
@@ -138,29 +170,58 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       },
     },
     async deliverEvents() {
-      if (!rt.onEvent || delivering) return;
+      if (!rt.onEvent) return;
+      // One that is stored while the last one is sent is not left behind.
+      deliverAgain = true;
+      if (delivering) return;
       delivering = true;
+      const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
+      const next = () => rt.exclusive(() => rt.transaction("read", () => rt.get(sql)));
       try {
-        const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq"`;
-        for (const e of rt.all(sql)) {
-          await rt.onEvent({
-            seq: e.seq,
-            name: e.name,
-            payload: JSON.parse(e.payload),
-            created_at: e.created_at,
-          });
-          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-            at: new Date().toISOString(),
-            seq: e.seq,
-          });
+        while (deliverAgain) {
+          deliverAgain = false;
+          for (let e = await next(); e; e = await next()) {
+            const { seq, name, created_at } = e;
+            await rt.onEvent({ seq, name, payload: JSON.parse(e.payload), created_at });
+            // A command may be waiting for a port with its transaction open on this connection.
+            // The mark must not become a part of it, and be lost when that command fails.
+            await rt.exclusive(() =>
+              rt.transaction("write", () =>
+                rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
+                  at: new Date().toISOString(),
+                  seq,
+                }),
+              ),
+            );
+          }
         }
       } catch (error) {
-        rt.log({ level: "error", event: "event_delivery_failed", error });
+        const known = error instanceof Problem && error.code === "DatabaseChanged";
+        if (!known) rt.log({ level: "error", event: "event_delivery_failed", error });
       } finally {
         delivering = false;
       }
     },
   };
+  function databaseChanged(): Problem {
+    if (!changeSaid) {
+      changeSaid = true;
+      rt.log({
+        level: "error",
+        event: "database_changed",
+        reason:
+          "The tables were changed while this server was running, so it answers nothing more. Start it again.",
+      });
+    }
+    return new Problem(503, "DatabaseChanged", "The service is being changed. Try again soon.");
+  }
+  if (databaseFile(db) && (started.kind === "changed" || started.kind === "adopted")) {
+    rt.log({
+      level: "info",
+      event: "database_migrated",
+      reason: migratedText(databaseFile(db), started),
+    });
+  }
   return rt;
 }
 
@@ -243,18 +304,12 @@ export function storageProblem(err: any): Problem | null {
 }
 
 function checkInvariants(rt: Runtime, entity: string, id: string): void {
-  const invariants = Object.entries<any>(rt.doc.entities[entity].invariants ?? {});
-  if (invariants.length === 0) return;
-  const c = createCtx(rt.doc, { actor: { id: null, role: null, kind: "" }, client: "", now: "" });
-  const scope = { known: {}, rows: { row: { alias: "t0", entity } } };
-  const columns = invariants.map(([name, condition]) => {
-    const out = compile(c, condition, scope, "raw");
-    const broken = out.k === "sql" ? `(${out.sql} IS FALSE)` : out.v === false ? "1" : "0";
-    return `${broken} AS ${q(name)}`;
-  });
-  const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${c.binder.bind(id)}`;
-  const row = rt.get(sql, c.binder.params) ?? {};
-  for (const [name] of invariants) {
+  const { rules, binder } = brokenRules(rt.doc, entity);
+  if (rules.length === 0) return;
+  const columns = rules.map(({ name, sql }) => `${sql} AS ${q(name)}`);
+  const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${binder.bind(id)}`;
+  const row = rt.get(sql, binder.params) ?? {};
+  for (const { name } of rules) {
     if (row[name]) throw new Problem(422, "InvariantViolation", `The rule ${name} does not hold.`);
   }
 }
