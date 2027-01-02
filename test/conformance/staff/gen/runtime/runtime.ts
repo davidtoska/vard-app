@@ -41,7 +41,10 @@ export interface RuntimeOptions {
   handlers: Record<string, (ctx: any) => unknown>;
   ports?: Record<string, Record<string, (input: any) => unknown>>;
   log?: (entry: LogEntry) => void;
-  /** Called after the transaction, at least once per event. Throw to get the event again. */
+  /**
+   * Called after the transaction, at least once per event, and with one event at a time. Throw to
+   * get the event again: after a second, and then after longer and longer, up to five minutes.
+   */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
   /**
    * The time of a request, as a timestamp with a time zone: `2027-03-01T09:00:00.000Z`. Default:
@@ -55,6 +58,10 @@ export interface RuntimeOptions {
    */
   handlerTimeoutMs?: number;
 }
+
+/** How long to wait, in milliseconds, before an event that failed is delivered again. */
+const FIRST_WAIT = 1000;
+const LONGEST_WAIT = 300_000;
 
 type Row = Record<string, any>;
 type Params = Record<string, any>;
@@ -76,7 +83,8 @@ export interface Runtime extends RuntimeOptions {
     info(id: string | null): FileInfo | null;
   };
   options: { get(id: string): Row | undefined };
-  deliverEvents(): Promise<void>;
+  /** Delivers what is waiting, without waiting for it. Called when no command has unsaved changes. */
+  deliverEvents(): void;
 }
 
 /** Only the values that the SQL names, since SQLite rejects the ones it does not know. */
@@ -106,6 +114,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let wait = FIRST_WAIT;
   // Which work of `exclusive` the running code belongs to, also after an await. It is over when
   // `running` is false: what a handler left behind may then use the service as anyone else.
   const turns = new AsyncLocalStorage<{ running: boolean } | undefined>();
@@ -170,30 +180,58 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         return option && { ...option, set: option.set_name, active: Boolean(option.active) };
       },
     },
-    async deliverEvents() {
-      if (!rt.onEvent || delivering) return;
+    deliverEvents() {
+      if (!rt.onEvent || delivering || !db.isOpen) return;
       delivering = true;
-      try {
-        const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq"`;
-        for (const e of rt.all(sql)) {
-          await rt.onEvent({
-            seq: e.seq,
-            name: e.name,
-            payload: JSON.parse(e.payload),
-            created_at: e.created_at,
-          });
-          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-            at: new Date().toISOString(),
-            seq: e.seq,
-          });
-        }
-      } catch (error) {
-        rt.log({ level: "error", event: "event_delivery_failed", error });
-      } finally {
-        delivering = false;
-      }
+      clearTimeout(retry);
+      // onEvent is outside the turn of the command, so it may use the service.
+      void turns.run(undefined, deliver);
     },
   };
+
+  /**
+   * The oldest event that is not delivered. It is only read and marked when no command is running,
+   * since the event of a running command may still be rolled back.
+   */
+  const undelivered = () => {
+    const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
+    const e = rt.get(sql);
+    // Said here, and not after an await: the next command may store an event before that.
+    if (!e) delivering = false;
+    return e;
+  };
+  async function deliver() {
+    try {
+      let e = undelivered();
+      while (e) {
+        const { seq, name, payload, created_at } = e;
+        await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
+        wait = FIRST_WAIT;
+        e = await rt.exclusive(() => {
+          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
+            at: new Date().toISOString(),
+            seq,
+          });
+          return undelivered();
+        });
+      }
+    } catch (error) {
+      delivering = false;
+      // The application has stopped. The event is delivered when it starts again.
+      if (!db.isOpen) return;
+      rt.log({ level: "error", event: "event_delivery_failed", error });
+      deliverLater(wait);
+      wait = Math.min(wait * 2, LONGEST_WAIT);
+    }
+  }
+  function deliverLater(ms: number) {
+    clearTimeout(retry);
+    retry = setTimeout(() => void rt.exclusive(() => rt.deliverEvents()), ms);
+    // A process that is done does not stay for this.
+    retry.unref();
+  }
+  // What an earlier run did not deliver. Not at once: onEvent may use the app that is being made.
+  if (rt.onEvent) deliverLater(0);
   return rt;
 }
 

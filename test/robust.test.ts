@@ -388,3 +388,84 @@ test("the log may use the service, also when it is written to by a handler", asy
   });
   assert.deepEqual(await soon(Promise.all(counted)), [1]);
 });
+
+// --- Events -------------------------------------------------------------------------------------
+
+const until = async (done: () => boolean, ms = 3000) => {
+  for (const end = Date.now() + ms; !done() && Date.now() < end; ) await sleep(5);
+};
+const emitting = (n: number) => (ctx: any) => ctx.emit("Ev", { n });
+const WAITING = `SELECT "seq" FROM "_vard_events" WHERE "delivered_at" IS NULL`;
+
+test("an event that is stored while another is delivered is delivered next", async () => {
+  const delivered: number[] = [];
+  const s = setup({
+    onEvent: async (event) => {
+      await sleep(20);
+      delivered.push(event.payload.n);
+    },
+  });
+  for (const n of [1, 2, 3]) await s.run(emitting(n));
+  await until(() => s.rows(WAITING).length === 0, 1000);
+  assert.deepEqual(delivered, [1, 2, 3]);
+  assert.deepEqual(s.rows(WAITING), []);
+});
+
+test("an event of a command that is rolled back is never delivered", async () => {
+  const delivered: number[] = [];
+  const s = setup({
+    onEvent: async (event) => {
+      await sleep(10);
+      delivered.push(event.payload.n);
+    },
+  });
+  await s.run(emitting(1));
+  // The delivery of the first event ends while this one is stored, and not saved.
+  const failing = await s.run(async (ctx) => {
+    ctx.emit("Ev", { n: 2 });
+    await sleep(40);
+    throw new Error("rolled back");
+  });
+  assert.equal(failing.status, 500);
+  await until(() => s.rows(WAITING).length === 0, 1000);
+  await sleep(20);
+  assert.deepEqual(delivered, [1]);
+  assert.deepEqual(s.rows(WAITING), []);
+});
+
+test("an event that failed is delivered again without another command", async () => {
+  let attempts = 0;
+  const s = setup({
+    onEvent: () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("no connection");
+    },
+  });
+  await s.run(emitting(1));
+  await until(() => s.rows(WAITING).length === 0);
+  assert.deepEqual([attempts, s.rows(WAITING)], [2, []]);
+  assert.deepEqual(s.logged, ["event_delivery_failed no connection"]);
+});
+
+test("what was not delivered when the service stopped is delivered when it starts", async () => {
+  const first = setup();
+  await first.run(emitting(7));
+  const delivered: number[] = [];
+  const again: ReturnType<typeof setup> = setup({
+    db: first.db,
+    onEvent: async (event) => {
+      // onEvent may use the service.
+      delivered.push(event.payload.n, await again.app.system((tx) => tx.Team.count()));
+    },
+  });
+  await until(() => again.rows(WAITING).length === 0, 1000);
+  assert.deepEqual([delivered, again.rows(WAITING)], [[7, 0], []]);
+});
+
+test("a database that is closed while an event is delivered is no error", async () => {
+  const s = setup({ onEvent: () => sleep(10) });
+  await s.run(emitting(1));
+  s.db.close();
+  await sleep(40);
+  assert.deepEqual(s.logged, []);
+});
