@@ -14,6 +14,7 @@ export function ProjectScreen({ params }: { params: { project_id: string } }) {
           to={{"screen":"projects"}}
         />
         <List
+          name={"task_list_list"}
           view={"task.list"}
           params={{ project_id: params.project_id }}
           filters={[

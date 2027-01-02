@@ -392,6 +392,16 @@ export function settled(state: unknown): unknown {
 }
 
 /**
+ * What of an input can be shown again in a new field: a state that is whole. What is unfinished is
+ * partly in the field itself, and is gone with it: a date that is filled in halfway is `first`
+ * again, and a search is what was chosen before it.
+ */
+export function finished(state: unknown, first: unknown): unknown {
+  if (Array.isArray(state)) return (settled(state) as unknown[]).filter((item) => item !== UNREAD);
+  return state === UNREAD ? first : settled(state);
+}
+
+/**
  * Whether a label has every word of a search in it. A letter without its mark finds the one with
  * it, so that "jose" finds "José", and not the other way round.
  */

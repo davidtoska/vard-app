@@ -441,19 +441,30 @@ export function Provider(props: ProviderProps) {
 
 /**
  * A place for what the user has set on this screen, so that it is the same when they come back to
- * it. It is the place of the step the screen was opened in, also while the user leaves it.
+ * it. It is the place of the step the screen was opened in, also while the user leaves it. All the
+ * components of the screen share it, so each one needs a `name` of its own. One without a name
+ * cannot be told from another like it, and remembers nothing.
  */
-export function useRemembered(): Map<string, unknown> {
+export function useRemembered(name: string | undefined): Map<string, unknown> {
   const { remembered } = useUi();
-  const [mine] = useState(remembered);
+  const [mine] = useState(() => (name === undefined ? new Map<string, unknown>() : remembered()));
   return mine;
 }
 
-/** A state that is the same when the user comes back to the screen. `what` names it there. */
-export function useKept<T>(what: string, first: () => T) {
-  const mine = useRemembered();
-  const [value, set] = useState<T>(() => (mine.has(what) ? (mine.get(what) as T) : first()));
-  useEffect(() => void mine.set(what, value), [mine, what, value]);
+/**
+ * A state that is the same when the user comes back to the screen. `what` is what it is of the
+ * component `name`. `keep` gives what is remembered of it, when that is not all of it.
+ */
+export function useKept<T>(
+  name: string | undefined,
+  what: string,
+  first: () => T,
+  keep: (value: T) => T = (value) => value,
+) {
+  const mine = useRemembered(name);
+  const key = `${name} ${what}`;
+  const [value, set] = useState<T>(() => (mine.has(key) ? (mine.get(key) as T) : first()));
+  useEffect(() => void mine.set(key, keep(value)), [mine, key, value]);
   return [value, set] as const;
 }
 

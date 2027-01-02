@@ -154,6 +154,8 @@ class ScreenWriter {
         return element(
           this.use("List"),
           {
+            // The id is the component's own on its screen: what the user set is remembered by it.
+            name: js(id),
             view: js(c.view),
             params: values(c.params),
             filters:
@@ -242,7 +244,7 @@ class ScreenWriter {
           const inner = writer.component(child, `${pad}    `);
           return element(this.use("Tab"), { title: js(group.title) }, inner, `${pad}  `);
         });
-        return element(this.use("Tabs"), { title: text(c.title) }, tabs, pad);
+        return element(this.use("Tabs"), { name: js(id), title: text(c.title) }, tabs, pad);
       }
       case "text":
         return element(this.use("Text"), { text: js(c.text), tone: text(c.tone) }, null, pad);

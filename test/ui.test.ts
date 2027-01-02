@@ -20,6 +20,7 @@ import {
   errorText,
   type Format,
   filterFirst,
+  finished,
   firstOf,
   formatValue,
   fromState,
@@ -117,7 +118,10 @@ test("tabs, a detail with actions, a text and a link are written", () => {
     home: { type: "link", label: "Projects", to: { screen: "projects" } },
   });
   const text = generateUi(doc, service).gen["gen/ui/screens/project.tsx"]!;
-  assert.match(text, /<Tabs>\s+<Tab\s+title=\{\{"en":"Tasks","nb":"Oppgaver"\}\}/);
+  assert.match(
+    text,
+    /<Tabs\s+name=\{"tabs"\}\s+>\s+<Tab\s+title=\{\{"en":"Tasks","nb":"Oppgaver"\}\}/,
+  );
   // The title names the tab, and is not shown once more above the group.
   assert.equal(text.match(/"en":"Tasks","nb":"Oppgaver"/g)?.length, 2);
   assert.match(text, /<Group\s+layout=\{"columns"\}/);
@@ -3979,13 +3983,19 @@ test("a list is as the user left it when they come back to it, and new when they
       cursor === "c2" ? rows(4, "c3") : cursor === "c1" ? rows(2, "c2") : rows(0, "c1"),
   });
   const list = (view: string, more: object) =>
-    h(lib.List, { view, params: { project_id: "p1" }, columns: [{ field: "title" }], ...more });
+    h(lib.List, {
+      name: view,
+      view,
+      params: { project_id: "p1" },
+      columns: [{ field: "title" }],
+      ...more,
+    });
   const screens = {
     home: {
       component: () =>
         h(
           lib.Tabs,
-          null,
+          { name: "tabs" },
           h(lib.Tab, { title: "First" }, h("p", null, "Nothing")),
           h(
             lib.Tab,
@@ -4057,6 +4067,139 @@ test("a list is as the user left it when they come back to it, and new when they
   await act(async () => reactRoot.unmount());
   dom.document.body.removeChild(host);
   dom.open("");
+});
+
+/** An application with a screen and another one, and a way to leave it and come back. */
+async function visited(component: () => ReactNode, client: UiClient, service = meta) {
+  const screens = {
+    home: { component, params: {} },
+    task: { component: () => h("p", null, "A task"), params: { id: "string" } },
+  };
+  dom.open("");
+  const app = await mount(h(lib.VardUi, { client, meta: service, ui: shell, screens }));
+  await settle();
+  const comeBack = async () => {
+    await act(async () => dom.go("#/task?id=t1"));
+    assert.ok(textOf(app.host).includes("A task"));
+    await act(async () => dom.back());
+    await settle();
+  };
+  return { ...app, comeBack };
+}
+
+test("a filter that was left halfway is as it was at first when the user comes back, with its rows", async () => {
+  const api = fakeService({ view: () => page([{ id: "t1", title: "T1" }]) });
+  const withDates = structuredClone(meta) as ServiceMeta;
+  Object.assign(withDates.views["task.list"]!.params, {
+    from: { type: "date", optional: true },
+    until: { type: "date", optional: true },
+  });
+  const columns = [{ field: "title" }];
+  const filters = ["from", { param: "until", initial: "2026-12-31" }, { param: "min_cost" }];
+  const params = { project_id: "p1" };
+  const { host, close, comeBack } = await visited(
+    () => h(lib.List, { name: "tasks", view: "task.list", params, columns, filters }),
+    api.client,
+    withDates,
+  );
+  await write(fieldOf(host, "Min cost"), "12");
+  for (const label of ["From", "Until"]) {
+    const field = fieldOf(host, label) as FakeElement & { validity?: object };
+    field.validity = { badInput: true };
+    await act(async () => void fire(field, "focusout", {}));
+  }
+  await settle(FILTERED);
+  for (const label of ["From", "Until"]) {
+    assert.deepEqual(described(fieldOf(host, label)), ["This is not a valid value."]);
+  }
+
+  api.calls.view.length = 0;
+  await comeBack();
+  assert.equal(fieldOf(host, "From").value, "");
+  assert.equal(fieldOf(host, "Until").value, "2026-12-31");
+  assert.equal(fieldOf(host, "Min cost").value, "12");
+  for (const label of ["From", "Until"]) assert.deepEqual(described(fieldOf(host, label)), []);
+  assert.deepEqual(api.asked("task.list"), [
+    { params: { project_id: "p1", until: "2026-12-31", min_cost: "12.00" } },
+  ]);
+  assert.equal(cells(host).length, 1);
+  await close();
+  dom.open("");
+});
+
+test("what is remembered of an input is never what was only in its field", () => {
+  assert.equal(finished(UNREAD, ""), "");
+  assert.equal(finished(UNREAD, "2026-12-31"), "2026-12-31");
+  assert.equal(finished({ search: "an", was: "u1" }, ""), "u1");
+  assert.deepEqual(finished(["2026-12-31", UNREAD, { search: "an", was: "" }], []), ["2026-12-31"]);
+  // A text that is not a value is all there, and is shown again with its error.
+  assert.equal(finished("12x", ""), "12x");
+});
+
+test("two components of a screen that are alike are each as the user left them", async () => {
+  const api = fakeService({ view: () => page([{ id: "t1", title: "T1" }]) });
+  const tabs = (name?: string) =>
+    h(
+      lib.Tabs,
+      { name },
+      h(lib.Tab, { title: "Open" }, h("p", null, "Open ones")),
+      h(lib.Tab, { title: "Closed" }, h("p", null, "Closed ones")),
+    );
+  const list = (name: string) =>
+    h(lib.List, {
+      name,
+      view: "task.list",
+      params: { project_id: "p1" },
+      columns: [{ field: "title" }],
+      filters: [{ param: "min_cost", label: "Cost" }],
+    });
+  const { host, close, comeBack } = await visited(
+    () => h("div", null, tabs("one"), tabs("two"), tabs(), tabs(), list("first"), list("second")),
+    api.client,
+  );
+  const selected = () =>
+    all(host, '[role="tab"]').map((tab) => tab.getAttribute("aria-selected") === "true");
+  const costs = () =>
+    all(host, ".vui-filters").map((filters) => (one(filters, "input") as FakeElement).value);
+  await act(async () => all(host, '[role="tab"]')[1]!.click());
+  await act(async () => all(host, '[role="tab"]')[5]!.click());
+  await write(one(all(host, ".vui-filters")[0]!, "input"), "12");
+  await settle(FILTERED);
+  assert.deepEqual(selected(), [false, true, true, false, false, true, true, false]);
+  await comeBack();
+  // Two that have no name cannot be told apart, and never take what is the other's.
+  assert.deepEqual(selected(), [false, true, true, false, true, false, true, false]);
+  assert.deepEqual(costs(), ["12", ""]);
+  await close();
+  dom.open("");
+});
+
+test("the generator gives each list and each group of tabs its own name on the screen", () => {
+  const doc = structuredClone(ui);
+  const title = (text: string, child: string) => ({
+    type: "group",
+    title: text,
+    children: [child],
+  });
+  const alike = {
+    type: "list",
+    view: "task.list",
+    params: { project_id: { param: "project_id" } },
+    columns: [{ field: "title" }],
+  };
+  doc.screens.project.root = "both";
+  doc.screens.project.components = {
+    both: { type: "group", children: ["mine", "others"] },
+    mine: { type: "group", layout: "tabs", children: ["mine_open"] },
+    others: { type: "group", layout: "tabs", children: ["others_open"] },
+    mine_open: title("Open", "mine_list"),
+    others_open: title("Open", "others_list"),
+    mine_list: alike,
+    others_list: alike,
+  };
+  const text = generateUi(doc, service).gen["gen/ui/screens/project.tsx"]!;
+  const names = [...text.matchAll(/<(Tabs|List)\s+name=\{"(\w+)"\}/g)].map((m) => m[2]);
+  assert.deepEqual(names, ["mine", "mine_list", "others", "others_list"]);
 });
 
 // --- The look, once more --------------------------------------------------------------------------

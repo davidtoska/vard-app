@@ -52,6 +52,7 @@ import {
   fill,
   filterField,
   filterFirst,
+  finished,
   firstOf,
   formatValue,
   type Go,
@@ -507,6 +508,8 @@ function Table(props: TableProps) {
 // --- list ---------------------------------------------------------------------------------------
 
 export interface ListProps {
+  /** The name of the component on its screen. With it, the list is as the user left it. */
+  name?: string;
   view: string;
   params?: Record<string, unknown>;
   /** Params of the view that the user may set: the name of one, or more about it. */
@@ -547,17 +550,22 @@ export function List(props: ListProps) {
   const [first] = useState(() => filterFirst(meta, filters));
   // When the user comes back to the screen, the list is as they left it. The rows themselves are
   // asked for again: only what the user had set is remembered, and how far they had come.
-  const { view, params, columns } = props;
-  const which = `list ${JSON.stringify([view, params, props.filters, columns, props.sort])}`;
-  const remembered = useRemembered();
-  const [before] = useState(() => (remembered.get(`${which} reached`) as Reached) ?? null);
-  const [states, setStates] = useKept<Row>(`${which} filters`, () =>
-    Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
+  const { name } = props;
+  const remembered = useRemembered(name);
+  const [before] = useState(() => (remembered.get(`${name} reached`) as Reached) ?? null);
+  const [states, setStates] = useKept<Row>(
+    name,
+    "filters",
+    () => Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
+    (now) =>
+      Object.fromEntries(
+        Object.entries(now).map(([param, state]) => [param, finished(state, first[param]?.state)]),
+      ),
   );
   const applied = useLater(states, 250);
   // The user may order the rows by a column the view can be ordered by. The order of the document
   // comes after it, and is the whole order again when the user lets go of the column.
-  const [chosen, setChosen] = useKept<Sort | null>(`${which} order`, () => null);
+  const [chosen, setChosen] = useKept<Sort | null>(name, "order", () => null);
   const sort = useMemo(
     () =>
       chosen ? [chosen, ...(props.sort ?? []).filter((s) => s.field !== chosen.field)] : props.sort,
@@ -575,8 +583,8 @@ export function List(props: ListProps) {
   const count = rows.rows.length;
   const answered = rows.state === "rows" && !rows.asking ? JSON.stringify(request) : null;
   useEffect(() => {
-    if (answered !== null) remembered.set(`${which} reached`, { request: answered, count });
-  }, [answered, count, remembered, which]);
+    if (answered !== null) remembered.set(`${name} reached`, { request: answered, count });
+  }, [answered, count, remembered, name]);
   useEffect(() => {
     const start = from.current;
     if (start === null || count <= start) return;
@@ -1237,20 +1245,26 @@ export function Tab({ children }: { title: TextValue; children: ReactNode }) {
   return <>{children}</>;
 }
 
+export interface TabsProps {
+  /** The name of the component on its screen. With it, the tab that was open is open again. */
+  name?: string;
+  title?: TextValue;
+  children: ReactNode;
+}
+
 /**
  * A group with the layout `tabs`: one child is shown at a time. A tab that has been shown stays
  * as it is when another one is shown, with what the user typed in it. The arrow keys, Home and
  * End move between the tabs.
  */
-export function Tabs({ title, children }: { title?: TextValue; children: ReactNode }) {
+export function Tabs({ name, title, children }: TabsProps) {
   const ui = useUi();
   const id = useId();
   const tabs = Children.toArray(children).filter(isValidElement) as ReactElement<{
     title: TextValue;
   }>[];
   // The tab that was open is open when the user comes back to the screen.
-  const which = `tabs ${JSON.stringify(tabs.map((tab) => tab.props.title))}`;
-  const [open, setOpen] = useKept(which, () => 0);
+  const [open, setOpen] = useKept(name, "open", () => 0);
   const [seen, setSeen] = useState<readonly number[]>([open]);
   const show = (index: number) => {
     setOpen(index);

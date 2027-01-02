@@ -8,6 +8,7 @@ export function ProjectsScreen() {
       title={{"en":"Projects","nb":"Prosjekter"}}
     >
       <List
+        name={"project_list_list"}
         view={"project.list"}
         columns={[{"field":"name","label":{"en":"Name","nb":"Navn"}},{"field":"private","label":{"en":"Private","nb":"Privat"}}]}
         sort={[{"field":"name","dir":"asc"}]}
