@@ -200,8 +200,11 @@ export interface Running {
   /** Asks it to stop, and gives the exit code. */
   stop: () => Promise<number | null>;
   ended: Promise<number | null>;
-  /** Waits until the log has the event. */
-  until: (event: string) => Promise<Entry>;
+  /**
+   * Waits until the log has the event, or the `nth` of it, and gives that one. An answer can arrive
+   * before its line in the log does.
+   */
+  until: (event: string, nth?: number) => Promise<Entry>;
   ask: (
     method: string,
     path: string,
@@ -294,7 +297,7 @@ export function makeApp(doc = shelf(), files: Record<string, string> = FILES, ui
       text: () => text,
       entries,
       ended,
-      until: (event) => wait(() => entries(event)[0], event),
+      until: (event, nth = 1) => wait(() => entries(event)[nth - 1], event),
       async stop() {
         if (child.exitCode === null) child.send("stop");
         return ended;

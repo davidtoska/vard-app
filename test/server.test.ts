@@ -140,7 +140,7 @@ test("an address of your own is logged as it was written, whatever asks it", () 
         ["screens", 404],
       ],
     );
-    assert.equal(server.entries("internal_error")[0]!.operation, "/own/:name");
+    assert.equal((await server.until("internal_error")).operation, "/own/:name");
   }));
 
 test("an error is logged in full without a secret, and answered without anything of it", () =>
@@ -152,17 +152,16 @@ test("an error is logged in full without a secret, and answered without anything
       ["InternalError", false],
     );
     assert.doesNotMatch(reply.text, /key|create\.ts/);
-    const [entry] = server.entries("internal_error");
-    assert.equal(entry!.request, reply.headers.get("x-request-id"));
-    assert.equal(entry!.error.message, "It failed with the key [MAIL_KEY]");
-    assert.match(entry!.error.stack, /create\.ts/);
-    assert.equal(entry!.error.cause.message, "the cause of it");
+    const entry = await server.until("internal_error");
+    assert.equal(entry.request, reply.headers.get("x-request-id"));
+    assert.equal(entry.error.message, "It failed with the key [MAIL_KEY]");
+    assert.match(entry.error.stack, /create\.ts/);
+    assert.equal(entry.error.cause.message, "the cause of it");
     assert.ok(!server.text().includes(SECRET));
     const own = await server.ask("GET", "/hooks/broken");
     assert.deepEqual([own.status, own.json.code], [500, "InternalError"]);
-    assert.equal(server.entries("internal_error")[1]!.error.message, "the hook is broken");
-    await wait(50);
-    assert.equal(server.entries("request")[0]!.level, "error");
+    assert.equal((await server.until("internal_error", 2)).error.message, "the hook is broken");
+    assert.equal((await server.until("request")).level, "error");
   }));
 
 test("two requests at once keep their own id and role", () =>
@@ -171,7 +170,7 @@ test("two requests at once keep their own id and role", () =>
       create(server, "first", 200, "ada/member"),
       create(server, "broken", 50, "ada/admin"),
     ]);
-    await wait(50);
+    await server.until("request", 2);
     const by = (reply: { headers: Headers }) =>
       server.entries("request").find((r) => r.request === reply.headers.get("x-request-id"))!;
     assert.deepEqual([by(one!).role, by(two!).role], ["member", "admin"]);
@@ -436,7 +435,7 @@ test("a handler that never ends is stopped, and the next one runs", () =>
     ]);
     assert.deepEqual([slow!.status, slow!.json.code, next!.status], [500, "InternalError", 200]);
     assert.match(
-      server.entries("command_timeout")[0]!.error.message,
+      (await server.until("command_timeout")).error.message,
       /^note\.create did not end in 0\.3 seconds/,
     );
     assert.equal(count(), before + 1);
