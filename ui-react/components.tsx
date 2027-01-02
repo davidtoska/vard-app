@@ -4,6 +4,7 @@ import {
   Children,
   createContext,
   type FormEvent,
+  Fragment,
   isValidElement,
   type KeyboardEvent,
   type MouseEvent,
@@ -26,13 +27,16 @@ import {
   useCommand,
   useOptions,
   useRows,
+  useShown,
   useUi,
 } from "./context.tsx";
 import {
   address,
+  afterSave,
   at,
   blocked,
   broughtLabel,
+  changedUnder,
   commandBody,
   confirmKey,
   errorCode,
@@ -48,6 +52,7 @@ import {
   formatValue,
   type Go,
   isNothing,
+  LONG_TEXT,
   listRequest,
   type Mistake,
   mistakeText,
@@ -58,9 +63,12 @@ import {
   readableName,
   relationMeta,
   type Sort,
+  shownStates,
   sortState,
   type Text as TextValue,
+  type Typed,
   tabKey,
+  typeOver,
   type ViewMeta,
   viewField,
 } from "./core.ts";
@@ -87,6 +95,12 @@ const InRow = createContext(false);
  * row says which row it is for.
  */
 const RowName = createContext("");
+
+/**
+ * How the view that a row is from is doing. While it is asked again, and after that failed, the row
+ * may be another one than the service has: a form waits with what it takes from it.
+ */
+const Around = createContext({ asking: false, failed: false, retry: () => {} });
 
 /** The name of a button or a link for a screen reader: its text, and the row it belongs to. */
 const inRow = (label: string, row: string) => (row ? `${label}: ${row}` : undefined);
@@ -238,6 +252,7 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
   const ui = useUi();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const shown = useShown();
   const filename = String(at(row, `${path}.filename`) ?? "");
   const parts = path.split(".");
   const field = parts.pop()!;
@@ -255,7 +270,8 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
       link.click();
       URL.revokeObjectURL(url);
     } catch (failure) {
-      setError(failure ?? new Error("failed"));
+      if (shown.current) setError(failure ?? new Error("failed"));
+      else ui.report(filename, failure, () => void download());
     } finally {
       setBusy(false);
     }
@@ -547,6 +563,11 @@ export function List(props: ListProps) {
   };
   const number = (n: number) => new Intl.NumberFormat(ui.language).format(n);
   const waiting = rows.state === "waiting" || rows.asking;
+  const failed = rows.error !== null;
+  const around = useMemo(
+    () => ({ asking: rows.asking, failed, retry: rows.retry }),
+    [rows.asking, failed, rows.retry],
+  );
 
   return (
     <div className="vui-list" aria-busy={(!stopped && waiting) || undefined}>
@@ -563,6 +584,7 @@ export function List(props: ListProps) {
                 state={states[filter.param]}
                 onChange={(state) => setStates((now) => ({ ...now, [filter.param]: state }))}
                 options={filter.options}
+                lines="one"
                 errors={
                   error ? [mistakeText(error, ui, filterField(meta, filter.param).field)] : []
                 }
@@ -576,25 +598,28 @@ export function List(props: ListProps) {
         <>
           {waiting && <Waiting quiet />}
           {rows.state === "waiting" && <Skeleton />}
-          {rows.state === "error" && <Failure error={rows.error} retry={rows.retry} />}
+          {/* The rows that are shown stay when they could not be asked for again. */}
+          {failed && <Failure error={rows.error} retry={rows.retry} />}
           {rows.state === "empty" && (
             <p className="vui-empty">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>
           )}
           {rows.state === "rows" && (
-            <Table
-              meta={meta}
-              columns={props.columns}
-              rows={rows.rows}
-              layout={props.layout}
-              density={props.density}
-              open={props.open}
-              rowActions={props.rowActions}
-              busy={rows.asking}
-              sort={sort}
-              sortable={meta?.sort_by}
-              onSort={(field) => setChosen((now) => nextSort(now, field))}
-              body={body}
-            />
+            <Around.Provider value={around}>
+              <Table
+                meta={meta}
+                columns={props.columns}
+                rows={rows.rows}
+                layout={props.layout}
+                density={props.density}
+                open={props.open}
+                rowActions={props.rowActions}
+                busy={rows.asking}
+                sort={sort}
+                sortable={meta?.sort_by}
+                onSort={(field) => setChosen((now) => nextSort(now, field))}
+                body={body}
+              />
+            </Around.Provider>
           )}
           {/* The rows that are shown stay when the next page could not be read. */}
           {rows.moreError !== null && <Failure error={rows.moreError} retry={rows.more} />}
@@ -681,6 +706,11 @@ export function Detail(props: DetailProps) {
   const meta = Object.hasOwn(ui.meta.views, props.view) ? ui.meta.views[props.view] : undefined;
   const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 });
   const row = rows.rows[0];
+  const failed = rows.error !== null;
+  const around = useMemo(
+    () => ({ asking: rows.asking, failed, retry: rows.retry }),
+    [rows.asking, failed, rows.retry],
+  );
   if (rows.state === "waiting") {
     return (
       <div className="vui-detail" aria-busy="true">
@@ -701,6 +731,7 @@ export function Detail(props: DetailProps) {
   return (
     <div className="vui-detail" aria-busy={rows.asking || undefined}>
       {rows.asking && <Waiting quiet />}
+      {failed && <Failure error={rows.error} retry={rows.retry} />}
       <dl>
         {props.fields.map((shown, place) => (
           <div key={`${place} ${shown.field}`}>
@@ -716,7 +747,12 @@ export function Detail(props: DetailProps) {
       ))}
       {props.actions && (
         <div className="vui-actions">
-          <InRow.Provider value={true}>{props.actions(row)}</InRow.Provider>
+          <InRow.Provider value={true}>
+            <Around.Provider value={around}>
+              {/* Another row is another form: what was typed for one is never sent for the other. */}
+              <Fragment key={rowKey(row, 0)}>{props.actions(row)}</Fragment>
+            </Around.Provider>
+          </InRow.Provider>
         </div>
       )}
     </div>
@@ -812,10 +848,11 @@ function Stuck({ id }: { id: string }) {
 }
 
 /** The error of a command, where the user asked for it. Only a request without an answer is tried again. */
-function CommandFailure({ running }: { running: Running }) {
+function CommandFailure({ running, retry }: { running: Running; retry?: () => void }) {
   if (running.error === null) return null;
-  const retry = errorCode(running.error) === null ? () => void running.retry() : undefined;
-  return <Failure error={running.error} retry={retry} />;
+  return (
+    <Failure error={running.error} retry={errorCode(running.error) === null ? retry : undefined} />
+  );
 }
 
 // --- form ---------------------------------------------------------------------------------------
@@ -842,11 +879,6 @@ export interface FormProps {
   after?: After;
 }
 
-interface Filled {
-  first: Record<string, First>;
-  states: Row;
-}
-
 export function Form(props: FormProps) {
   const ui = useUi();
   const id = useId();
@@ -855,17 +887,18 @@ export function Form(props: FormProps) {
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const fieldOf = (name: string): FieldMeta =>
     Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
-  const start = (): Filled => {
-    const first = Object.fromEntries(
-      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
-    );
-    const states = Object.fromEntries(Object.entries(first).map(([name, f]) => [name, f.state]));
-    return { first, states };
-  };
-  const [filled, setFilled] = useState(start);
+  // Only what the user has changed is kept. Everything else is read from the row each time, so a
+  // form shows, and sends, what the row is now, until the user types in that very field.
+  const first: Record<string, First> = Object.fromEntries(
+    props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
+  );
+  const [typed, setTyped] = useState<Record<string, Typed>>({});
+  const states = shownStates(first, typed);
+  /** What the last request was made from. */
+  const sent = useRef<{ body: string; states: Row } | null>(null);
   const [mistakes, setMistakes] = useState<Record<string, Mistake>>({});
   const [uploading, setUploading] = useState(0);
-  const [asking, setAsking] = useState<Row | null>(null);
+  const [asking, setAsking] = useState(false);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
   const [checked, setChecked] = useState(0);
@@ -873,26 +906,17 @@ export function Form(props: FormProps) {
   const label = props.submit ? ui.t(props.submit) : ui.words.submit;
   const name = props.title ? ui.t(props.title) : label;
   const row = useContext(RowName);
-  // After a command that went well, the form is shown again with its first values. Until the user
-  // types, they follow the row: a form that stays after a save shows what was saved, and not what
-  // the row held before it.
-  const [touched, setTouched] = useState(false);
-  const running = useCommand(
-    props.command,
-    props.after,
-    () => {
-      setTouched(false);
-      setFilled(start());
-      setOpen(false);
-      // The form folds, and the keyboard was inside it: it goes to the button that opens it.
-      if (folded) summary.current?.focus();
-    },
-    `${ui.words.done}: ${name}`,
-  );
-  const firsts = JSON.stringify(props.fields.map((field) => firstOf(fieldOf(field.input), field)));
-  useEffect(() => {
-    if (!touched) setFilled(start());
-  }, [firsts, touched]);
+  const where = inRow(name, row) ?? name;
+  // After a command that went well, the form is shown again with its first values, which are those
+  // of the row. What the user typed while the command ran was not sent, and stays.
+  const running = useCommand(props.command, { name, where }, props.after, () => {
+    const kept = afterSave(typed, sent.current?.states ?? {}, first);
+    setTyped(kept);
+    if (Object.keys(kept).length > 0) return;
+    setOpen(false);
+    // The form folds, and the keyboard was inside it: it goes to the button that opens it.
+    if (folded) summary.current?.focus();
+  });
 
   const code = errorCode(running.error);
   const invalid = code === "ValidationError" ? fieldErrors(running.error) : [];
@@ -912,20 +936,74 @@ export function Form(props: FormProps) {
     if (wrong !== undefined) focusField(`${id}-${wrong}`);
   }, [checked, running.error]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  /** Sends what the form holds. With a `confirm`, the user is asked first. */
+  const send = (agreed = false) => {
     // Nothing is sent while a file is on its way, or while the request before runs.
-    if (running.busy || uploading > 0 || blocked(inputs, props.values)) return;
-    const { body, errors } = commandBody(inputs, props.values, filled.states, filled.first);
+    if (running.busy || uploading > 0 || stuck) return;
+    const { body, errors } = commandBody(inputs, props.values, states, first);
     setMistakes(errors);
     setChecked((n) => n + 1);
     if (Object.keys(errors).length > 0) return;
-    if (props.confirm) setAsking(body);
-    else void running.send(body);
+    if (props.confirm && !agreed) {
+      setAsking(true);
+      return;
+    }
+    sent.current = { body: JSON.stringify(body), states };
+    void running.send(body);
+  };
+  // The same request is only tried again while the form still holds it. After a change there is
+  // one way left, the button of the form, which sends what the fields say.
+  const again = () => {
+    if (running.error === null || uploading > 0 || !sent.current) return undefined;
+    const { body, errors } = commandBody(inputs, props.values, states, first);
+    if (Object.keys(errors).length > 0 || JSON.stringify(body) !== sent.current.body) {
+      return undefined;
+    }
+    return () => {
+      sent.current = { body: JSON.stringify(body), states };
+      void running.retry();
+    };
+  };
+
+  // The row is being asked for again, such as after the save before. What the form takes from it
+  // is old until the answer is there, so the form is sent then.
+  const around = useContext(Around);
+  const [queued, setQueued] = useState(false);
+  useEffect(() => {
+    if (!queued || around.asking) return;
+    setQueued(false);
+    // The row could not be read: the error is above it, and what was typed is still here.
+    if (!around.failed) send();
+  }, [queued, around.asking, around.failed]);
+  const left = useRef(() => {});
+  left.current = () => {
+    if (queued) ui.report(where, { code: "left" });
+  };
+  useEffect(() => () => left.current(), []);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (queued || running.busy || uploading > 0 || stuck) return;
+    if (!around.asking && !around.failed) {
+      send();
+      return;
+    }
+    if (!around.asking) around.retry();
+    setQueued(true);
+  };
+  /** That the row got another value for a field the user has changed. Saving writes over it. */
+  const noteOf = (input: string) => {
+    const from = first[input];
+    if (!from || !changedUnder(typed[input], from)) return undefined;
+    const field = fieldOf(input);
+    const options = props.fields.find((f) => f.input === input)?.options;
+    // An id says nothing to the user.
+    if (options || field.choice_set) return ui.words.changedToo;
+    const value = isNothing(from.value) ? ui.words.noValue : formatValue(from.value, field, ui);
+    const short = value.length > LONG_TEXT ? `${value.slice(0, LONG_TEXT)}…` : value;
+    return fill(ui.words.changedTo, { value: short });
   };
   const change = (input: string, state: unknown) => {
-    setTouched(true);
-    setFilled((now) => ({ ...now, states: { ...now.states, [input]: state } }));
+    setTyped((now) => typeOver(now, input, state, first[input], running.busy));
     setMistakes(({ [input]: _, ...rest }) => rest);
   };
 
@@ -935,9 +1013,9 @@ export function Form(props: FormProps) {
         className="vui-form"
         onSubmit={submit}
         noValidate
-        aria-busy={running.busy || undefined}
+        aria-busy={running.busy || queued || undefined}
         aria-labelledby={props.title && !folded ? `${id}-title` : undefined}
-        aria-label={folded ? (inRow(name, row) ?? name) : undefined}
+        aria-label={folded ? where : undefined}
       >
         {props.title && !folded && <Heading id={`${id}-title`}>{ui.t(props.title)}</Heading>}
         {props.fields.map((field) => (
@@ -947,8 +1025,9 @@ export function Form(props: FormProps) {
             label={field.label ? ui.t(field.label) : readableName(field.input)}
             help={field.help ? ui.t(field.help) : undefined}
             errors={messagesOf(field.input)}
+            note={noteOf(field.input)}
             field={fieldOf(field.input)}
-            state={filled.states[field.input]}
+            state={states[field.input]}
             onChange={(state) => change(field.input, state)}
             options={field.options}
             upload={{ command: props.command, input: field.input }}
@@ -962,13 +1041,13 @@ export function Form(props: FormProps) {
             ))}
           </ul>
         )}
-        {code !== "ValidationError" && <CommandFailure running={running} />}
+        {code !== "ValidationError" && <CommandFailure running={running} retry={again()} />}
         {code === "ValidationError" && invalid.length === 0 && <Failure error={running.error} />}
         <button
           type="submit"
           className={button(props.emphasis)}
           disabled={running.busy || uploading > 0 || stuck}
-          aria-busy={running.busy || undefined}
+          aria-busy={running.busy || queued || undefined}
           aria-describedby={stuck ? `${id}-stuck` : undefined}
         >
           {label}
@@ -980,10 +1059,10 @@ export function Form(props: FormProps) {
           title={name}
           text={ui.t(props.confirm)}
           emphasis={props.emphasis}
-          onNo={() => setAsking(null)}
+          onNo={() => setAsking(false)}
           onYes={() => {
-            setAsking(null);
-            void running.send(asking);
+            setAsking(false);
+            send(true);
           }}
         />
       )}
@@ -1030,7 +1109,8 @@ export function Action(props: ActionProps) {
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const [asking, setAsking] = useState(false);
   const label = ui.t(props.label);
-  const running = useCommand(props.command, props.after, undefined, `${ui.words.done}: ${label}`);
+  const where = inRow(label, row);
+  const running = useCommand(props.command, { name: label, where }, props.after);
   const run = () => {
     setAsking(false);
     void running.send(commandBody(inputs, props.values).body);
@@ -1065,7 +1145,7 @@ export function Action(props: ActionProps) {
           onNo={() => setAsking(false)}
         />
       )}
-      <CommandFailure running={running} />
+      <CommandFailure running={running} retry={() => void running.retry()} />
     </span>
   );
 }

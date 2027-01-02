@@ -14,8 +14,10 @@ import {
   address,
   at,
   errorCode,
+  errorText,
   type Format,
   type Go,
+  keepsRows,
   type Loaded,
   newKey,
   offered,
@@ -99,6 +101,11 @@ interface Shared extends Format {
    * `null`, what was said is taken away: it is no longer true.
    */
   announce(text: string | null): void;
+  /**
+   * Tells the user that something failed after they left the place where they asked for it. It
+   * stays until the user closes it. `what` is what they asked for.
+   */
+  report(what: string, error: unknown, retry?: () => void): void;
   onSignIn?: () => void;
 }
 
@@ -199,6 +206,21 @@ export function Provider(props: ProviderProps) {
     [],
   );
 
+  // What failed where the user no longer is. It is theirs: another one who signs in never sees it.
+  const [failures, setFailures] = useState<
+    { id: number; what: string; error: unknown; retry?: () => void }[]
+  >([]);
+  const report = useCallback((what: string, error: unknown, retry?: () => void) => {
+    const id = ++said.current;
+    setFailures((now) => [...now, { id, what, error, retry }]);
+  }, []);
+  useEffect(() => () => setFailures([]), [client]);
+  const close = (id: number) => {
+    setFailures((now) => now.filter((failure) => failure.id !== id));
+    // The keyboard was at a button that is gone.
+    document.querySelector<HTMLElement>(".vui-main")?.focus({ preventScroll: true });
+  };
+
   const hash = useSyncExternalStore(
     onHash,
     () => window.location.hash,
@@ -275,6 +297,7 @@ export function Provider(props: ProviderProps) {
       version,
       reads,
       announce,
+      report,
       onSignIn,
     };
   }, [
@@ -291,12 +314,45 @@ export function Provider(props: ProviderProps) {
     version,
     reads,
     announce,
+    report,
     onSignIn,
   ]);
 
   return (
     <Context.Provider value={shared}>
       {children}
+      <div className="vui-failures" lang={language}>
+        {failures.map(({ id, what, error, retry }) => (
+          <div key={id} className="vui-error" role="alert">
+            <span>
+              {`${what}: ${
+                errorCode(error) === "VersionConflict"
+                  ? shared.words.changedAway
+                  : errorText(error, shared.words)
+              }`}
+            </span>
+            {retry && errorCode(error) === null && (
+              <button
+                type="button"
+                className="vui-button vui-normal vui-small"
+                onClick={() => {
+                  close(id);
+                  retry();
+                }}
+              >
+                {shared.words.tryAgain}
+              </button>
+            )}
+            <button
+              type="button"
+              className="vui-button vui-normal vui-small"
+              onClick={() => close(id)}
+            >
+              {shared.words.close}
+            </button>
+          </div>
+        ))}
+      </div>
       <div className="vui-toasts" aria-live="polite" aria-atomic="true" lang={language}>
         {notice && (
           <p key={notice.id} className="vui-toast">
@@ -319,6 +375,7 @@ export interface Rows {
   rows: Row[];
   /** How many rows the view has in all, when it said so. */
   total: number | null;
+  /** With rows, the view could not be asked again, and the rows are from the answer before. */
   error: unknown;
   /** The view is asked again. The rows shown are from the answer before. */
   asking: boolean;
@@ -332,7 +389,8 @@ export interface Rows {
 
 /**
  * The rows of a view. Asks again when the request changes and when a command made the view out of
- * date, and keeps the rows it has until the answer is there. With `skip`, nothing is asked.
+ * date, and keeps the rows it has until the answer is there: as many as the user had asked for, so
+ * that no row they are at goes away. With `skip`, nothing is asked.
  */
 export function useRows(view: string, request: object, skip = false): Rows {
   const { client, subscribe } = useUi();
@@ -341,12 +399,17 @@ export function useRows(view: string, request: object, skip = false): Rows {
   const [again, setAgain] = useState(0);
   // The request that may still answer: a new one, or leaving the screen, stops the one before.
   const run = useRef<AbortController | null>(null);
+  // What the rows that are shown are the answer to, and how many of them the user has asked for.
+  const shown = useRef<{ client: UiClient; view: string; key: string } | null>(null);
+  const wanted = useRef(0);
 
   useEffect(() => {
     if (skip) return;
     const control = new AbortController();
     run.current = control;
     const { signal } = control;
+    const isSame =
+      shown.current?.client === client && shown.current.view === view && shown.current.key === key;
     setLoaded((now) => rowsStep(now, { type: "ask" }));
     // Asked a moment later: React shows a component twice while developing, and takes the first
     // one away at once. That one has then asked for nothing.
@@ -354,26 +417,41 @@ export function useRows(view: string, request: object, skip = false): Rows {
       await Promise.resolve();
       if (signal.aborted) return;
       try {
-        const page = await client.view(view, JSON.parse(key), { signal });
-        if (signal.aborted) return;
-        const cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
-        const { total } = page.page_info;
-        const rows = page.items as Row[];
+        const rows: Row[] = [];
+        let cursor: string | null = null;
+        let total: number | undefined;
+        do {
+          const request: object = cursor ? { ...JSON.parse(key), cursor } : JSON.parse(key);
+          const page = await client.view(view, request, { signal });
+          if (signal.aborted) return;
+          rows.push(...(page.items as Row[]));
+          cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
+          total = page.page_info.total ?? total;
+        } while (cursor && isSame && rows.length < wanted.current);
+        shown.current = { client, view, key };
+        wanted.current = rows.length;
         setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }));
       } catch (error) {
-        if (!signal.aborted) setLoaded((now) => rowsStep(now, { type: "failed", error }));
+        const keep = isSame && keepsRows(error);
+        if (!signal.aborted) setLoaded((now) => rowsStep(now, { type: "failed", error, keep }));
       }
     };
     void start();
     return () => control.abort();
   }, [client, view, key, skip, again]);
 
-  useEffect(() => subscribe(view, () => setAgain((n) => n + 1)), [view, subscribe]);
+  // The rows are out of date from now on, and not first when the request is on its way.
+  const ask = useCallback(() => {
+    if (!skip) setLoaded((now) => rowsStep(now, { type: "ask" }));
+    setAgain((n) => n + 1);
+  }, [skip]);
+  useEffect(() => subscribe(view, ask), [view, subscribe, ask]);
 
   const more = () => {
     const { cursor } = loaded;
     const signal = run.current?.signal;
     if (!cursor || loaded.loadingMore || loaded.asking || !signal || signal.aborted) return;
+    wanted.current = loaded.rows.length + 1;
     setLoaded((now) => rowsStep(now, { type: "more" }));
     client.view(view, { ...JSON.parse(key), cursor }, { signal }).then(
       (page) => {
@@ -381,6 +459,7 @@ export function useRows(view: string, request: object, skip = false): Rows {
         const next = page.page_info.has_more ? page.page_info.next_cursor : null;
         const rows = page.items as Row[];
         const { total } = page.page_info;
+        wanted.current = loaded.rows.length + rows.length;
         setLoaded((now) => rowsStep(now, { type: "page", rows, cursor: next, total }));
       },
       (error) => signal.aborted || setLoaded((now) => rowsStep(now, { type: "pageFailed", error })),
@@ -397,7 +476,7 @@ export function useRows(view: string, request: object, skip = false): Rows {
     loadingMore: loaded.loadingMore,
     moreError: loaded.moreError,
     more,
-    retry: () => setAgain((n) => n + 1),
+    retry: ask,
   };
 }
 
@@ -478,6 +557,18 @@ export function useAllRows(
 
 // --- Commands -----------------------------------------------------------------------------------
 
+/** Whether the component is still on the screen, for what answers after the user has left. */
+export function useShown() {
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  return shown;
+}
+
 /** What follows a command that went well. A function gets the output, and gives the way. */
 export type After = "stay" | "back" | ((output: Row) => Go | null);
 
@@ -494,16 +585,17 @@ export interface Running {
 type Result = { data: object; invalidates: string[] };
 
 /**
- * Runs a command: one request at a time, then the views it made out of date, then `after`. With
- * `done`, the user is told that it went well: nothing else on the screen may say so.
+ * Runs a command: one request at a time, then the views it made out of date, then `after`. The
+ * user is told that what `name` names went well: nothing else on the screen may say so. When it
+ * failed after they left, they are told that too, with `where`, which also says which row it was.
  */
 export function useCommand(
   command: string,
+  { name, where = name }: { name: string; where?: string },
   after: After = "stay",
   onStay?: () => void,
-  done?: string,
 ): Running {
-  const { client, meta, go, back, refresh, announce } = useUi();
+  const { client, meta, go, back, refresh, announce, report, words } = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const idempotency = meta.commands[command]?.idempotency;
@@ -518,15 +610,9 @@ export function useCommand(
     [client, command, keyed],
   );
   // A command that answers after its screen was left does not move the user.
-  const shown = useRef(true);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-  const then = useRef({ after, onStay, done });
-  then.current = { after, onStay, done };
+  const shown = useShown();
+  const then = useRef({ after, onStay });
+  then.current = { after, onStay };
 
   const follow = async (request: Promise<Result> | null): Promise<boolean> => {
     if (!request) return false;
@@ -535,7 +621,7 @@ export function useCommand(
     try {
       const result = await request;
       refresh(result.invalidates);
-      if (then.current.done) announce(then.current.done);
+      announce(`${words.done}: ${name}`);
       if (!shown.current) return true;
       const { after, onStay } = then.current;
       if (after === "back") back();
@@ -546,9 +632,11 @@ export function useCommand(
       }
       return true;
     } catch (failure) {
-      setError(failure ?? new Error("failed"));
-      // What went well before is not what the user reads now.
-      announce(null);
+      if (shown.current) {
+        setError(failure ?? new Error("failed"));
+        // What went well before is not what the user reads now.
+        announce(null);
+      } else report(where, failure, () => void follow(sender.again()));
       if (errorCode(failure) === "VersionConflict") refresh();
       return false;
     } finally {

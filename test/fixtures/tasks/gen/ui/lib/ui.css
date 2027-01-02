@@ -77,6 +77,10 @@
   outline: 2px solid var(--vui-focus);
   outline-offset: 2px;
 }
+.vui-failures :focus-visible {
+  outline: 2px solid var(--vui-focus);
+  outline-offset: 2px;
+}
 /* A new screen gets the keyboard at its top, so that it is read from there. That is not
    something the user is at: no ring is drawn around the whole screen. The rule names two
    classes, so it wins over the one above wherever it stands. */
@@ -710,6 +714,17 @@
   max-height: 24rem;
   resize: vertical;
 }
+/* A text without a limit, or with line breaks: one line until it has more. */
+.vui-field textarea.vui-open-text {
+  min-height: 0;
+}
+/* What the user should know about the value of a field. */
+.vui-note {
+  color: var(--vui-warning);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 .vui-count {
   align-self: flex-end;
   font-size: 0.85em;
@@ -877,6 +892,30 @@ ul.vui-error {
   order: 1;
 }
 
+/* What failed after the user left the place they asked from: it stays until they close it. */
+.vui-failures {
+  color-scheme: var(--vui-scheme);
+  font-family: var(--vui-font);
+  font-size: var(--vui-size);
+  line-height: 1.45;
+  position: fixed;
+  inset: auto 0 calc(var(--vui-space) * 4.5);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 var(--vui-space);
+  pointer-events: none;
+}
+.vui-failures > .vui-error {
+  box-sizing: border-box;
+  max-width: min(40rem, 100%);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+
 /* That something went well: said at the bottom of the window, above the screens, for a while. */
 .vui-toasts {
   position: fixed;
@@ -920,6 +959,7 @@ ul.vui-error {
   .vui-link,
   .vui-check,
   .vui-field input:not([type="checkbox"], [type="file"]),
+  .vui-field textarea.vui-open-text,
   .vui-field select {
     min-height: var(--vui-target);
   }
@@ -958,6 +998,7 @@ ul.vui-error {
 @media print {
   .vui-header,
   .vui-skip,
+  .vui-failures,
   .vui-toasts,
   .vui-paging,
   .vui-actions,

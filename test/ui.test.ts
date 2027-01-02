@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { act, createElement, type ReactElement, type ReactNode, useState } from "react";
 import { createServer } from "vite";
 import { outOfDate, writeApp } from "../src/cli.ts";
 import { generate } from "../src/generate.ts";
@@ -38,6 +38,7 @@ import {
   sortState,
   tabKey,
   toState,
+  UNREAD,
   WAITING,
   wordsFor,
 } from "../ui-react/core.ts";
@@ -882,6 +883,15 @@ const meta: ServiceMeta = {
       },
     },
     "project.rename": { input: { project_id: uuid, name: text } },
+    "task.edit": {
+      input: {
+        task_id: uuid,
+        expected_version: { type: "int" },
+        title: { type: "string", constraints: { max_len: 200 } },
+        description: { type: "string", nullable: true, optional: true },
+        due_on: { type: "date", nullable: true, optional: true },
+      },
+    },
   },
 };
 const shell = {
@@ -2793,4 +2803,578 @@ test("the look keeps the keyboard in sight, follows light and dark, and fits a n
   );
   // A user who asked for less movement gets none.
   assert.match(block("@media (prefers-reduced-motion: reduce)"), /animation: none !important/);
+});
+
+// --- What the user typed is never lost, and never sent for something else ------------------------
+
+/** A task as a service stores it: an edit is refused when the version is not the newest. */
+function storedTask(first: object = {}) {
+  const row: Record<string, any> = {
+    id: "t1",
+    version: 1,
+    title: "Old title",
+    description: "old text",
+    due_on: "2027-03-04",
+    ...first,
+  };
+  const edit = (input: any) => {
+    if (input.expected_version !== row.version) throw problem("VersionConflict", "Conflict");
+    const { task_id: _, expected_version: __, ...changes } = input;
+    Object.assign(row, changes, { version: row.version + 1 });
+    return { data: {}, invalidates: ["project.get", "task.page"] };
+  };
+  return { row, edit };
+}
+const editTask = (fields: string[], more: object = {}) =>
+  function Edit(row: object) {
+    return h(lib.Form, {
+      command: "task.edit",
+      title: "Edit",
+      fields: fields.map((input) => ({ input, initial: lib.at(row, input) })),
+      values: { task_id: lib.at(row, "id"), expected_version: lib.at(row, "version") },
+      ...more,
+    });
+  };
+/** A detail of one row with a form, and an action beside it that makes the view out of date. */
+const taskScreen = (actions: (row: object) => ReactNode) =>
+  h(
+    "div",
+    null,
+    h(lib.Detail, {
+      view: "project.get",
+      params: { project_id: "p1" },
+      fields: [{ field: "name" }],
+      actions,
+    }),
+    h(lib.Action, { command: "task.touch", label: "Star" }),
+  );
+const openForm = (host: FakeElement, index = 0) =>
+  act(async () => {
+    const fold = all(host, "details")[index]!;
+    fold.open = true;
+    fire(fold, "toggle");
+  });
+const starred = { data: {}, invalidates: ["project.get", "task.page"] };
+
+test("after a conflict, a field the user did not type in shows and sends what the row is now", async () => {
+  const { row, edit } = storedTask();
+  const api = fakeService({
+    view: () => page([{ ...row }]),
+    command: (_, input) => edit(input),
+  });
+  const { host, close } = await show(taskScreen(editTask(["title", "description"])), api.client);
+  await openForm(host);
+  // Someone else changes both fields.
+  Object.assign(row, { title: "Their title", description: "their text", version: 2 });
+  await write(fieldOf(host, "Title"), "My title");
+  await submit(host);
+  await settle();
+  assert.match(textOf(one(host, ".vui-error")), /changed by someone else/);
+  assert.equal(fieldOf(host, "Title").value, "My title");
+  assert.equal(fieldOf(host, "Description").value, "their text");
+  // The user is told what saving the field they typed in will write over.
+  assert.deepEqual(described(fieldOf(host, "Title")), ["Changed meanwhile to: Their title"]);
+  assert.deepEqual(described(fieldOf(host, "Description")), []);
+  await submit(host);
+  await settle();
+  assert.deepEqual([row.title, row.description, row.version], ["My title", "their text", 3]);
+  await close();
+});
+
+test("another action that asks for the row again never makes a form send what was there before", async () => {
+  const { row, edit } = storedTask();
+  const api = fakeService({
+    view: () => page([{ ...row }]),
+    command: (name, input) => (name === "task.edit" ? edit(input) : starred),
+  });
+  const { host, close } = await show(taskScreen(editTask(["title", "description"])), api.client);
+  await openForm(host);
+  await write(fieldOf(host, "Title"), "My title");
+  Object.assign(row, { description: "their text", version: 2 });
+  await press(host, "Star");
+  await settle();
+  assert.deepEqual(described(fieldOf(host, "Title")), []);
+  await submit(host);
+  await settle();
+  assert.deepEqual([row.title, row.description], ["My title", "their text"]);
+  await close();
+});
+
+test("a form that is used again before the row has answered never takes the save before it back", async () => {
+  const { row, edit } = storedTask();
+  let wait: Promise<unknown> | null = null;
+  const api = fakeService({
+    view: async () => {
+      await wait;
+      return page([{ ...row }]);
+    },
+    command: (_, input) => edit(input),
+  });
+  const { host, close } = await show(taskScreen(editTask(["title", "description"])), api.client);
+  await openForm(host);
+  await write(fieldOf(host, "Title"), "Second title");
+  const slow = later();
+  wait = slow.promise;
+  await submit(host);
+  await openForm(host);
+  await write(fieldOf(host, "Description"), "new text");
+  // The row is on its way: the form waits for it, and says so.
+  await submit(host);
+  assert.equal(api.calls.command.length, 1);
+  assert.equal(one(host, "form").getAttribute("aria-busy"), "true");
+  await act(async () => slow.resolve(null));
+  await settle();
+  assert.equal(api.calls.command.length, 2);
+  assert.deepEqual([row.title, row.description, row.version], ["Second title", "new text", 3]);
+  assert.equal(host.querySelector(".vui-error"), null);
+  await close();
+});
+
+test("what was typed for one row is never in the form of another", async () => {
+  const rows = [
+    { id: "t1", version: 1, title: "One" },
+    { id: "t2", version: 1, title: "Two" },
+  ];
+  const api = fakeService({ view: () => page([rows.shift()!]), command: () => starred });
+  const { host, close } = await show(taskScreen(editTask(["title"])), api.client);
+  await openForm(host);
+  await write(fieldOf(host, "Title"), "For one");
+  await press(host, "Star");
+  await settle();
+  await openForm(host);
+  assert.equal(fieldOf(host, "Title").value, "Two");
+  await close();
+});
+
+test("a date that is filled in halfway is an error at the field, and never an empty one", async () => {
+  const { row, edit } = storedTask();
+  const api = fakeService({ view: () => page([{ ...row }]), command: (_, input) => edit(input) });
+  const { host, close } = await show(taskScreen(editTask(["due_on"])), api.client);
+  await openForm(host);
+  const due = fieldOf(host, "Due on") as FakeElement & { validity?: object };
+  const halfway = (bad: boolean) => {
+    due.validity = { badInput: bad };
+  };
+  // The user deletes the day: the browser says "" and that what is there cannot be read.
+  halfway(true);
+  await write(due, "");
+  await submit(host);
+  assert.equal(api.calls.command.length, 0);
+  assert.deepEqual(described(due), ["This is not a valid value."]);
+  // It can be emptied, also in the browser, where the field is not empty yet.
+  let emptied = 0;
+  Object.defineProperty(due, "value", {
+    configurable: true,
+    get: () => "",
+    set: () => {
+      emptied++;
+      halfway(false);
+    },
+  });
+  await press(host, "Clear");
+  assert.equal(emptied, 1);
+  await submit(host);
+  await settle();
+  assert.equal(row.due_on, null);
+  await close();
+});
+
+test("a new date that is filled in halfway is found when the user leaves the field, or sends", async () => {
+  const api = fakeService({});
+  for (const [type, init] of [
+    ["focusout", {}],
+    ["keydown", { key: "Enter" }],
+  ] as const) {
+    const { host, close } = await show(
+      create([{ input: "title", initial: "T" }, { input: "due_on" }, { input: "starts_at" }]),
+      api.client,
+    );
+    // From empty to halfway there is no event for the value: it is "" before and after.
+    for (const label of ["Due on", "Starts at"]) {
+      const field = fieldOf(host, label) as FakeElement & { validity?: object };
+      field.validity = { badInput: true };
+      await act(async () => void fire(field, type, init));
+    }
+    await submit(host);
+    assert.equal(api.calls.command.length, 0);
+    for (const label of ["Due on", "Starts at"]) {
+      assert.deepEqual(described(fieldOf(host, label)), ["This is not a valid value."]);
+    }
+    await close();
+  }
+});
+
+test("a filter with a date that is filled in halfway does not ask the view", () => {
+  const view = { entity: "T", params: { from: { type: "date", optional: true } }, fields: {} };
+  const filters = [{ param: "from" }];
+  assert.deepEqual(listRequest(view, { filters }, { from: UNREAD }).errors, {
+    from: "invalidValue",
+  });
+});
+
+test("a text keeps its line breaks when it is edited", async () => {
+  const { row } = storedTask({ title: "one\ntwo", description: null });
+  const api = fakeService({
+    view: () => page([{ ...row }]),
+    command: () => ({ data: {}, invalidates: [] }),
+  });
+  const { host, close } = await show(taskScreen(editTask(["title", "description"])), api.client);
+  await openForm(host);
+  // The limit of the title is that of one line, and what is stored has two.
+  const title = fieldOf(host, "Title");
+  assert.deepEqual([title.localName, title.value], ["textarea", "one\ntwo"]);
+  // The field is the same one when the user takes the line break away.
+  await write(title, "one two");
+  same(fieldOf(host, "Title"), title);
+  // A text without a limit may always get more lines. It starts as one.
+  const description = fieldOf(host, "Description");
+  assert.deepEqual([description.localName, description.getAttribute("rows")], ["textarea", "1"]);
+  await close();
+
+  // A new title is one line, and so are a filter and a value in a list.
+  const fresh = await show(
+    create([{ input: "title" }, { input: "tags", initial: ["a", "b\nc"] }]),
+    api.client,
+  );
+  assert.equal(fieldOf(fresh.host, "Title").localName, "input");
+  assert.deepEqual(
+    all(one(fresh.host, '[role="group"]'), "input, textarea").map((field) => field.localName),
+    ["input", "textarea"],
+  );
+  await fresh.close();
+});
+
+test("a request is only tried again while the form still holds it", async () => {
+  const answers: unknown[] = [new TypeError("fetch failed"), new TypeError("fetch failed")];
+  const api = fakeService({
+    command: () => {
+      const failure = answers.shift();
+      if (failure) throw failure;
+      return { data: {}, invalidates: [] };
+    },
+  });
+  const { host, close } = await show(create([{ input: "title" }]), api.client);
+  const retries = () => all(host, "button").filter((b) => textOf(b) === "Try again").length;
+  await write(fieldOf(host, "Title"), "helo");
+  await submit(host);
+  assert.equal(retries(), 1);
+  await write(fieldOf(host, "Title"), "hello");
+  // The error is still said, and the button of the form is the one way on.
+  assert.match(textOf(one(host, ".vui-error")), /did not answer/);
+  assert.equal(retries(), 0);
+  // Put back to what was sent, it is the same request again.
+  await write(fieldOf(host, "Title"), "helo");
+  assert.equal(retries(), 1);
+  await write(fieldOf(host, "Title"), "hello");
+  await submit(host);
+  await press(host, "Try again");
+  assert.deepEqual(
+    api.calls.command.map((call) => call.input.title),
+    ["helo", "hello", "hello"],
+  );
+  assert.equal(api.calls.command[1]!.key, api.calls.command[2]!.key);
+  assert.notEqual(api.calls.command[0]!.key, api.calls.command[1]!.key);
+  assert.equal(fieldOf(host, "Title").value, "");
+  await close();
+});
+
+test("what the user types while a command runs is still there when it has gone well", async () => {
+  const answers = [later(), later()];
+  let next = 0;
+  const api = fakeService({ command: () => answers[next++]!.promise });
+  const { host, close } = await show(create([{ input: "title" }, { input: "points" }]), api.client);
+  await write(fieldOf(host, "Title"), "first");
+  await write(fieldOf(host, "Points"), "5");
+  await submit(host);
+  await write(fieldOf(host, "Title"), "second");
+  await act(async () => answers[0]!.resolve({ data: {}, invalidates: [] }));
+  assert.equal(fieldOf(host, "Title").value, "second");
+  // What was sent is done with.
+  assert.equal(fieldOf(host, "Points").value, "3");
+  await submit(host);
+  await act(async () => answers[1]!.resolve({ data: {}, invalidates: [] }));
+  assert.equal(api.calls.command[1]!.input.title, "second");
+  assert.equal(fieldOf(host, "Title").value, "");
+  await close();
+});
+
+test("a form in a row stays open with what was typed while its command ran, also when put back", async () => {
+  const { row, edit } = storedTask();
+  const answer = later();
+  const api = fakeService({
+    view: () => page([{ ...row }]),
+    command: async (_, input) => {
+      await answer.promise;
+      return edit(input);
+    },
+  });
+  const { host, close } = await show(taskScreen(editTask(["title", "description"])), api.client);
+  await openForm(host);
+  await write(fieldOf(host, "Title"), "New title");
+  await submit(host);
+  await write(fieldOf(host, "Title"), "Old title");
+  await act(async () => answer.resolve(null));
+  await settle();
+  assert.equal(row.title, "New title");
+  assert.equal(one(host, "details").open, true);
+  assert.equal(fieldOf(host, "Title").value, "Old title");
+  // It is the user's own save that changed the row, and not someone else.
+  assert.deepEqual(described(fieldOf(host, "Title")), []);
+  await close();
+});
+
+test("a file that is uploaded does not take away what the list got meanwhile", async () => {
+  const upload = later();
+  const api = fakeService({ upload: () => upload.promise });
+  const input = {
+    files: { type: "file", array: true, file: { accept: ["a/b"], max_bytes: 9 } },
+  };
+  const filesMeta = { ...meta, commands: { ...meta.commands, "task.files": { input } } };
+  const form = h(lib.Form, { command: "task.files", fields: [{ input: "files" }] });
+  const { host, close } = await mount(
+    h(Provider, { client: api.client, meta: filesMeta, ui: shell, screens: {} }, form),
+  );
+  await press(host, "Add");
+  const [field] = all(host, "input");
+  await act(async () => {
+    field!.files = [{ name: "a.pdf", size: 1 }];
+    fire(field!, "change");
+  });
+  await press(host, "Add");
+  assert.equal(all(host, ".vui-many-row").length, 2);
+  await act(async () => upload.resolve({ file: "f1", filename: "a.pdf" }));
+  assert.equal(all(host, ".vui-many-row").length, 2);
+  assert.match(textOf(all(host, ".vui-many-row")[0]!), /a\.pdf/);
+  await close();
+});
+
+test("a view that cannot be asked again keeps its rows and the forms in them, with the error", async () => {
+  const { row, edit } = storedTask();
+  let failure: unknown = null;
+  const api = fakeService({
+    view: () => {
+      if (failure) throw failure;
+      return page([{ ...row }]);
+    },
+    command: (name, input) => (name === "task.edit" ? edit(input) : starred),
+  });
+  const form = editTask(["title", "description"]);
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      taskScreen(form),
+      h(lib.List, {
+        view: "task.page",
+        params: { project_id: "p1" },
+        columns: [{ field: "title" }],
+        rowActions: form,
+      }),
+    ),
+    api.client,
+  );
+  await openForm(host, 0);
+  await openForm(host, 1);
+  const fields = all(host, "textarea");
+  assert.equal(fields.length, 2);
+  for (const field of fields) await write(field, "typed");
+  failure = new TypeError("fetch failed");
+  row.title = "Newer";
+  row.version = 2;
+  await press(host, "Star");
+  await settle();
+  assert.deepEqual(all(host, ".vui-error").map(textOf), [
+    "The service did not answer.Try again",
+    "The service did not answer.Try again",
+  ]);
+  assert.deepEqual(
+    all(host, "textarea").map((field) => field.value),
+    ["typed", "typed"],
+  );
+  // The row may be old. Saving asks for it first, and sends nothing when that fails again.
+  await submit(host);
+  await settle();
+  assert.equal(api.calls.command.filter((c) => c.name === "task.edit").length, 0);
+  failure = null;
+  await submit(host);
+  await settle();
+  assert.deepEqual([row.title, row.description, row.version], ["Newer", "typed", 3]);
+
+  // The service says that the caller may not see the rows: then they are gone.
+  failure = problem("Forbidden", "You cannot see this.");
+  await press(host, "Star");
+  await settle();
+  assert.equal(host.querySelector("dl"), null);
+  assert.equal(host.querySelector("table"), null);
+  await close();
+});
+
+test("the rows of another filter never stay when the view fails", async () => {
+  let fails = false;
+  const api = fakeService({
+    view: () => {
+      if (fails) throw new TypeError("fetch failed");
+      return page([{ id: "t1", title: "To do" }]);
+    },
+  });
+  const { host, close } = await show(
+    h(lib.List, {
+      view: "task.list",
+      params: { project_id: "p1" },
+      filters: ["status"],
+      columns: [{ field: "title" }],
+    }),
+    api.client,
+  );
+  fails = true;
+  await write(fieldOf(host, "Status"), "done");
+  await settle(FILTERED);
+  assert.equal(host.querySelector("table"), null);
+  assert.match(textOf(one(host, ".vui-error")), /did not answer/);
+  await close();
+});
+
+test("a list that is asked again keeps as many rows as the user had, in one step", async () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, version: 1, title: `T${i}` }));
+  let failAt: string | null = null;
+  const api = fakeService({
+    view: (_, body) => {
+      const from = Number(body.cursor ?? 0);
+      if (failAt === body.cursor) throw new TypeError("fetch failed");
+      const some = rows.slice(from, from + 2).map((row) => ({ ...row }));
+      return page(some, from + 2 < rows.length ? String(from + 2) : null);
+    },
+    command: () => starred,
+  });
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(lib.List, {
+        view: "task.page",
+        params: { project_id: "p1" },
+        columns: [{ field: "title" }],
+        rowActions: editTask(["title"]),
+      }),
+      h(lib.Action, { command: "task.touch", label: "Star" }),
+    ),
+    api.client,
+  );
+  await press(host, "Show more");
+  await press(host, "Show more");
+  const count = () => all(one(host, "tbody"), "tr").length;
+  assert.equal(count(), 6);
+  await openForm(host, 4);
+  await write(fieldOf(host, "Title"), "typed");
+  const before = api.calls.view.length;
+  rows[0]!.title = "Changed";
+  await press(host, "Star");
+  await settle();
+  assert.equal(count(), 6);
+  assert.equal(api.calls.view.length, before + 3);
+  assert.match(textOf(one(host, "tbody")), /^Changed/);
+  assert.equal(fieldOf(host, "Title").value, "typed");
+
+  // A later page fails: what is shown stays whole, and is not half new.
+  failAt = "2";
+  rows[0]!.title = "Newest";
+  await press(host, "Star");
+  await settle();
+  assert.equal(count(), 6);
+  assert.match(textOf(one(host, "tbody")), /^Changed/);
+  assert.match(textOf(one(host, ".vui-error")), /did not answer/);
+
+  // Another order starts at the first page.
+  failAt = null;
+  await press(host, "Title↕");
+  await settle();
+  assert.equal(count(), 2);
+  await close();
+});
+
+test("a command that fails after the user has left is said, until the user closes it", async () => {
+  const answers = [later(), later(), later()];
+  let next = 0;
+  const api = fakeService({ command: () => answers[next++]!.promise });
+  let leave!: () => void;
+  function Screens() {
+    const [here, setHere] = useState(true);
+    leave = () => setHere(false);
+    return here
+      ? h(
+          "div",
+          null,
+          create([{ input: "title", initial: "T" }], { title: "Comment" }),
+          h(lib.Action, { command: "task.touch", label: "Star" }),
+        )
+      : "Home";
+  }
+  const { host, close } = await show(h(Screens), api.client);
+  await submit(host);
+  await press(host, "Star");
+  await act(async () => leave());
+  assert.equal(host.querySelector('[role="alert"]'), null);
+  await act(async () => answers[0]!.reject(problem("Locked", "The task is locked.")));
+  await act(async () => answers[1]!.reject(new TypeError("fetch failed")));
+  const [refused, silent] = all(host, '[role="alert"]');
+  // The service would answer the same again. A request without an answer can be tried again.
+  assert.equal(textOf(refused!), "Comment: The task is locked.Close");
+  assert.equal(textOf(silent!), "Star: The service did not answer.Try againClose");
+  await press(refused!, "Close");
+  await press(silent!, "Try again");
+  assert.equal(api.calls.command[2]!.key, api.calls.command[1]!.key);
+  assert.equal(host.querySelector('[role="alert"]'), null);
+  await act(async () => answers[2]!.resolve({ data: {}, invalidates: [] }));
+  assert.equal(textOf(one(host, ".vui-toasts")), "Done: Star");
+  await close();
+});
+
+test("a form that waits for its row when the user leaves is not forgotten in silence", async () => {
+  const { row } = storedTask();
+  const slow = later();
+  let asked = 0;
+  const api = fakeService({
+    view: () => (asked++ ? slow.promise : page([{ ...row }])),
+    command: () => starred,
+  });
+  let leave!: () => void;
+  function Screens() {
+    const [here, setHere] = useState(true);
+    leave = () => setHere(false);
+    return here ? taskScreen(editTask(["title"])) : "Home";
+  }
+  const { host, close } = await show(h(Screens), api.client);
+  await openForm(host);
+  await write(fieldOf(host, "Title"), "typed");
+  await press(host, "Star");
+  await submit(host);
+  await act(async () => leave());
+  assert.equal(textOf(one(host, '[role="alert"]')), "Edit: That did not work.Close");
+  await close();
+});
+
+test("a download that fails after the user has left is said", async () => {
+  const reply = later();
+  const api = fakeService({
+    view: () => page([{ id: "t1", attachment: { id: "f1", filename: "plan.pdf" } }]),
+    download: () => reply.promise,
+  });
+  let leave!: () => void;
+  function Screens() {
+    const [here, setHere] = useState(true);
+    leave = () => setHere(false);
+    return here
+      ? h(lib.List, {
+          view: "task.list",
+          params: { project_id: "p1" },
+          columns: [{ field: "attachment" }],
+        })
+      : "Home";
+  }
+  const { host, close } = await show(h(Screens), api.client);
+  await press(host, "plan.pdf");
+  await act(async () => leave());
+  await act(async () => reply.reject(new TypeError("fetch failed")));
+  assert.match(textOf(one(host, '[role="alert"]')), /^plan\.pdf: The service did not answer/);
+  await close();
 });

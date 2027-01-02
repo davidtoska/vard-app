@@ -107,6 +107,10 @@ const WORDS = {
     fileTooLarge: "The file is too large. At most {n}.",
     typed: "{n} of {total} characters",
     cannot: "This cannot be done here: a value is missing.",
+    close: "Close",
+    changedTo: "Changed meanwhile to: {value}",
+    changedToo: "This has been changed meanwhile.",
+    changedAway: "It was not done: someone else had changed it.",
   },
   nb: {
     waiting: "Laster…",
@@ -150,6 +154,10 @@ const WORDS = {
     fileTooLarge: "Filen er for stor. Høyst {n}.",
     typed: "{n} av {total} tegn",
     cannot: "Dette kan ikke gjøres her: en verdi mangler.",
+    close: "Lukk",
+    changedTo: "Endret i mellomtiden til: {value}",
+    changedToo: "Dette er endret i mellomtiden.",
+    changedAway: "Det ble ikke utført: noen andre hadde endret det.",
   },
 };
 
@@ -335,6 +343,12 @@ export interface Uploaded {
   filename: string;
 }
 
+/**
+ * What an input holds when the user has begun on a value that is not whole, such as a date
+ * without its year. The browser says that such a field is empty, and it is not.
+ */
+export const UNREAD = { unread: true } as const;
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A timestamp as a date and time field wants it, in the user's time zone. */
@@ -489,6 +503,7 @@ export function fromState(state: unknown, field: FieldMeta): Sent {
     }
     return { value: list };
   }
+  if (state === UNREAD) return { error: "invalidValue" };
   if (field.type === "bool") return typeof state === "boolean" ? { value: state } : { empty: true };
   if (field.type === "file") return state ? { value: (state as Uploaded).file } : { empty: true };
   const text = typeof state === "string" ? state : "";
@@ -544,9 +559,19 @@ export function needsValue(field: FieldMeta): boolean {
 /** A text that may be longer than this is written in a field of several lines. */
 export const LONG_TEXT = 200;
 
-/** Whether a text is filled in over several lines: its limit is far above one line. */
-export function isLongText(field: FieldMeta): boolean {
-  return field.type === "string" && (field.constraints?.max_len ?? 0) > LONG_TEXT;
+/**
+ * How a text is filled in: `long` over several lines, when its limit is far above one line.
+ * `open` starts as one line and grows: a text without a limit, or one that has line breaks. A
+ * field of one line takes the line breaks out of what it is given. `null` is such a field, and so
+ * is a `short` one, such as a value in a list, until it is given a text with line breaks.
+ */
+export function textShape(field: FieldMeta, state: unknown, short = false): "long" | "open" | null {
+  if (field.type !== "string") return null;
+  const most = field.constraints?.max_len;
+  if (most !== undefined && most > LONG_TEXT) return "long";
+  return (most === undefined && !short) || (typeof state === "string" && /[\r\n]/.test(state))
+    ? "open"
+    : null;
 }
 
 /** An action or a form with a `null` for an input that does not take `null` cannot be used. */
@@ -578,6 +603,70 @@ export function firstOf(field: FieldMeta, given: { initial?: unknown }): First {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// What a form holds is one thing for each input: what the user made of it, or nothing. An input the
+// user has not changed is not held at all. It shows what the row says, now and after every answer,
+// so nothing old can be sent for it. An input the user has changed stays theirs until it is saved.
+
+/** What the user made of one input. */
+export interface Typed {
+  state: unknown;
+  /** What the input held that the user knows of: what they typed over, and what they have sent. */
+  known: readonly unknown[];
+}
+
+/** What each input of a form holds: what the user made of it, or what it starts with. */
+export function shownStates(first: Record<string, First>, typed: Record<string, Typed>): Row {
+  return Object.fromEntries(
+    Object.entries(first).map(([name, { state }]) => [
+      name,
+      Object.hasOwn(typed, name) ? typed[name]!.state : state,
+    ]),
+  );
+}
+
+const without = (typed: Record<string, Typed>, name: string) => {
+  const { [name]: _, ...rest } = typed;
+  return rest;
+};
+
+/**
+ * The user changed an input. One that is put back to what it started with is not changed any
+ * more, except while a command runs: what the row holds is then about to be something else.
+ */
+export function typeOver(
+  typed: Record<string, Typed>,
+  name: string,
+  state: unknown,
+  first: First | undefined,
+  running = false,
+): Record<string, Typed> {
+  if (!running && same(state, first?.state)) return without(typed, name);
+  const known = Object.hasOwn(typed, name) ? typed[name]!.known : [first?.state];
+  return { ...typed, [name]: { state, known } };
+}
+
+/** What is still the user's after the command that sent `sent` went well: what came after it. */
+export function afterSave(
+  typed: Record<string, Typed>,
+  sent: Row,
+  first: Record<string, First>,
+): Record<string, Typed> {
+  const kept: Record<string, Typed> = {};
+  for (const [name, { state, known }] of Object.entries(typed)) {
+    const from = Object.hasOwn(first, name) ? first[name] : undefined;
+    // An input that does not follow a row, and is as it starts, is done with.
+    const asNew = !from?.initial && same(state, from?.state);
+    if (!same(state, sent[name]) && !asNew) kept[name] = { state, known: [...known, sent[name]] };
+  }
+  return kept;
+}
+
+/** Whether the row got another value for an input after the user began to change it. */
+export function changedUnder(typed: Typed | undefined, first: First | undefined): boolean {
+  if (!typed || !first?.initial || same(typed.state, first.state)) return false;
+  return !typed.known.some((state) => same(state, first.state));
+}
 
 /** A time that nobody changed is sent back exactly as it was, whatever form it had. */
 function untouched(state: unknown, field: FieldMeta, first: First | undefined): boolean {
@@ -766,6 +855,7 @@ export interface Loaded {
   cursor: string | null;
   /** How many rows the view has in all, when it said so. */
   total: number | null;
+  /** Why the view could not be read. With rows, why it could not be asked again. */
   error: unknown;
   /** The view is asked again, and the rows shown are from the answer before. */
   asking: boolean;
@@ -788,10 +878,19 @@ export const WAITING: Loaded = {
 export type RowsEvent =
   | { type: "ask" }
   | { type: "answer"; rows: Row[]; cursor: string | null; total?: number | null }
-  | { type: "failed"; error: unknown }
+  /** With `keep`, the rows that are shown are still the right ones, and stay. See `keepsRows`. */
+  | { type: "failed"; error: unknown; keep?: boolean }
   | { type: "more" }
   | { type: "page"; rows: Row[]; cursor: string | null; total?: number | null }
   | { type: "pageFailed"; error: unknown };
+
+/**
+ * Whether what was read before may still be shown after this error. Not when the service says that
+ * the caller may not see it, or that it is not there.
+ */
+export function keepsRows(error: unknown): boolean {
+  return !["Unauthorized", "Forbidden", "NotFound"].includes(errorCode(error) ?? "");
+}
 
 /** What a view is after something happened. */
 export function rowsStep(now: Loaded, event: RowsEvent): Loaded {
@@ -799,7 +898,7 @@ export function rowsStep(now: Loaded, event: RowsEvent): Loaded {
     case "ask":
       // The rows that are shown stay until the answer is there. An error does not.
       if (now.state === "rows" || now.state === "empty") {
-        return { ...now, asking: true, loadingMore: false, moreError: null };
+        return { ...now, asking: true, error: null, loadingMore: false, moreError: null };
       }
       return WAITING;
     case "answer": {
@@ -808,6 +907,11 @@ export function rowsStep(now: Loaded, event: RowsEvent): Loaded {
       return { ...WAITING, state, rows: event.rows, cursor: event.cursor, total };
     }
     case "failed":
+      // The forms in the rows hold what the user has typed.
+      if (event.keep && now.state === "rows") {
+        const error = event.error ?? new Error("failed");
+        return { ...now, asking: false, loadingMore: false, error };
+      }
       return { ...WAITING, state: "error", error: event.error ?? new Error("failed") };
     case "more":
       return { ...now, loadingMore: true, moreError: null };

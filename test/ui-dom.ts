@@ -124,6 +124,14 @@ export class FakeElement extends FakeNode {
   get id(): string {
     return this.getAttribute("id") ?? "";
   }
+  /** What a text field of several lines starts with is the text inside it. */
+  get defaultValue(): string {
+    return this.localName === "textarea" ? this.textContent : (this.getAttribute("value") ?? "");
+  }
+  set defaultValue(value: string) {
+    if (this.localName === "textarea") this.textContent = value;
+    else this.setAttribute("value", value);
+  }
   get disabled(): boolean {
     return this.hasAttribute("disabled");
   }
@@ -269,6 +277,9 @@ export class FakeDocument extends FakeNode {
     node.ownerDocument = this;
     node.nodeValue = text;
     return node;
+  }
+  querySelector<T = FakeElement>(selector: string): T | null {
+    return this.documentElement.querySelector<T>(selector);
   }
   getElementById(id: string): FakeElement | null {
     return this.documentElement.elements.find((element) => element.id === id) ?? null;
