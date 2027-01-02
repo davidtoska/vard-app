@@ -647,15 +647,74 @@
 .vui-stick-column thead tr > :first-child {
   z-index: 3;
 }
+/* The boxes to tick stay too, and the first column beside them. */
+.vui-stick-column.vui-has-lead tr > .vui-lead {
+  box-shadow: none;
+}
+.vui-stick-column.vui-has-lead tr > .vui-lead + * {
+  position: sticky;
+  left: var(--vui-lead);
+  z-index: 1;
+  background: var(--vui-surface);
+  box-shadow: inset -1px 0 var(--vui-border);
+}
+.vui-stick-column.vui-has-lead thead tr > .vui-lead + * {
+  z-index: 3;
+}
 .vui-stick-column tbody tr.vui-opens:hover > :first-child {
   background: linear-gradient(var(--vui-hover), var(--vui-hover)), var(--vui-surface);
+}
+
+/* What is before the first column: a box to tick, and the button that folds out more. */
+.vui-has-lead {
+  --vui-lead: 2.9rem;
+}
+.vui-has-lead.vui-wide-lead {
+  --vui-lead: 5.2rem;
+}
+.vui-table .vui-lead {
+  box-sizing: border-box;
+  width: var(--vui-lead);
+  min-width: var(--vui-lead);
+  max-width: var(--vui-lead);
+  white-space: nowrap;
+}
+.vui-pick {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.vui-pick > input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--vui-primary);
+}
+.vui-lead > .vui-unfolds {
+  vertical-align: middle;
+}
+.vui-lead > .vui-pick + .vui-unfolds {
+  margin-left: 0.5rem;
+}
+.vui-unfolds > .vui-icon {
+  transition: transform 0.15s;
+}
+.vui-unfolds[aria-expanded="true"] > .vui-icon {
+  transform: rotate(90deg);
+}
+.vui-table tr[data-chosen] > td {
+  background: color-mix(in srgb, var(--vui-primary) 9%, var(--vui-surface));
+}
+.vui-table tr.vui-fold > td {
+  background: var(--vui-hover);
+  white-space: normal;
 }
 
 /* A table as cards: when the document asks for it, and on a narrow screen. The names of the
    columns are with each value then. What is left of the head is what the rows can be ordered by,
    on a line above them. */
-.vui-table.vui-cards thead:not(:has(.vui-sort)),
-.vui-table.vui-cards thead th:not(:has(.vui-sort)) {
+.vui-table.vui-cards thead:not(:has(.vui-sort)):not(:has(.vui-pick)),
+.vui-table.vui-cards thead th:not(:has(.vui-sort)):not(:has(.vui-pick)) {
   display: none;
 }
 .vui-table.vui-cards thead,
@@ -712,6 +771,21 @@
   position: static;
   box-shadow: none;
 }
+.vui-table.vui-cards td.vui-lead {
+  justify-content: flex-start;
+}
+.vui-table.vui-cards.vui-has-lead tr > .vui-lead + * {
+  position: static;
+  box-shadow: none;
+}
+.vui-table.vui-cards .vui-lead {
+  min-width: 0;
+}
+.vui-table.vui-cards tr.vui-fold > td {
+  display: block;
+  padding: 0.5rem;
+  text-align: left;
+}
 .vui-table.vui-cards caption,
 .vui-table.vui-cards tfoot,
 .vui-table.vui-cards tfoot th {
@@ -737,8 +811,8 @@
   .vui-table thead th {
     display: block;
   }
-  .vui-table thead:not(:has(.vui-sort)),
-  .vui-table thead th:not(:has(.vui-sort)) {
+  .vui-table thead:not(:has(.vui-sort)):not(:has(.vui-pick)),
+  .vui-table thead th:not(:has(.vui-sort)):not(:has(.vui-pick)) {
     display: none;
   }
   .vui-table thead > tr {
@@ -790,6 +864,21 @@
   .vui-stick-column tr > :first-child {
     position: static;
     box-shadow: none;
+  }
+  .vui-table td.vui-lead {
+    justify-content: flex-start;
+  }
+  .vui-table .vui-lead {
+    min-width: 0;
+  }
+  .vui-stick-column.vui-has-lead tr > .vui-lead + * {
+    position: static;
+    box-shadow: none;
+  }
+  .vui-table tr.vui-fold > td {
+    display: block;
+    padding: 0.5rem;
+    text-align: left;
   }
   .vui-table caption {
     display: block;
@@ -901,7 +990,7 @@
   content: " *";
   color: var(--vui-danger);
 }
-.vui-field input:not([type="checkbox"], [type="file"]),
+.vui-field input:not([type="checkbox"], [type="radio"], [type="file"]),
 .vui-field select,
 .vui-field textarea {
   width: 100%;
@@ -978,6 +1067,10 @@
   transform: rotate(45deg);
   opacity: 0.7;
   pointer-events: none;
+}
+/* There is nothing to open where the value can only be read. */
+.vui-combobox:has(> input:read-only:not(:disabled))::after {
+  content: none;
 }
 .vui-choices {
   position: fixed;
@@ -1100,6 +1193,9 @@
 }
 .vui-check > input {
   flex: none;
+}
+.vui-check > input:disabled ~ span {
+  color: var(--vui-muted);
 }
 .vui-check > span:last-child {
   min-width: 0;
@@ -1855,6 +1951,542 @@ div.vui-divider::after {
 }
 
 /* Where the user points with a finger, what can be pressed is large enough to hit. */
+/* Fields written by hand. What is read only is part of the page, and not something to fill in. */
+.vui-field :is(input, textarea):read-only:not(:disabled):not([type="checkbox"], [type="radio"], [type="file"]) {
+  border-style: dashed;
+  background: transparent;
+}
+.vui-choice-help {
+  display: block;
+  font-size: 0.9em;
+}
+.vui-check > input[aria-readonly="true"],
+[aria-readonly="true"] .vui-check > input {
+  opacity: 0.7;
+}
+.vui-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.vui-search > .vui-icon {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--vui-muted);
+  pointer-events: none;
+}
+.vui-field .vui-search > input {
+  padding-left: 2.1rem;
+  padding-right: 2.2rem;
+  appearance: none;
+}
+.vui-search > input::-webkit-search-cancel-button {
+  display: none;
+}
+.vui-search > button {
+  position: absolute;
+  right: 0.35rem;
+  display: inline-flex;
+  padding: 0.35rem;
+  border: 0;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-muted);
+  cursor: pointer;
+}
+.vui-search > button:hover {
+  background: var(--vui-hover);
+  color: var(--vui-text);
+}
+/* One of a few, beside each other. They go below each other where there is no room. */
+.vui-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  overflow: hidden;
+}
+.vui-field > .vui-segments {
+  align-self: flex-start;
+}
+.vui-segment {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.45rem 0.8rem;
+  box-shadow: 1px 1px 0 0 var(--vui-border);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vui-segment > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: inherit;
+}
+.vui-field .vui-segment > input,
+.vui-segment > input {
+  opacity: 0;
+}
+.vui-segment:hover {
+  background: var(--vui-hover);
+}
+.vui-segment:has(:checked) {
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+  font-weight: 600;
+}
+.vui-segment:has(:disabled) {
+  cursor: not-allowed;
+}
+.vui-segment:has(:disabled) > span {
+  opacity: 0.6;
+}
+.vui-segment:has(:focus-visible) {
+  outline: 2px solid var(--vui-focus);
+  outline-offset: -4px;
+}
+.vui-segment:has(:checked:focus-visible) {
+  outline-color: var(--vui-on-primary);
+}
+
+/* A switch has the look of one, so that it is not taken for a box that is sent with a form. */
+.vui-switch[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 2.2rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid var(--vui-field-border);
+  border-radius: 1rem;
+  background: var(--vui-surface);
+  cursor: pointer;
+}
+.vui-switch[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.15rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--vui-field-border);
+  transform: translateY(-50%);
+  transition: left 0.12s;
+}
+.vui-switch[role="switch"]:checked {
+  border-color: var(--vui-primary);
+  background: var(--vui-primary);
+}
+.vui-switch[role="switch"]:checked::before {
+  left: calc(100% - 0.95rem);
+  background: var(--vui-on-primary);
+}
+.vui-switch[role="switch"]:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+.vui-switch[role="switch"]:disabled {
+  opacity: 0.5;
+}
+/* The colours are the user's own, and a background is not drawn: the knob is a border then. */
+@media (forced-colors: active) {
+  .vui-switch[role="switch"]::before {
+    box-sizing: border-box;
+    border: 0.4rem solid ButtonText;
+  }
+}
+
+/* A field with a button at its end, and the calendar it opens. */
+.vui-with-button {
+  display: flex;
+  flex: 1;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.vui-with-button > input {
+  flex: 1;
+  min-width: 0;
+}
+.vui-with-button .vui-icon-button,
+.vui-range .vui-icon-button {
+  min-height: 100%;
+}
+.vui-days {
+  width: max-content;
+  max-width: 100%;
+}
+.vui-days-head {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.vui-days-head > strong {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.vui-days-head [aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.vui-days table {
+  margin: 0.35rem 0;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+.vui-days :is(th, td) {
+  position: relative;
+  padding: 0;
+  text-align: center;
+}
+.vui-days th {
+  min-width: 1.9rem;
+  color: var(--vui-muted);
+  font-size: 0.8em;
+  font-weight: 500;
+}
+.vui-days tbody th {
+  padding-right: 0.25rem;
+}
+.vui-day {
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--vui-radius);
+  background: none;
+  color: var(--vui-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vui-day:hover {
+  background: var(--vui-hover);
+}
+.vui-day[aria-current="date"] {
+  border-color: var(--vui-primary);
+  font-weight: 700;
+}
+.vui-day[aria-disabled="true"],
+.vui-day:disabled {
+  color: var(--vui-muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+/* What is between the two ends of a range has a lighter colour. */
+.vui-day.vui-chosen {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--vui-primary) 16%, var(--vui-surface));
+}
+.vui-days td:not(:has(.vui-first, .vui-last)) > .vui-day.vui-chosen:not(.vui-between),
+.vui-day.vui-first,
+.vui-day.vui-last {
+  background: var(--vui-primary);
+  color: var(--vui-on-primary);
+  font-weight: 700;
+}
+.vui-days td > .vui-day.vui-chosen:not(.vui-first, .vui-last, .vui-between) {
+  border-radius: var(--vui-radius);
+}
+.vui-day.vui-first {
+  border-radius: var(--vui-radius) 0 0 var(--vui-radius);
+}
+.vui-day.vui-last {
+  border-radius: 0 var(--vui-radius) var(--vui-radius) 0;
+}
+/* A day that is read only is not one that is closed. */
+[aria-readonly="true"] .vui-day:not(.vui-closed-day) {
+  color: inherit;
+  text-decoration: none;
+}
+[aria-readonly="true"] .vui-day.vui-chosen:not(.vui-between) {
+  color: var(--vui-on-primary);
+}
+.vui-calendar {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+}
+.vui-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+.vui-range-end {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  min-width: 0;
+}
+.vui-range-end > label {
+  font-size: 0.85em;
+}
+.vui-range-step {
+  margin: 0 0 0.35rem;
+  font-size: 0.9em;
+}
+
+/* files */
+.vui-file-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.vui-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border: 2px dashed var(--vui-field-border);
+  border-radius: var(--vui-radius);
+}
+.vui-drop > input {
+  max-width: 100%;
+}
+.vui-drop.vui-over {
+  border-color: var(--vui-primary);
+  background: color-mix(in srgb, var(--vui-primary) 9%, transparent);
+}
+.vui-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-files > li[data-state="failed"] {
+  border-color: var(--vui-danger);
+}
+.vui-file-name {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-file-name > .vui-muted {
+  font-size: 0.85em;
+}
+
+/* what is around the fields of a form */
+.vui-form-layout {
+  width: 100%;
+}
+.vui-form-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: calc(var(--vui-space) * 0.75);
+  width: 100%;
+}
+.vui-form-fields.vui-columns-2 {
+  grid-template-columns: repeat(auto-fit, minmax(min(max(14rem, 34%), 100%), 1fr));
+}
+.vui-form-fields.vui-columns-3,
+.vui-form-fields.vui-beside {
+  grid-template-columns: repeat(auto-fit, minmax(min(max(10rem, 26%), 100%), 1fr));
+}
+.vui-form-fields > :is(.vui-field-group, .vui-summary) {
+  grid-column: 1 / -1;
+}
+.vui-field-group {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: calc(var(--vui-space) * 0.75);
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-field-group > legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vui-field-group > p {
+  margin: 0 0 0.5rem;
+}
+.vui-summary {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.vui-summary > ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+}
+.vui-summary a {
+  color: inherit;
+}
+
+/* what is set of the filters */
+.vui-filter-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+.vui-filter-bar > .vui-filters {
+  width: 100%;
+}
+.vui-set-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+/* many rows */
+.vui-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.vui-table-tools > .vui-muted {
+  font-size: 0.9em;
+}
+.vui-many-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+}
+.vui-many-bar[data-chosen] {
+  border-color: var(--vui-primary);
+}
+.vui-many-bar p {
+  margin: 0;
+  font-size: 0.9em;
+}
+.vui-many-bar p.vui-well {
+  color: var(--vui-success);
+}
+.vui-many-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.vui-many-run {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.vui-many-run > .vui-progress {
+  flex: 1;
+  min-width: 0;
+}
+.vui-adjust {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.vui-adjust > ul {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-adjust li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.vui-adjust li > .vui-check {
+  flex: 1;
+  min-width: 0;
+}
+.vui-adjust p {
+  margin: 0;
+}
+.vui-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem var(--vui-space);
+  font-size: 0.95em;
+}
+.vui-pages > nav,
+.vui-pages > nav > ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-page-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vui-page-size > select {
+  padding: 0.3rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+}
+.vui-copy-failed {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.vui-copy-failed > input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--vui-field-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+
 @media (pointer: coarse) {
   .vui-button,
   .vui-button.vui-small,
@@ -1870,7 +2502,7 @@ div.vui-divider::after {
   .vui-unfold,
   .vui-tag > button,
   .vui-menu-item,
-  .vui-field input:not([type="checkbox"], [type="file"]),
+  .vui-field input:not([type="checkbox"], [type="radio"], [type="file"]),
   .vui-field textarea.vui-open-text,
   .vui-field select {
     min-height: var(--vui-target);
@@ -1893,6 +2525,9 @@ div.vui-divider::after {
   .vui-check input {
     width: 1.5rem;
     height: 1.5rem;
+  }
+  .vui-switch[role="switch"] {
+    width: 2.6rem;
   }
 }
 
@@ -1936,7 +2571,18 @@ div.vui-divider::after {
   .vui-adding,
   .vui-options .vui-button-group,
   .vui-choice-set > .vui-button,
-  .vui-filters {
+  .vui-filters,
+  .vui-filter-bar,
+  .vui-table-tools,
+  .vui-many-bar,
+  .vui-lead,
+  .vui-pages > nav,
+  .vui-page-size,
+  .vui-copy,
+  .vui-with-button > .vui-has-tooltip,
+  .vui-range > .vui-has-tooltip,
+  .vui-search > button,
+  .vui-drop {
     display: none;
   }
   .vui-scroll {

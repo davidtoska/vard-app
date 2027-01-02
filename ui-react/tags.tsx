@@ -13,7 +13,7 @@ import {
 } from "react";
 import { Dot } from "./badges.tsx";
 import { button, Icon, useBase } from "./base.tsx";
-import { AS_TYPED, type Choice, type Choices, Combobox, TYPED } from "./combobox.tsx";
+import { AS_TYPED, type Choice, type Choices, ComboInput, TYPED } from "./combobox.tsx";
 import {
   type FieldMeta,
   fill,
@@ -29,6 +29,7 @@ import {
   tabKey,
   wrongItem,
 } from "./core.ts";
+import { FieldFrame } from "./frame.tsx";
 
 // --- The values that are there ------------------------------------------------------------------
 
@@ -42,7 +43,7 @@ interface Tag {
  * The values, each with a button that removes it. They are one stop for Tab: the arrow keys, Home
  * and End move between them, and Delete and Backspace remove one.
  */
-function Tags(props: {
+export function Tags(props: {
   tags: readonly Tag[];
   list: RefObject<HTMLUListElement | null>;
   onRemove(index: number): void;
@@ -50,6 +51,8 @@ function Tags(props: {
   toField(): void;
   disabled?: boolean;
   labelledBy?: string;
+  /** The values come from no one field: the keyboard stays at them while there are any. */
+  stays?: boolean;
 }) {
   const { words } = useBase();
   const { tags, list, toField } = props;
@@ -72,7 +75,7 @@ function Tags(props: {
       props.onRemove(index);
       return;
     }
-    if (event.key === "ArrowRight" && index === tags.length - 1) {
+    if (event.key === "ArrowRight" && index === tags.length - 1 && !props.stays) {
       event.preventDefault();
       toField();
       return;
@@ -103,8 +106,9 @@ function Tags(props: {
             onFocus={() => setStop(index)}
             onKeyDown={(event) => onKey(event, index)}
             onClick={() => {
+              if (props.stays) next.current = index;
               props.onRemove(index);
-              toField();
+              if (!props.stays) toField();
             }}
           >
             <Icon name="close" />
@@ -351,7 +355,7 @@ export function Picking(props: PickingProps) {
           props.onChange(now.filter((_, at) => at !== index));
         }}
       />
-      <Combobox
+      <ComboInput
         id={`${id}-search`}
         shared={shared}
         found={found}
@@ -407,33 +411,17 @@ export function Labelled(props: {
 }) {
   const { t } = useBase();
   const id = useId();
-  const { help, errors = [] } = props;
-  const described = [help ? `${id}-help` : "", errors.length ? `${id}-error` : ""];
   return (
-    <div className="vui-field">
-      <span id={`${id}-label`} className="vui-label">
-        {t(props.label)}
-      </span>
-      {props.children({
-        id,
-        labelledBy: `${id}-label`,
-        describedBy: described.filter(Boolean).join(" ") || undefined,
-        invalid: errors.length > 0,
-        disabled: props.disabled,
-      })}
-      {help !== undefined && (
-        <span id={`${id}-help`} className="vui-muted">
-          {t(help)}
-        </span>
-      )}
-      {errors.length > 0 && (
-        <span id={`${id}-error`} className="vui-field-error" role="alert">
-          {errors.map((message, index) => (
-            <span key={`${index} ${message}`}>{message}</span>
-          ))}
-        </span>
-      )}
-    </div>
+    <FieldFrame
+      id={id}
+      label={t(props.label)}
+      help={props.help === undefined ? undefined : t(props.help)}
+      errors={props.errors}
+      several
+      announce
+    >
+      {(names) => props.children({ ...names, disabled: props.disabled })}
+    </FieldFrame>
   );
 }
 

@@ -54,6 +54,8 @@ import {
   VardUi,
 } from "../../ui-react/components.tsx";
 import { Provider, useUi } from "../../ui-react/context.tsx";
+import { inputEntries } from "./inputs.tsx";
+import { manyEntries } from "./many.tsx";
 import { kinds, madeUpClient, meta, ui, type Who } from "./service.ts";
 
 export interface Entry {
@@ -443,6 +445,8 @@ function Colour({ first = null, errors }: { first?: string | null; errors?: stri
 }
 
 export const entries: Entry[] = [
+  ...inputEntries,
+  ...manyEntries,
   {
     name: "button",
     of: ["Button"],
@@ -885,6 +889,18 @@ export const entries: Entry[] = [
               />
             </>
           )}
+        />
+      ),
+      "several filters": (
+        <List
+          view="task.many"
+          filters={[
+            { param: "status", initial: ["todo", "doing"] },
+            "owner",
+            { param: "from", label: { en: "Due from", nb: "Frist fra" } },
+            "urgent",
+          ]}
+          columns={few}
         />
       ),
       cards: <List view="task.list" columns={few} layout="cards" density="compact" />,

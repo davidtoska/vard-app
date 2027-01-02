@@ -3,18 +3,16 @@
 import {
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
-import { type Go, offered, type Text, textIn } from "./core.ts";
+import { type Go, offered, type Text } from "./core.ts";
 import { ICONS, type IconName } from "./icons.ts";
 import { useTopDialog } from "./layers.ts";
-import { type Words, type WordsByLanguage, wordsFor } from "./words.ts";
+import type { Leaving } from "./leaving.ts";
+import type { Words } from "./words.ts";
 
 // --- Small parts that the others are made of ----------------------------------------------------
 
@@ -31,7 +29,7 @@ export const button = (emphasis: Emphasis = "normal", small = false, label = "")
   `vui-button vui-${emphasis}${small ? " vui-small" : ""}${wraps(label, 32)}`;
 
 /** A drawing of one line, for the eye only: what it stands for is said in words beside it. */
-function Drawing({ path }: { path: string }) {
+export function Drawing({ path }: { path: string }) {
   return (
     <svg className="vui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d={path} />
@@ -82,6 +80,12 @@ export const inRow = (label: string, row: string) => (row ? `${label}: ${row}` :
 
 /** Whether a way is shown: one that lacks a value, or leads where the user cannot go, is not. */
 export const Ways = createContext<(to: Go) => boolean>(offered);
+
+/**
+ * The day it is at the service, such as "2027-01-15", or `null` when nobody has said. The machine of
+ * the user may have another day, and is never asked.
+ */
+export const Today = createContext<() => string | null>(() => null);
 
 /** Inside a link there can be no button. */
 export const InAnchor = createContext(false);
@@ -252,6 +256,8 @@ export interface Base {
   notices: Notices;
   /** Tells the user something. What is returned takes it away again. */
   notify(notice: Notice): () => void;
+  /** What is lost when the user leaves the screen. */
+  leaving: Leaving;
 }
 
 export const BaseContext = createContext<Base | null>(null);
@@ -270,49 +276,4 @@ export function useBase(): Base {
  */
 export function useNotify(): (notice: Notice) => () => void {
   return useBase().notify;
-}
-
-export interface UiBaseProps {
-  /** The language of the components' own words, and of a text in several languages. */
-  language?: string;
-  /** Words for a language that the components do not have, or other ones than theirs. */
-  words?: WordsByLanguage;
-  children: ReactNode;
-}
-
-/** The base without an element around the children, for <VardUi>, which has its own. */
-export function BaseProvider(props: UiBaseProps & { languages?: readonly string[] }) {
-  const { language = "en", words: own, languages } = props;
-  const [notices] = useState(() => new Notices());
-  const notify = useCallback((notice: Notice) => notices.add(notice), [notices]);
-  const base = useMemo<Base>(
-    () => ({
-      language,
-      words: wordsFor(language, own),
-      t: (text) => textIn(text, language, languages ?? [language]),
-      notices,
-      notify,
-    }),
-    [language, own, languages, notices, notify],
-  );
-  return (
-    <BaseContext.Provider value={base}>
-      {props.children}
-      <NoticePlace />
-    </BaseContext.Provider>
-  );
-}
-
-/**
- * What the components need when there is no service: a page that reads and sends nothing can use
- * them inside this. <VardUi> has it already. What shows a view or runs a command needs <VardUi>.
- */
-export function UiBase({ children, ...props }: UiBaseProps) {
-  return (
-    <BaseProvider {...props}>
-      <div className="vui-app" lang={props.language ?? "en"}>
-        {children}
-      </div>
-    </BaseProvider>
-  );
 }

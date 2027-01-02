@@ -10,11 +10,10 @@ import {
   useContext,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import { button, InAnchor, InRow, inRow, RowName } from "./base.tsx";
+import { button, Drawing, InAnchor, InRow, inRow, RowName } from "./base.tsx";
 import { Skeleton } from "./basic.tsx";
 import { Around, type Rows, useAround, useRows, useUi } from "./context.tsx";
 import {
@@ -27,7 +26,6 @@ import {
   type Go,
   groupFields,
   holdsNothing,
-  nextSort,
   type Row,
   rowKey,
   type Sort,
@@ -47,16 +45,7 @@ import {
   useKeepsKeyboard,
 } from "./rights.tsx";
 import { type InMenu, InRowMenu } from "./row-menu.ts";
-import {
-  looksOf,
-  metaOf,
-  NotShown,
-  type Shown,
-  useLabel,
-  useView,
-  Value,
-  Waiting,
-} from "./values.tsx";
+import { looksOf, NotShown, type Shown, useLabel, useView, Value, Waiting } from "./values.tsx";
 
 /** A column of a table: the field it shows, and how when the value alone is not enough. */
 export interface Column<R extends object = Row> extends Shown {
@@ -64,6 +53,8 @@ export interface Column<R extends object = Row> extends Shown {
   type?: FieldMeta | string;
   /** What is shown in the cell instead of the value. */
   cell?: (row: R) => ReactNode;
+  /** The same as `cell` in words, for a file with the rows. Without it, the file has the value. */
+  text?: (row: R) => string;
 }
 
 /** Totals that the page has: for each column, or `undefined` for one the caller may not read. */
@@ -90,7 +81,7 @@ export interface TotalView {
 
 export type Totals = TotalValues | TotalView;
 
-interface TableLook {
+export interface TableLook {
   layout?: "table" | "cards";
   density?: "normal" | "compact";
   /** What the table is called, above it. */
@@ -99,6 +90,16 @@ interface TableLook {
   stickyHead?: boolean;
   /** The first column stays while the others are scrolled sideways. */
   stickyColumn?: boolean;
+}
+
+/** The rows the user chooses, for what is done with several at once. */
+export interface Picks {
+  keys: ReadonlySet<string>;
+  /** What names a row among the chosen ones. A row without a name of its own cannot be chosen. */
+  keyOf(row: Row): string | null;
+  onPick(rows: readonly Row[], on: boolean): void;
+  /** Something is being done with them. */
+  busy: boolean;
 }
 
 interface TableProps extends TableLook {
@@ -121,6 +122,9 @@ interface TableProps extends TableLook {
   /** The rows, for the one that moves the keyboard to a row. */
   body?: RefObject<HTMLTableSectionElement | null>;
   totals?: Totals;
+  picks?: Picks;
+  /** More about a row, below it, when the user folds it out. */
+  details?: (row: Row) => ReactNode;
   /** The params of the rows, to know whether the totals are of the same ones. */
   params?: Record<string, unknown>;
 }
@@ -148,7 +152,7 @@ function isNumber(field: FieldMeta | undefined): boolean {
 const SORT_MARK = { ascending: "↑", descending: "↓", none: "↕" } as const;
 
 /** What a row is called: its first value that is a text of its own, and not a file or an option. */
-function nameOf(
+export function nameOf(
   meta: ViewMeta | undefined,
   row: Row,
   columns: readonly Shown[],
@@ -282,6 +286,33 @@ function useTotals(totals: Totals | undefined, params: Record<string, unknown> |
   return { lines, meta, label, found, follows };
 }
 
+// --- What is before the first column --------------------------------------------------------------
+
+/** Chooses every row that is shown, and says with a line when only some of them are chosen. */
+function PickAll({ picks, rows }: { picks: Picks; rows: readonly Row[] }) {
+  const { words } = useUi();
+  const box = useRef<HTMLInputElement>(null);
+  const can = rows.filter((row) => picks.keyOf(row) !== null);
+  const chosen = can.filter((row) => picks.keys.has(picks.keyOf(row)!)).length;
+  const some = chosen > 0 && chosen < can.length;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = some;
+  }, [some]);
+  return (
+    <label className="vui-pick">
+      <input
+        ref={box}
+        type="checkbox"
+        aria-disabled={picks.busy || undefined}
+        disabled={can.length === 0}
+        checked={can.length > 0 && chosen === can.length}
+        onChange={() => !picks.busy && picks.onPick(can, chosen < can.length)}
+      />
+      <span className="vui-hidden">{words.chooseShown}</span>
+    </label>
+  );
+}
+
 // --- The table ----------------------------------------------------------------------------------
 
 /** Rows as a table: a column for each field, and the label of the column with each value. */
@@ -296,6 +327,24 @@ export function Table(props: TableProps) {
     (column) => column.cell || props.rows.some((row) => at(row, column.field) !== undefined),
   );
   const totals = useTotals(props.totals, props.params);
+  const { picks, details } = props;
+  const leads = picks !== undefined || details !== undefined;
+  const width = columns.length + (props.rowActions ? 1 : 0) + (leads ? 1 : 0);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const unfold = (key: string) =>
+    setUnfolded((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const look = [
+    "vui-table",
+    `vui-${layout}`,
+    `vui-${density}`,
+    props.stickyColumn && "vui-stick-column",
+    leads && "vui-has-lead",
+    picks && details && "vui-wide-lead",
+  ];
   // A click anywhere in a row opens it. The keyboard has the link in the row, and a click on a
   // button, a link or a field of the row is not a click on the row.
   const follow = (event: MouseEvent, to: Go) => {
@@ -341,7 +390,7 @@ export function Table(props: TableProps) {
   const table = (
     <table
       {...PART.table}
-      className={`vui-table vui-${layout} vui-${density}${props.stickyColumn ? " vui-stick-column" : ""}`}
+      className={look.filter(Boolean).join(" ")}
       aria-busy={props.busy || undefined}
       aria-labelledby={named}
       aria-describedby={note}
@@ -349,6 +398,15 @@ export function Table(props: TableProps) {
       {caption !== undefined && <caption id={`${id}-caption`}>{ui.t(caption)}</caption>}
       <thead {...PART.group}>
         <tr {...PART.row}>
+          {leads && (
+            <th {...PART.head} scope="col" className="vui-lead">
+              {picks ? (
+                <PickAll picks={picks} rows={props.rows} />
+              ) : (
+                <span className="vui-hidden">{ui.words.details}</span>
+              )}
+            </th>
+          )}
           {columns.map((column, place) => {
             const can = sortable.includes(column.field) && props.onSort !== undefined;
             const state = sortState(props.sort, column.field);
@@ -388,14 +446,45 @@ export function Table(props: TableProps) {
         {props.rows.map((row, index) => {
           const to = props.open?.(row);
           const name = nameOf(meta, row, columns, ui, groups);
-          return (
+          const key = keyOf(row, index);
+          const pick = picks?.keyOf(row) ?? null;
+          const isPicked = pick !== null && picks!.keys.has(pick);
+          const more = details !== undefined && unfolded.has(key);
+          const line = (
             <tr
               {...PART.row}
-              key={keyOf(row, index)}
+              data-chosen={isPicked || undefined}
               className={ui.leads(to) ? "vui-opens" : undefined}
               tabIndex={-1}
               onClick={ui.leads(to) ? (event) => follow(event, to) : undefined}
             >
+              {leads && (
+                <td {...PART.cell} className="vui-lead">
+                  {picks && pick !== null && (
+                    <label className="vui-pick">
+                      <input
+                        type="checkbox"
+                        aria-disabled={picks.busy || undefined}
+                        checked={isPicked}
+                        onChange={() => !picks.busy && picks.onPick([row], !isPicked)}
+                      />
+                      <span className="vui-hidden">{inRow(ui.words.choose, name)}</span>
+                    </label>
+                  )}
+                  {details && (
+                    <button
+                      type="button"
+                      className={`${button("normal", true)} vui-icon-button vui-unfolds`}
+                      aria-expanded={more}
+                      aria-controls={more ? `${id}-${index}-more` : undefined}
+                      aria-label={inRow(ui.words.details, name)}
+                      onClick={() => unfold(key)}
+                    >
+                      <Drawing path="M9 5l7 7-7 7" />
+                    </button>
+                  )}
+                </td>
+              )}
               {columns.map((column, place) => {
                 const given = at(row, column.field);
                 const field = viewField(meta, column.field)?.field;
@@ -449,13 +538,26 @@ export function Table(props: TableProps) {
               )}
             </tr>
           );
+          // The line is at the same place when it is folded out: its button keeps the keyboard.
+          return (
+            <Fragment key={key}>
+              {line}
+              {more && (
+                <tr {...PART.row} className="vui-fold" id={`${id}-${index}-more`}>
+                  <td {...PART.cell} colSpan={width}>
+                    {details(row)}
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          );
         })}
       </tbody>
       {(totals.lines.length > 0 || found?.state === "waiting") && (
         <tfoot {...PART.group}>
           {found?.state === "waiting" && (
             <tr {...PART.row} aria-busy="true">
-              <th {...PART.first} scope="row" colSpan={columns.length}>
+              <th {...PART.first} scope="row" colSpan={width}>
                 {totals.label} <span className="vui-muted">…</span>
               </th>
             </tr>
@@ -478,7 +580,7 @@ export function Table(props: TableProps) {
                   );
                 }
                 return (
-                  <th {...PART.first} key={key} scope="row">
+                  <th {...PART.first} key={key} scope="row" colSpan={leads ? 2 : undefined}>
                     {line.label}
                     {total !== null && <>: {total}</>}
                   </th>
@@ -541,7 +643,10 @@ export function ViewRows({ rows, empty, ...table }: ViewRowsProps) {
     const start = from.current;
     if (start === null || count <= start) return;
     from.current = null;
-    (body.current?.childNodes[start] as HTMLElement | undefined)?.focus({ preventScroll: true });
+    // What is folded out below a row is a row of the table, and not one of the view.
+    const lines = Array.from((body.current?.childNodes ?? []) as Iterable<HTMLElement>);
+    const all = lines.filter((line) => line.className !== "vui-fold");
+    all[start]?.focus({ preventScroll: true });
   }, [count]);
   const moreButton = useRef<HTMLButtonElement>(null);
   const more = () => {
@@ -601,122 +706,5 @@ export function ViewRows({ rows, empty, ...table }: ViewRowsProps) {
         </div>
       )}
     </>
-  );
-}
-
-// --- For a screen written by hand ---------------------------------------------------------------
-
-interface AnyDataTable<R extends object> extends TableLook {
-  columns: readonly Column<R>[];
-  empty?: Text;
-  /** The way a row leads. */
-  open?: (row: R) => Go;
-  rowActions?: (row: R) => ReactNode;
-}
-
-/** A table over rows that the page has. */
-export interface RowsTableProps<R extends object> extends AnyDataTable<R> {
-  /** Without a view, the rows are the page's own. */
-  view?: undefined;
-  /** `null` while they are on their way. */
-  rows: readonly R[] | null;
-  /** What tells a row from the others, when it has no `id`. */
-  rowKey?: (row: R) => string;
-  /** The rows are being read again. */
-  busy?: boolean;
-  /** Why they could not be read. With rows, they are from before that. */
-  error?: unknown;
-  /** Tries again. */
-  onRetry?: () => void;
-  sort?: readonly Sort[];
-  /** With it, the heads of the columns in `sortable` are buttons. The page puts them in order. */
-  onSort?(field: string): void;
-  sortable?: readonly string[];
-  totals?: Totals & { followsFilters: boolean };
-}
-
-/** A table over the rows of a view. It reads them, and reads on when the user asks for more. */
-export interface ViewTableProps extends AnyDataTable<Row> {
-  view: string;
-  params?: Record<string, unknown>;
-  sort?: readonly Sort[];
-  totals?: Totals;
-}
-
-export type DataTableProps<R extends object = Row> = RowsTableProps<R> | ViewTableProps;
-
-/**
- * A table: over the rows of a view, or over rows that the page has. What a column shows is from
- * its `type`, or its own `cell`. Totals are never added up here: give them in `totals`, or name
- * the view that has them.
- */
-export function DataTable<R extends object = Row>(props: DataTableProps<R>) {
-  return props.view !== undefined ? (
-    <ViewTable {...props} />
-  ) : (
-    <RowsTable {...(props as unknown as RowsTableProps<Row>)} />
-  );
-}
-
-const nothing = () => {};
-
-function RowsTable({
-  rows,
-  rowKey: keyOf,
-  busy = false,
-  error = null,
-  onRetry,
-  view: _,
-  ...table
-}: RowsTableProps<Row>) {
-  const types = JSON.stringify(
-    Object.fromEntries(table.columns.map(({ field, type = "string" }) => [field, type])),
-  );
-  const meta = useMemo(() => metaOf(JSON.parse(types)), [types]);
-  const wrong = error !== null && error !== undefined;
-  const found: Rows = {
-    state: rows === null ? (wrong ? "error" : "waiting") : rows.length ? "rows" : "empty",
-    rows: (rows ?? []) as Row[],
-    total: null,
-    error: wrong ? error : null,
-    asking: busy && rows !== null,
-    hasMore: false,
-    round: 0,
-    loadingMore: false,
-    moreError: null,
-    more: nothing,
-    retry: onRetry as () => void,
-  };
-  return (
-    <div className="vui-list" aria-busy={found.state === "waiting" || busy || undefined}>
-      <ViewRows {...table} meta={meta} keyOf={keyOf} rows={found} />
-    </div>
-  );
-}
-
-function ViewTable({ view, params, sort: first, ...table }: ViewTableProps) {
-  const { rights } = useUi();
-  const known = useView(view);
-  const [chosen, setChosen] = useState<Sort | null>(null);
-  const sort = chosen
-    ? [chosen, ...(first ?? []).filter((one) => one.field !== chosen.field)]
-    : first;
-  const closed = rights.has("views", view) !== "yes";
-  const request = { params: params ?? {}, ...(sort?.length ? { sort_by: sort } : {}) };
-  const rows = useRows(view, request, closed);
-  // The service says that the caller cannot use the view: it is not asked, and nothing is shown.
-  if (closed) return null;
-  return (
-    <div className="vui-list" aria-busy={rows.state === "waiting" || rows.asking || undefined}>
-      <ViewRows
-        {...table}
-        meta={known}
-        params={params}
-        rows={rows}
-        sort={sort}
-        sortable={known?.sort_by}
-        onSort={(field) => setChosen((now) => nextSort(now, field))}
-      />
-    </div>
   );
 }

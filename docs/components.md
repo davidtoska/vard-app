@@ -374,6 +374,102 @@ export function Invoices({ rows, sum }: { rows: Invoice[] | null; sum: string })
 }
 ```
 
+### Work on many rows
+
+- `bulk` gives each row a box, and a bar with what can be done with the chosen ones. Only rows that are shown can be chosen, and the bar says so. With "Show more" the choice stays.
+- There is no command for many rows in vard/1. The command is run once for each row, one at a time, each with its own idempotency key. **It is not one transaction**: when one fails, the others are still done. The bar says how many went well, and keeps the failed ones chosen, with why.
+- A row needs an `id`, or a `rowKey` for your own rows. `selectable`, `selected` and `onSelect` are for a choice you use in another way.
+- `details` is what a row folds out. `adjustable` lets the user hide columns, move them, and choose how close the rows are. `choice` and `onChoice` are for an app that keeps it.
+- `csv` is a button that saves the rows that are loaded, and says when there are more. A cell that starts as a formula is written as text, so that a spreadsheet does not run it. Where the decimal sign is a comma, a semicolon stands between the cells.
+
+None of this is put on generated screens: the document has no word for it.
+
+```tsx
+import { DataTable } from "../gen/ui/lib/components.tsx";
+
+export const work = (
+  <DataTable
+    view="task.list"
+    columns={[{ field: "title" }, { field: "due_on" }]}
+    bulk={[
+      {
+        command: "task.finish",
+        label: { en: "Finish", nb: "Fullfør" },
+        icon: "check",
+        values: (row) => ({ task_id: row.id }),
+        confirm: { en: "Finish these tasks?", nb: "Fullføre disse oppgavene?" },
+      },
+    ]}
+    details={(row) => <p>{String(row.note)}</p>}
+    adjustable
+    csv="tasks"
+  />
+);
+```
+
+## Pagination and FilterBar
+
+For rows that your page has, you order, filter and divide them. `onSort` makes the heads of `sortable` into buttons, and `nextSort` gives the order after the one there is. `Pagination` is the way between the pages. A list of a view has "Show more" instead: it is read from where it ended, and cannot jump to page seven.
+
+`FilterBar` has the fields, and under them each filter that is set, with a button that takes it away. With more than one there is "Clear all". On a narrow screen the fields are in a drawer, and what is set is still in sight. A generated list has the same bar.
+
+```tsx
+import { useState } from "react";
+import {
+  DataTable,
+  FilterBar,
+  nextSort,
+  Pagination,
+  type Sort,
+  TextField,
+} from "../gen/ui/lib/components.tsx";
+
+interface Person {
+  id: string;
+  name: string;
+}
+
+export function People({ people }: { people: Person[] }) {
+  const [name, setName] = useState("");
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [page, setPage] = useState(1);
+  const filter = (text: string) => {
+    setName(text);
+    setPage(1);
+  };
+  const found = people.filter((person) => person.name.includes(name));
+  if (sort) found.sort((a, b) => a.name.localeCompare(b.name) * (sort.dir === "asc" ? 1 : -1));
+  return (
+    <>
+      <FilterBar
+        set={name ? [{ key: "name", label: "Name", value: name, onRemove: () => filter("") }] : []}
+        onClear={() => filter("")}
+      >
+        <TextField label="Name" value={name} onChange={filter} />
+      </FilterBar>
+      <DataTable
+        rows={found.slice((page - 1) * 20, page * 20)}
+        columns={[{ field: "name" }]}
+        sort={sort ? [sort] : []}
+        sortable={["name"]}
+        onSort={(field) => setSort(nextSort(sort, field))}
+      />
+      <Pagination page={page} onPage={setPage} total={found.length} pageSize={20} />
+    </>
+  );
+}
+```
+
+## CopyButton
+
+Copies a text and says that it did. When the browser says no, the text is shown, ready to be copied by hand.
+
+```tsx
+import { CopyButton } from "../gen/ui/lib/components.tsx";
+
+export const reference = <CopyButton text="ORDER-2027-0115" />;
+```
+
 ## Stat, StatGroup and DescriptionList
 
 A `Stat` is one figure to see at a glance: one the page has, or a field of the first row of a view. `undefined` is a figure that the caller may not read. A `DescriptionList` shows the fields of a row, each with its label, as a detail does. A field that is not in the row is left out.
@@ -418,6 +514,197 @@ export function Areas() {
 }
 ```
 
+## Fields for a form of your own
+
+A form in a generated screen follows the command by itself. For a form that you write, each field takes a value and says when it changes. All of them take `label`, `help`, `error` (one text, or a list), `required`, `disabled`, `readOnly` and `id`. `required` marks the field: that there is a value is for the form to check before it sends, and the service checks everything in any case.
+
+- `TextField`, `TextArea` and `SearchField` hold a text. `onSearch` is called when the user is still, and at once with Enter.
+- `NumberField` holds a number, and `DecimalField` a text such as `"1250.50"`, so that an amount is never rounded. Both are written with the decimal sign of the language.
+- `null` is an empty field. `undefined` is one with something in it that is no value, such as half a number: the field says so itself, and the form must not be sent with it.
+
+```tsx
+import { useState } from "react";
+import {
+  Button,
+  DecimalField,
+  ErrorSummary,
+  FieldGroup,
+  FormLayout,
+  NumberField,
+  SearchField,
+  TextArea,
+  TextField,
+  useLeaveGuard,
+} from "../gen/ui/lib/components.tsx";
+
+export function Agreement({ send }: { send(name: string, rent: string): void }) {
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
+  const [months, setMonths] = useState<number | null | undefined>(12);
+  const [rent, setRent] = useState<string | null | undefined>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Asks before the user leaves, in the app and when the page is closed.
+  useLeaveGuard(name !== "" || note !== "");
+  const errors = [
+    ...(name === "" ? [{ id: "name", label: "Name", text: "Write the name." }] : []),
+    ...(rent ? [] : [{ id: "rent", label: "Rent", text: "Write the rent." }]),
+  ];
+  return (
+    <FormLayout
+      title="Agreement"
+      columns={2}
+      onSubmit={() => {
+        setAttempt(attempt + 1);
+        if (rent && errors.length === 0) send(name, rent);
+      }}
+      actions={<Button label="Send" type="submit" emphasis="primary" />}
+    >
+      <ErrorSummary errors={attempt > 0 ? errors : []} attempt={attempt} />
+      <TextField id="name" label="Name" required value={name} onChange={setName} maxLength={80} />
+      <TextArea label="Note" value={note} onChange={setNote} />
+      <FieldGroup title="Terms" help="As in the contract." beside>
+        <NumberField label="Months" value={months} onChange={setMonths} min={1} max={60} />
+        <DecimalField id="rent" label="Rent" required value={rent} onChange={setRent} scale={2} />
+      </FieldGroup>
+    </FormLayout>
+  );
+}
+
+export function Search({ onSearch }: { onSearch(text: string): void }) {
+  const [text, setText] = useState("");
+  return <SearchField label="Search" value={text} onChange={setText} onSearch={onSearch} />;
+}
+```
+
+- `FormLayout` is the form with its fields, in one column or as many as there is room for, up to three. `FieldGroup` is a fieldset with a legend.
+- `ErrorSummary` lists what is wrong, with a link to the field that has the `id`. Each new `attempt` moves the keyboard to it, so that it is read out. A generated form with several errors has one too.
+- `useLeaveGuard(changed)` asks before what is typed is lost: when the user goes to another screen, and through the browser's own question when the page is closed. It returns a function for other ways to leave: `leave(close)` closes a dialog at once when nothing is typed, and asks otherwise. A generated form does all this itself.
+
+## Choices
+
+`Select` is for a short list, and `Combobox` for one to search in. `RadioGroup` and `CheckboxGroup` show every choice, each with a `help` of its own when it needs one. `SegmentedControl` is two to five short choices beside each other, where one is always chosen. `Checkbox` is one yes or no, and `Switch` is for what is turned on at once. A colour of a choice is only drawn beside its label.
+
+```tsx
+import { useState } from "react";
+import {
+  Checkbox,
+  CheckboxGroup,
+  Combobox,
+  RadioGroup,
+  SegmentedControl,
+  Select,
+  Switch,
+} from "../gen/ui/lib/components.tsx";
+
+const kinds = [
+  { value: "paint", label: { en: "Painting", nb: "Maling" }, color: "#2f6fd0" },
+  { value: "roof", label: { en: "Roofing", nb: "Takarbeid" } },
+] as const;
+type Kind = (typeof kinds)[number]["value"];
+
+export function Settings({ places }: { places: { value: string; label: string }[] | null }) {
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [also, setAlso] = useState<Kind[]>([]);
+  const [place, setPlace] = useState<string | null>(null);
+  const [view, setView] = useState<"list" | "map">("list");
+  const [agreed, setAgreed] = useState(false);
+  return (
+    <>
+      <Select label="Kind" choices={kinds} value={kind} onChange={setKind} />
+      <RadioGroup label="Kind" choices={kinds} value={kind} onChange={setKind} />
+      <CheckboxGroup label="Also" choices={kinds} value={also} onChange={setAlso} />
+      <Combobox label="Place" choices={places} value={place} onChange={setPlace} />
+      <SegmentedControl
+        label="Show as"
+        choices={[
+          { value: "list", label: "List" },
+          { value: "map", label: "Map" },
+        ]}
+        value={view}
+        onChange={setView}
+      />
+      <Checkbox label="I agree" required value={agreed} onChange={setAgreed} />
+      <Switch label="Tell me by email" value={agreed} onChange={setAgreed} />
+    </>
+  );
+}
+```
+
+## Dates and times
+
+A date is written, or chosen in the calendar behind the button or the arrow down. It is written in the language of the screen, whatever the browser has: `31.01.2027` in Norwegian, `01/31/2027` in English. The form `2027-01-31` is always read. Nothing is guessed, so a year of two digits is an error.
+
+- A day is a text such as `"2027-01-31"`, with no time and no time zone. `undefined` is half a date, or a day that cannot be chosen.
+- `min` and `max` are the first and the last day, and `closed` says which days between them cannot be chosen.
+- Today is the day at the service, when it has said it. On a page without a service, give `today`, or no day is marked.
+- The numbers of the weeks are there when the week starts on a Monday, or with `weekNumbers`.
+- In the calendar the arrows move by a day and a week, Home and End to the ends of the week, Page Up and Page Down by a month, and by a year with Shift.
+- `TimeField` and `DateTimeField` are the browser's own fields inside. A time that nobody changed goes back exactly as it was, with its seconds. An hour that the clocks skip is an error.
+
+```tsx
+import { useState } from "react";
+import {
+  Calendar,
+  DateField,
+  type DateRange,
+  DateRangeField,
+  DateTimeField,
+  TimeField,
+} from "../gen/ui/lib/components.tsx";
+
+const sunday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
+
+export function Booking() {
+  const [day, setDay] = useState<string | null | undefined>(null);
+  const [period, setPeriod] = useState<DateRange>({ from: null, to: null });
+  const [time, setTime] = useState<string | null | undefined>("08:30");
+  const [call, setCall] = useState<string | null | undefined>(null);
+  return (
+    <>
+      <DateField label="Day" value={day} onChange={setDay} min="2027-01-01" closed={sunday} />
+      <DateRangeField label="Holiday" value={period} onChange={setPeriod} />
+      <TimeField label="Time" value={time} onChange={setTime} />
+      <DateTimeField label="Call" value={call} onChange={setCall} />
+      <Calendar label="Day" value={day ?? null} onChange={setDay} closed={sunday} />
+    </>
+  );
+}
+```
+
+## FileField and FileList
+
+Files are chosen or dropped. The type and the size are checked before anything is sent, and then they are sent one at a time. Each says how it goes, and one that failed has "Try again". The client does not tell how much of a file is sent, so no per cent is shown.
+
+A field of the service holds one file. `max` above one is for a screen that sends a command for each file, or that has a service field for each. With `send` as the name of a command and its input, the types and the size are the ones of the service. `onBusy` says that the form must wait: a file is on its way, or was not sent.
+
+`FileList` is the list alone, for files that you send in your own way.
+
+```tsx
+import { useState } from "react";
+import { FileField, FileList, type SentFile } from "../gen/ui/lib/components.tsx";
+
+export function Attachments() {
+  const [files, setFiles] = useState<readonly SentFile[]>([]);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <FileField
+        label={{ en: "Pictures", nb: "Bilder" }}
+        send={{ command: "task.attach", input: "picture" }}
+        max={5}
+        value={files}
+        onChange={setFiles}
+        onBusy={setBusy}
+      />
+      <button type="submit" disabled={busy}>
+        Save
+      </button>
+      <FileList files={[{ key: "1", name: "plan.pdf", size: 48_200, state: "sent" }]} />
+    </>
+  );
+}
+```
+
 ## TagInput and MultiSelect
 
 A list of values. In a `TagInput` the user writes them, and Enter adds one. Several can be pasted, with a line or a comma between. In a `MultiSelect` they are chosen among the ones there are, by searching. The values are in the order they were added. The arrow keys move between them, and Delete and Backspace remove one. The same text may come twice, unless `unique` is given. A field of a generated form that takes a list is one of these already.
@@ -449,6 +736,8 @@ export function Labels() {
 ## The look
 
 The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
+
+The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there must add it under `build`, or the screens lose their colours in production: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
 
 A cell of a list and a field of a detail have `data-field` and `data-type`, and `data-value` when the field is an enum: the name of the value in the service. An enum is shown as a badge, and a style sheet can give a status its colour:
 

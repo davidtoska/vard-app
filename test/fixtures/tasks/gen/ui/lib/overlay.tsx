@@ -294,29 +294,37 @@ export function Popover({ title, align, children, ...opener }: PopoverProps) {
   );
 }
 
-function Beside(props: {
+/** What is open beside its button, such as what a popover holds, and the calendar of a date. */
+export function Beside(props: {
   id: string;
   label: Text;
   align?: "start" | "end";
-  anchor: RefObject<HTMLButtonElement | null>;
+  anchor: RefObject<HTMLElement | null>;
   close(): void;
   children: ReactNode;
+  /** Where the keyboard starts, by a selector. Without it, at the first thing that can have it. */
+  start?: string;
 }) {
   const { t } = useBase();
   const panel = useRef<HTMLDivElement>(null);
-  const { anchor, close } = props;
+  const { anchor, close, start } = props;
   // In the middle of a move the browser says that nothing has the keyboard. It is not fetched back.
   const wentOn = useRef(false);
+  // It is given back by what is here, and the user has not gone anywhere.
+  const giving = useRef(false);
   useLayer(true, panel, anchor, close);
   usePlaced(true, panel, anchor, { align: props.align });
   useLayoutEffect(() => {
     const element = panel.current;
     const leave = rememberKeyboard(anchor.current);
-    (stops(element)[0] ?? element)?.focus({ preventScroll: true });
+    const first = start ? element?.querySelector<HTMLElement>(start) : null;
+    (first ?? stops(element)[0] ?? element)?.focus({ preventScroll: true });
     return () => {
+      giving.current = true;
       if (!wentOn.current) leave(element)();
+      giving.current = false;
     };
-  }, [anchor]);
+  }, [anchor, start]);
   return (
     <div
       ref={panel}
@@ -329,7 +337,13 @@ function Beside(props: {
       onBlur={(event) => {
         // The keyboard went on to something else in the page.
         const to = event.relatedTarget;
-        if (!to || event.currentTarget.contains(to) || anchor.current?.contains(to)) return;
+        if (
+          giving.current ||
+          !to ||
+          event.currentTarget.contains(to) ||
+          anchor.current?.contains(to)
+        )
+          return;
         wentOn.current = true;
         close();
       }}

@@ -53,7 +53,7 @@ const LIST_HEIGHT = 320;
  * What the user writes is not a value. It is in the state of the input as a `Search`, so that the
  * form knows that nothing is chosen yet.
  */
-export function Combobox(props: {
+export function ComboInput(props: {
   id: string;
   shared: ComponentProps<"input">;
   found: Choices;
@@ -139,7 +139,7 @@ export function Combobox(props: {
   };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     // The key belongs to the one who writes the letters, such as in Japanese.
-    if (event.nativeEvent?.isComposing) return;
+    if (event.nativeEvent?.isComposing || props.shared.readOnly) return;
     if (event.key === "Backspace" && text === "" && props.onBack) {
       event.preventDefault();
       setOpen(false);
@@ -213,7 +213,7 @@ export function Combobox(props: {
           onState(value === "" && canBeEmpty ? "" : { search: value, was });
         }}
         onClick={() => {
-          if (open) return;
+          if (open || props.shared.readOnly) return;
           show();
           input.current?.select?.();
         }}

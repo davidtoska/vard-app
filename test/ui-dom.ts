@@ -337,6 +337,8 @@ export interface Dom {
   back(): void;
   /** Opens the address in a new window, with no history. Nothing that is shown hears of it. */
   open(hash: string): void;
+  /** The user closes the page. Gives whether the browser would ask them first. */
+  closing(): boolean;
 }
 
 /** Puts a document where React and the components look for one. */
@@ -355,11 +357,12 @@ export function installDom(): Dom {
       for (const listener of [...heard(type)]) listener({ type });
     }
   };
-  const back = () => {
-    if (now === 0) return;
-    now--;
+  const step = (by: number) => {
+    if (by === 0 || !steps[now + by]) return;
+    now += by;
     moved();
   };
+  const back = () => step(-1);
   const window: any = {
     document,
     location: {
@@ -375,6 +378,7 @@ export function installDom(): Dom {
     },
     history: {
       back,
+      go: step,
       get state() {
         return steps[now]!.state;
       },
@@ -416,7 +420,16 @@ export function installDom(): Dom {
     HTMLElement: FakeElement,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
-  return { document, window, go, back, open };
+  const closing = () => {
+    let asks = false;
+    const preventDefault = () => {
+      asks = true;
+    };
+    const event = { type: "beforeunload", preventDefault };
+    for (const listener of [...heard("beforeunload")]) listener(event);
+    return asks;
+  };
+  return { document, window, go, back, open, closing };
 }
 
 /** What an element says, without its tags. */

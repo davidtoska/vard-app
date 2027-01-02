@@ -2316,7 +2316,8 @@ test("a value that may be null can be emptied, and a time nobody changed goes ba
   assert.deepEqual(done.options.map(textOf), ["–", "Yes", "No"]);
   assert.equal(chosen(done), "true");
   const due = fieldOf(host, "Due on");
-  assert.deepEqual([due.type, due.value], ["date", "2027-01-15"]);
+  // A date is text in the language of the screen, and not in the one of the browser.
+  assert.deepEqual([due.type, due.value], ["text", "01/15/2027"]);
   assert.equal(fieldOf(host, "Starts at").type, "datetime-local");
   await submit(host);
   assert.deepEqual(api.calls.command[0]!.input, {
@@ -3067,19 +3068,39 @@ test("a date that is filled in halfway is an error at the field, and never an em
   const api = fakeService({ view: () => page([{ ...row }]), command: (_, input) => edit(input) });
   const { host, close } = await show(taskScreen(editTask(["due_on"])), api.client);
   await openForm(host);
-  const due = fieldOf(host, "Due on") as FakeElement & { validity?: object };
+  const due = fieldOf(host, "Due on");
+  // The user deletes the day. What is left is no date, and stays in the field.
+  await write(due, "01//2027");
+  await submit(host);
+  assert.equal(api.calls.command.length, 0);
+  assert.equal(due.value, "01//2027");
+  assert.deepEqual(described(due), ["Write the whole date, such as 01/31/2027."]);
+  await press(host, "Clear");
+  assert.equal(due.value, "");
+  same(dom.document.activeElement, due);
+  await submit(host);
+  await settle();
+  assert.equal(row.due_on, null);
+  await close();
+});
+
+test("a time that is filled in halfway is an error at the field, and never an empty one", async () => {
+  const api = fakeService({});
+  const form = create([{ input: "starts_at", initial: "2026-03-01T10:00:00Z" }]);
+  const { host, close } = await show(form, api.client);
+  const starts = fieldOf(host, "Starts at") as FakeElement & { validity?: object };
   const halfway = (bad: boolean) => {
-    due.validity = { badInput: bad };
+    starts.validity = { badInput: bad };
   };
   // The user deletes the day: the browser says "" and that what is there cannot be read.
   halfway(true);
-  await write(due, "");
+  await write(starts, "");
   await submit(host);
   assert.equal(api.calls.command.length, 0);
-  assert.deepEqual(described(due), ["This is not a valid value."]);
+  assert.deepEqual(described(starts), ["This is not a valid value."]);
   // It can be emptied, also in the browser, where the field is not empty yet.
   let emptied = 0;
-  Object.defineProperty(due, "value", {
+  Object.defineProperty(starts, "value", {
     configurable: true,
     get: () => "",
     set: () => {
@@ -3091,7 +3112,7 @@ test("a date that is filled in halfway is an error at the field, and never an em
   assert.equal(emptied, 1);
   await submit(host);
   await settle();
-  assert.equal(row.due_on, null);
+  assert.equal(api.calls.command[0]!.input.starts_at, null);
   await close();
 });
 
@@ -3105,17 +3126,18 @@ test("a new date that is filled in halfway is found when the user leaves the fie
       create([{ input: "title", initial: "T" }, { input: "due_on" }, { input: "starts_at" }]),
       api.client,
     );
+    await write(fieldOf(host, "Due on"), "1/5");
+    await act(async () => void fire(fieldOf(host, "Due on"), type, init));
     // From empty to halfway there is no event for the value: it is "" before and after.
-    for (const label of ["Due on", "Starts at"]) {
-      const field = fieldOf(host, label) as FakeElement & { validity?: object };
-      field.validity = { badInput: true };
-      await act(async () => void fire(field, type, init));
-    }
+    const starts = fieldOf(host, "Starts at") as FakeElement & { validity?: object };
+    starts.validity = { badInput: true };
+    await act(async () => void fire(starts, type, init));
     await submit(host);
     assert.equal(api.calls.command.length, 0);
-    for (const label of ["Due on", "Starts at"]) {
-      assert.deepEqual(described(fieldOf(host, label)), ["This is not a valid value."]);
-    }
+    assert.deepEqual(described(fieldOf(host, "Due on")), [
+      "Write the whole date, such as 01/31/2027.",
+    ]);
+    assert.deepEqual(described(fieldOf(host, "Starts at")), ["This is not a valid value."]);
     await close();
   }
 });
@@ -4205,20 +4227,25 @@ test("a filter that was left halfway is as it was at first when the user comes b
     withDates,
   );
   await write(fieldOf(host, "Min cost"), "12");
+  await write(fieldOf(host, "From"), "1/5");
+  await write(fieldOf(host, "Until"), "12/31/20");
+  // The rows are not taken away while the user is still writing.
+  await settle(FILTERED);
+  assert.equal(cells(host).length, 1);
   for (const label of ["From", "Until"]) {
-    const field = fieldOf(host, label) as FakeElement & { validity?: object };
-    field.validity = { badInput: true };
-    await act(async () => void fire(field, "focusout", {}));
+    await act(async () => void fire(fieldOf(host, label), "focusout", {}));
   }
   await settle(FILTERED);
   for (const label of ["From", "Until"]) {
-    assert.deepEqual(described(fieldOf(host, label)), ["This is not a valid value."]);
+    assert.deepEqual(described(fieldOf(host, label)), [
+      "Write the whole date, such as 01/31/2027.",
+    ]);
   }
 
   api.calls.view.length = 0;
   await comeBack();
   assert.equal(fieldOf(host, "From").value, "");
-  assert.equal(fieldOf(host, "Until").value, "2026-12-31");
+  assert.equal(fieldOf(host, "Until").value, "12/31/2026");
   assert.equal(fieldOf(host, "Min cost").value, "12");
   for (const label of ["From", "Until"]) assert.deepEqual(described(fieldOf(host, label)), []);
   assert.deepEqual(api.asked("task.list"), [
@@ -4330,10 +4357,26 @@ test("the edge of a field stands out from what is around it, in light and in dar
   const rule = (start: string) =>
     css.slice(css.indexOf(start), css.indexOf("}", css.indexOf(start)));
   assert.match(
-    rule('.vui-field input:not([type="checkbox"], [type="file"]),'),
+    rule('.vui-field input:not([type="checkbox"], [type="radio"], [type="file"]),'),
     /border: 1px solid var\(--vui-field-border\)/,
   );
   assert.match(rule(".vui-language {"), /border: 1px solid var\(--vui-field-border\)/);
+});
+
+test("the colours follow the scheme also in what an app builds for production", async () => {
+  const config = generate(service, { scaffold: true, ui }).once["vite.config.ts"]!;
+  const cssTarget = JSON.parse(/cssTarget: (\[.*\]),/.exec(config)![1]!);
+  const { build } = await import("vite");
+  const built = (await build({
+    configFile: false,
+    root: join(root, "ui-react"),
+    logLevel: "silent",
+    build: { write: false, cssTarget, rolldownOptions: { input: join(root, "ui-react/ui.css") } },
+  })) as { output: { source?: string | Uint8Array; fileName: string }[] };
+  const sheet = String(built.output.find(({ fileName }) => fileName.endsWith(".css"))!.source);
+  assert.match(sheet, /--vui-field-border:light-dark\(/);
+  // What an older browser would get instead is lost where the scheme is given by a variable.
+  assert.doesNotMatch(sheet, /lightningcss/);
 });
 
 test("the heads that rows can be ordered by are there on a narrow screen and in cards", () => {

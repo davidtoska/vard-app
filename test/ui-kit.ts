@@ -16,7 +16,11 @@ export const dom = installDom();
 type Lib = typeof import("../ui-react/components.tsx");
 type Context = typeof import("../ui-react/context.tsx");
 /** The components, when the tests run. */
-export const lib = {} as Lib & Pick<Context, "Provider">;
+export const lib = {} as Lib &
+  Pick<Context, "Provider"> &
+  // Not for an app, but what they work out is tested on its own.
+  Pick<typeof import("../ui-react/data-table.tsx"), "inOrder"> &
+  Pick<typeof import("../ui-react/pagination.tsx"), "pagesAround">;
 let createRoot: typeof import("react-dom/client").createRoot;
 let stop = async () => {};
 before(async () => {
@@ -31,7 +35,10 @@ before(async () => {
   });
   stop = () => vite.close();
   const { Provider } = (await vite.ssrLoadModule("/context.tsx")) as Context;
-  Object.assign(lib, await vite.ssrLoadModule("/components.tsx"), { Provider });
+  const { inOrder } = await vite.ssrLoadModule("/data-table.tsx");
+  const { pagesAround } = await vite.ssrLoadModule("/pagination.tsx");
+  const inside = { Provider, inOrder, pagesAround };
+  Object.assign(lib, await vite.ssrLoadModule("/components.tsx"), inside);
 });
 after(() => stop());
 
@@ -96,6 +103,15 @@ export const click = (element: FakeElement) =>
   });
 export const press = (host: FakeElement, name: string) => click(buttonOf(host, name));
 export const write = (field: FakeElement, value: string) => act(async () => typeIn(field, value));
+/** Ticks a box, or takes the tick away, as a press on it does. */
+export const tick = (box: FakeElement, on = !box.checked) =>
+  act(async () => {
+    box.focus();
+    box.checked = on;
+    box.click();
+  });
+/** The keyboard leaves a field. */
+export const leave = (field: FakeElement) => act(async () => void fire(field, "focusout", {}));
 export const submit = (host: FakeElement) =>
   act(async () => void fire(one(host, "form"), "submit"));
 /** A key, where the keyboard is. */
@@ -148,6 +164,7 @@ export interface Answers {
   /** Without it, the client has no `caller`. */
   known?: Partial<CallerAnswer>;
   options?: Partial<UiClient["options"]>;
+  files?: Partial<UiClient["files"]>;
 }
 
 export const NOW = "2027-01-02T09:00:00.000Z";
@@ -157,6 +174,8 @@ export function serviceOf(answers: Answers) {
   const calls = {
     view: [] as { name: string; body: any }[],
     command: [] as { name: string; input: any }[],
+    /** The idempotency key of each command. */
+    keys: [] as (string | undefined)[],
     caller: [] as (Check[] | undefined)[],
   };
   const client = {
@@ -164,12 +183,13 @@ export function serviceOf(answers: Answers) {
       calls.view.push({ name, body });
       return (await answers.view?.(name, body)) ?? page([]);
     },
-    command: async (name: string, input: any) => {
+    command: async (name: string, input: any, request?: { idempotencyKey?: string }) => {
       calls.command.push({ name, input });
+      calls.keys.push(request?.idempotencyKey);
       return (await answers.command?.(name, input)) ?? { data: {}, invalidates: [] };
     },
     options: { list: async () => ({ items: [] as Option[] }), ...answers.options },
-    files: {},
+    files: answers.files ?? {},
   } as unknown as UiClient;
   if (answers.known || answers.caller) {
     client.caller = async (checks) => {

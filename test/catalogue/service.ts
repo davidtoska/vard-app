@@ -74,6 +74,17 @@ export const meta: ServiceMeta = {
   views: {
     "task.list": view({ sort_by: ["title", "status"], count: true }),
     "task.long": view(),
+    /** 45 tasks, twenty at a time, for what is done with many. */
+    "task.many": view({
+      params: {
+        status: { type: "Status", array: true, optional: true },
+        owner: { type: "string", optional: true },
+        from: { type: "date", optional: true },
+        urgent: { type: "bool", optional: true },
+      },
+      sort_by: ["title", "due_on"],
+      count: true,
+    }),
     "task.none": view(),
     "task.waiting": view(),
     "task.failed": view(),
@@ -142,6 +153,8 @@ export const meta: ServiceMeta = {
     "work.delete": { input: { work_id: uuid } },
     "task.rename": { input: { task_id: uuid, title: kinds.title! } },
     "task.done": { input: {} },
+    /** Goes well for most of the tasks, and not for every fourth one. */
+    "task.finish": { input: { task_id: uuid }, idempotency: "optional" },
     "task.slow": { input: {} },
     "task.failed": { input: {} },
     "task.silent": { input: {} },
@@ -184,6 +197,13 @@ const rows: Row[] = [
   urgent,
   plan: file,
   changed_at: "2027-01-02T09:30:00Z",
+}));
+const many: Row[] = Array.from({ length: 45 }, (_, n) => ({
+  ...rows[n % 3],
+  id: `m${n + 1}`,
+  title: `Task ${n + 1}`,
+  due_on: `2027-0${(n % 9) + 1}-1${n % 10}`,
+  cost: n % 5 === 0 ? null : `${n * 125}.50`,
 }));
 /** The service leaves out what the caller may not read. */
 const hidden = rows.map(({ owner: _, cost: __, ...row }) => row);
@@ -299,6 +319,39 @@ export function madeUpClient(given?: number, who?: Who): UiClient {
       if (name === "task.none") return page([]);
       if (name === "task.hidden") return page(hidden);
       if (name === "task.long") return page([{ ...rows[0], title: LONG, owner: LONG }]);
+      if (name === "task.many") {
+        const {
+          params = {},
+          cursor,
+          sort_by,
+        } = body as {
+          params?: { status?: string[]; owner?: string; from?: string; urgent?: boolean };
+          cursor?: string;
+          sort_by?: { field: string; dir: string }[];
+        };
+        const found = many.filter(
+          (row) =>
+            (!params.status?.length || params.status.includes(String(row.status))) &&
+            (!params.owner || String(row.owner).includes(params.owner)) &&
+            (!params.from || String(row.due_on) >= params.from) &&
+            (params.urgent === undefined || row.urgent === params.urgent),
+        );
+        const by = sort_by?.[0];
+        if (by) {
+          const way = by.dir === "asc" ? 1 : -1;
+          found.sort((a, b) => way * String(a[by.field]).localeCompare(String(b[by.field])));
+        }
+        const start = Number(cursor ?? 0);
+        const more = start + 20 < found.length;
+        return {
+          items: found.slice(start, start + 20),
+          page_info: {
+            has_more: more,
+            next_cursor: more ? String(start + 20) : null,
+            total: found.length,
+          },
+        };
+      }
       if (name === "user.list") return page(users);
       if (name === "work.list") {
         // An option that is changed here is changed in the rows too.
@@ -338,6 +391,12 @@ export function madeUpClient(given?: number, who?: Who): UiClient {
       if (name === "task.slow") await soon(10);
       else await soon();
       if (name === "task.failed") throw refusal("TaskLocked", "The task is locked.");
+      if (name === "task.finish") {
+        if (Number(String((input as Row).task_id).slice(1)) % 4 === 0) {
+          throw refusal("TaskLocked", "The task is locked.");
+        }
+        return { data: {}, invalidates: ["task.many"] };
+      }
       if (name === "task.silent") throw new TypeError("fetch failed");
       if (name === "task.create" && (input as Row).title === "Taken") {
         throw refusal("ValidationError", "Not valid", {
@@ -381,7 +440,8 @@ export function madeUpClient(given?: number, who?: Who): UiClient {
     },
     files: {
       upload: async (_command, _input, file) => {
-        await soon();
+        await soon(5);
+        if (file.name.includes("fail")) throw new TypeError("fetch failed");
         return { file: "f1", filename: file.name };
       },
       download: async () => {

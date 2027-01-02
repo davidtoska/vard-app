@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -77,19 +78,26 @@ import {
   nextSort,
   type Row,
   readableName,
+  readState,
   relationMeta,
   rowKey,
   type Sort,
+  settled,
   shownStates,
   type Text as TextValue,
   type Typed,
   tabKey,
+  toState,
   typeOver,
   type Uses,
+  unsaved,
   type ViewMeta,
   withOwnScreens,
 } from "./core.ts";
-import { Failure, Field, focusField, isClosed, type Options } from "./inputs.tsx";
+import { FilterBar } from "./filter-bar.tsx";
+import { WrongFields } from "./form.tsx";
+import { Failure, Field, focusField, isClosed, type Options, useChoices } from "./inputs.tsx";
+import { useGuard } from "./leave.tsx";
 import { ConfirmDialog, Dialog } from "./overlay.tsx";
 import {
   CheckScope,
@@ -114,8 +122,6 @@ export {
   type Emphasis,
   type Notice,
   type Tone,
-  UiBase,
-  type UiBaseProps,
   useNotify,
 } from "./base.tsx";
 export {
@@ -151,10 +157,78 @@ export type {
   ScreenDef,
   UiClient,
 } from "./context.tsx";
+export { CopyButton, type CopyButtonProps } from "./copy.tsx";
 export type { CallerAnswer, Check, FieldMeta, Filter, Go, Row, Uses } from "./core.ts";
-export { at } from "./core.ts";
+export { at, nextSort, type Sort } from "./core.ts";
+export {
+  DataTable,
+  type DataTableProps,
+  type RowsTableProps,
+  type TableChoice,
+  type ViewTableProps,
+} from "./data-table.tsx";
+export type { DayLimits } from "./dates.ts";
+export { Calendar, type CalendarProps } from "./dates.tsx";
+export {
+  type AnyField,
+  Checkbox,
+  CheckboxGroup,
+  type CheckboxGroupProps,
+  type CheckboxProps,
+  type ChoiceOf,
+  Combobox,
+  type ComboboxProps,
+  DateField,
+  type DateFieldProps,
+  type DateRange,
+  DateRangeField,
+  type DateRangeFieldProps,
+  DateTimeField,
+  type DateTimeFieldProps,
+  DecimalField,
+  type DecimalFieldProps,
+  type Filled,
+  NumberField,
+  type NumberFieldProps,
+  RadioGroup,
+  type RadioGroupProps,
+  SearchField,
+  type SearchFieldProps,
+  SegmentedControl,
+  type SegmentedControlProps,
+  Select,
+  type SelectProps,
+  type ShownChoice,
+  Switch,
+  TextArea,
+  type TextAreaProps,
+  TextField,
+  type TextFieldProps,
+  TimeField,
+  type TimeFieldProps,
+} from "./fields.tsx";
+export {
+  type FieldFile,
+  FileField,
+  type FileFieldProps,
+  FileList,
+  type FileListProps,
+  type SentFile,
+} from "./files.tsx";
+export { FilterBar, type FilterBarProps, type SetFilter } from "./filter-bar.tsx";
+export {
+  ErrorSummary,
+  type ErrorSummaryProps,
+  type FieldError,
+  FieldGroup,
+  type FieldGroupProps,
+  FormLayout,
+  type FormLayoutProps,
+} from "./form.tsx";
 export type { IconName } from "./icons.ts";
 export { Failure } from "./inputs.tsx";
+export { useLeaveGuard } from "./leave.tsx";
+export type { BulkAction } from "./many.tsx";
 export {
   ConfirmDialog,
   type ConfirmDialogProps,
@@ -171,6 +245,8 @@ export {
   Popover,
   type PopoverProps,
 } from "./overlay.tsx";
+export { Pagination, type PaginationProps } from "./pagination.tsx";
+export { UiBase, type UiBaseProps } from "./provider.tsx";
 export {
   type CallerNow,
   Can,
@@ -180,15 +256,11 @@ export {
   useCan,
   useKnown,
 } from "./rights.tsx";
-export {
-  type Column,
-  DataTable,
-  type DataTableProps,
-  type RowsTableProps,
-  type Totals,
-  type TotalValues,
-  type TotalView,
-  type ViewTableProps,
+export type {
+  Column,
+  Totals,
+  TotalValues,
+  TotalView,
 } from "./table.tsx";
 export { MultiSelect, type MultiSelectProps, TagInput, type TagInputProps } from "./tags.tsx";
 export { Tooltip, type TooltipProps } from "./tooltip.tsx";
@@ -385,6 +457,33 @@ export function List(props: ListProps) {
   );
 }
 
+/**
+ * Says what a filter is set to. It shows nothing: the choices of a filter are read one filter at a
+ * time, and the fields that read them too are not there while they are in a closed drawer.
+ */
+function FilterSaid(props: {
+  filter: Filter;
+  meta: ViewMeta | undefined;
+  state: unknown;
+  onSaid(param: string, text: string): void;
+}) {
+  const ui = useUi();
+  const { filter, meta, state, onSaid } = props;
+  const { field, needed } = filterField(meta, filter.param);
+  const found = useChoices(field, filter.options);
+  const sent = needed ? null : readState(settled(state), field);
+  const value = sent && "value" in sent && !holdsNothing(sent.value, field) ? sent.value : null;
+  const nameOf = (one: unknown) => {
+    if (!found.choices) return formatValue(one, { ...field, array: false }, ui);
+    const choice = found.choices.find((each) => each.value === one);
+    return choice?.label ?? (found.loading ? "…" : ui.words.notAvailable);
+  };
+  const text =
+    value === null ? "" : (Array.isArray(value) ? value : [value]).map(nameOf).join(", ");
+  useEffect(() => onSaid(filter.param, text), [filter.param, text, onSaid]);
+  return null;
+}
+
 function OpenList(props: ListProps) {
   const ui = useUi();
   const id = useId();
@@ -437,11 +536,32 @@ function OpenList(props: ListProps) {
   // A filter that chooses among rows the caller cannot read is not shown. What it starts with
   // still applies. One that stops the list is shown, with why.
   const shown = filters.filter((filter) => !isClosed(ui, filter.options) || errors[filter.param]);
+  // What the filters are set to, as the user reads it.
+  const [said, setSaid] = useState<Record<string, string>>({});
+  const say = useCallback(
+    (param: string, text: string) => setSaid((now) => ({ ...now, [param]: text })),
+    [],
+  );
+  /** Empties filters. One that the view needs stays as it is. */
+  const empty = (params: string[]) => {
+    const open = params.filter((param) => !filterField(meta, param).needed);
+    const none = (param: string) => toState(null, filterField(meta, param).field);
+    setStates((now) => ({ ...now, ...Object.fromEntries(open.map((p) => [p, none(p)])) }));
+  };
 
   return (
     <div className="vui-list" aria-busy={(!stopped && waiting) || undefined}>
       {shown.length > 0 && (
-        <div className="vui-filters">
+        <FilterBar
+          set={shown.flatMap(({ param, label }) => {
+            const value = said[param];
+            if (!value || errors[param]) return [];
+            const name = label ? ui.t(label) : readableName(param);
+            return [{ key: param, label: name, value, onRemove: () => empty([param]) }];
+          })}
+          onClear={() => empty(shown.map(({ param }) => param))}
+          wrong={shown.some(({ param }) => errors[param])}
+        >
           {shown.map((filter) => {
             const error = errors[filter.param];
             return (
@@ -462,8 +582,17 @@ function OpenList(props: ListProps) {
               />
             );
           })}
-        </div>
+        </FilterBar>
       )}
+      {shown.map((filter) => (
+        <FilterSaid
+          key={filter.param}
+          filter={filter}
+          meta={meta}
+          state={applied[filter.param]}
+          onSaid={say}
+        />
+      ))}
       {!stopped && (
         <ViewRows
           rows={rows}
@@ -690,6 +819,7 @@ export function Form(props: FormProps) {
   const running = useCommand(props.command, { name, where }, props.after, (here) => {
     const kept = afterSave(typed, sent.current?.states ?? {}, first);
     setTyped(kept);
+    given.current = {};
     if (Object.keys(kept).length > 0 || !here) return;
     // The dialog closes, and gives the keyboard back to the button that opened it.
     setOpen(false);
@@ -709,6 +839,13 @@ export function Form(props: FormProps) {
   const menu = useRowMenu(
     folded && offers ? { label: name, danger, busy: running.busy, onSelect: show } : null,
   );
+
+  // What was sent is not lost by leaving: how it went is said where the user is by then.
+  const given = useRef<Row>({});
+  useEffect(() => {
+    if (running.error !== null) given.current = {};
+  }, [running.error]);
+  useGuard(Object.keys(typed).length > 0, () => unsaved(typed, given.current, first));
 
   const invalid = inputErrors(running.error);
   // A field that chooses among rows the caller cannot read is not shown when it can be left out.
@@ -738,9 +875,12 @@ export function Form(props: FormProps) {
 
   // The keyboard is moved to the first field with an error: after a check here, and after the
   // answer of the service.
-  const wrong = fields.find((field) => messagesOf(field.input).length > 0)?.input;
+  const wrong = fields.filter((field) => messagesOf(field.input).length > 0);
+  // When there are several, they are also listed above the form, until the last one is corrected.
+  const [several, setSeveral] = useState(false);
   useEffect(() => {
-    if (wrong !== undefined) focusField(`${id}-${wrong}`);
+    setSeveral(wrong.length > 1);
+    if (wrong[0]) focusField(`${id}-${wrong[0].input}`);
   }, [checked, running.error]);
 
   /** Sends what the form holds. With a `confirm`, the user is asked first. */
@@ -756,6 +896,7 @@ export function Form(props: FormProps) {
       return;
     }
     sent.current = { body: JSON.stringify(body), states };
+    given.current = states;
     setMended([]);
     void running.send(body);
   };
@@ -769,6 +910,7 @@ export function Form(props: FormProps) {
     }
     return () => {
       sent.current = { body: JSON.stringify(body), states };
+      given.current = states;
       // The button of the error goes away, and the keyboard is at it.
       sendButton.current?.focus();
       setMended([]);
@@ -838,6 +980,16 @@ export function Form(props: FormProps) {
         aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
       >
         {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
+        {several && wrong.length > 0 && (
+          <WrongFields
+            title={ui.words.fixFields}
+            errors={wrong.map((field) => ({
+              id: `${id}-${field.input}`,
+              label: labelOf(field.input),
+              text: messagesOf(field.input).join(" "),
+            }))}
+          />
+        )}
         {fields.map((field) => (
           <Field
             key={field.input}

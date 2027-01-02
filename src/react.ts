@@ -601,6 +601,9 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("./dist/web", import.meta.url)),
     emptyOutDir: true,
+    // The first browsers that know light-dark(). For older ones, the colours of the screens
+    // would be written in a way that no longer follows --vui-scheme, and are lost.
+    cssTarget: ["chrome123", "firefox120", "safari17.5"],
   },
 });
 `,

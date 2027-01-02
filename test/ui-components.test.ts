@@ -128,7 +128,10 @@ const one = (host: FakeElement, selector: string) => {
 /** What an element is called, the way a screen reader finds it. */
 const nameOf = (element: FakeElement) => {
   const by = element.getAttribute("aria-labelledby");
-  if (by) return textOf(dom.document.getElementById(by));
+  if (by) {
+    const named = by.split(" ").map((id) => textOf(dom.document.getElementById(id)));
+    return named.every(Boolean) ? named.join(" ") : "";
+  }
   return element.getAttribute("aria-label") ?? textOf(element);
 };
 const describedBy = (element: FakeElement) =>
@@ -1340,7 +1343,8 @@ test("everything in the catalogue can be shown, in both languages, without an er
         assert.deepEqual(errors, [], where);
         assert.ok(host.elements.length > 3, where);
         // Everything that can be pressed has a name.
-        for (const button of all(host, "button, a")) assert.ok(nameOf(button), where);
+        for (const button of all(host, "button, a"))
+          assert.ok(nameOf(button), `${where}: ${button.outerHTML}`);
         for (const dialog of all(host, "dialog")) assert.ok(nameOf(dialog), where);
         await close();
       }

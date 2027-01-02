@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BaseContext, BaseProvider, useBase, Ways } from "./base.tsx";
+import { BaseContext, Today, useBase, Ways } from "./base.tsx";
 import {
   address,
   at,
@@ -44,6 +44,8 @@ import {
   type Uses,
   WAITING,
 } from "./core.ts";
+import type { Leaving } from "./leaving.ts";
+import { BaseProvider } from "./provider.tsx";
 import { Rights } from "./rights.ts";
 import type { WordsByLanguage } from "./words.ts";
 
@@ -172,6 +174,9 @@ interface Shared extends Format {
 
 const Context = createContext<Shared | null>(null);
 
+/** The service, or `null` on a page that has none. */
+export const useService = (): Shared | null => useContext(Context);
+
 export function useUi(): Shared {
   const shared = useContext(Context);
   if (!shared) throw new Error("This component must be inside <VardUi>.");
@@ -198,8 +203,14 @@ class Trail {
    * only here in the memory, and is gone when the page is loaded again.
    */
   private kept = new Map<number, Map<string, unknown>>();
+  private leaving: Leaving;
+  /** The browser is on its way back to this step, while the user is asked. */
+  private returning = false;
+  /** The user has said that they leave. */
+  private passing = false;
 
-  constructor() {
+  constructor(leaving: Leaving) {
+    this.leaving = leaving;
     this.now = { step: stepOf(window.history.state) ?? 0, hash: window.location.hash };
     this.mark();
   }
@@ -213,11 +224,43 @@ class Trail {
     } catch {}
   }
 
-  /** Reads where the user is. The browser can tell about one step twice. */
-  look() {
+  /** Where the browser is, when that is another step than this. */
+  private elsewhere() {
     const { hash } = window.location;
     const known = stepOf(window.history.state);
-    if (hash === this.now.hash && (known === null || known === this.now.step)) return;
+    if (hash === this.now.hash && (known === null || known === this.now.step)) return null;
+    return { hash, known };
+  }
+
+  /**
+   * Whether the user is kept where they are. The browser has moved already when it tells: it is sent
+   * back to this step, and goes on when the user says that they leave.
+   */
+  private stopped(): boolean {
+    const to = this.elsewhere();
+    if (!to || this.passing) {
+      if (to) this.passing = false;
+      else this.returning = false;
+      return false;
+    }
+    if (this.returning) return true;
+    const by = to.known === null ? 1 : to.known - this.now.step;
+    if (by === 0 || !this.leaving.holds()) return false;
+    this.returning = true;
+    this.leaving.ask(() => {
+      this.passing = true;
+      if (to.known === null) window.location.hash = to.hash;
+      else window.history.go(by);
+    });
+    window.history.go(-by);
+    return true;
+  }
+
+  /** Reads where the user is. The browser can tell about one step twice. */
+  look() {
+    const to = this.elsewhere();
+    if (!to) return;
+    const { hash, known } = to;
     this.now = { step: known ?? this.now.step + 1, hash };
     if (known !== null) return;
     // A new step: what was ahead of the user is gone from the history, and from here.
@@ -238,6 +281,7 @@ class Trail {
 
   subscribe = (listener: () => void) => {
     const heard = () => {
+      if (this.stopped()) return;
       this.look();
       listener();
     };
@@ -382,9 +426,16 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     [base, client],
   );
   // Before the next one sees the screen, what was said to this one is gone.
-  useLayoutEffect(() => () => notices.remove(() => true), [client, notices]);
+  const { leaving } = base;
+  useLayoutEffect(
+    () => () => {
+      notices.remove(() => true);
+      leaving.answer(false);
+    },
+    [client, notices, leaving],
+  );
 
-  const [trail] = useState(() => new Trail());
+  const [trail] = useState(() => new Trail(base.leaving));
   const { hash } = useSyncExternalStore(
     trail.subscribe,
     () => trail.now,
@@ -402,6 +453,11 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   const open = useMemo(
     () => (rights.answer ? openScreens(screens, rights.answer) : null),
     [rights, lists, screens],
+  );
+  // It is a new one with each answer, so that what shows the day is shown again.
+  const today = useMemo(
+    () => () => rights.today(meta.service?.time_zone),
+    [rights, lists, meta.service?.time_zone],
   );
   const home = useMemo(() => {
     const can = (screen: string) => !open || !Object.hasOwn(screens, screen) || open.has(screen);
@@ -516,7 +572,9 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   return (
     <BaseContext.Provider value={mine}>
       <Ways.Provider value={leads}>
-        <Context.Provider value={shared}>{children}</Context.Provider>
+        <Today.Provider value={today}>
+          <Context.Provider value={shared}>{children}</Context.Provider>
+        </Today.Provider>
       </Ways.Provider>
     </BaseContext.Provider>
   );
