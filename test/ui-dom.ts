@@ -138,18 +138,22 @@ export class FakeElement extends FakeNode {
     return this.querySelectorAll("option");
   }
 
+  /** The name of an attribute as a browser keeps it: in HTML, `maxLength` is `maxlength`. */
+  private attr(name: string): string {
+    return this.namespaceURI === "http://www.w3.org/1999/xhtml" ? name.toLowerCase() : name;
+  }
   setAttribute(name: string, value: unknown) {
-    this.attributes.set(name, String(value));
+    this.attributes.set(this.attr(name), String(value));
     if (name === "value" && this.localName === "option") this.value = String(value);
   }
   getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
+    return this.attributes.get(this.attr(name)) ?? null;
   }
   hasAttribute(name: string): boolean {
-    return this.attributes.has(name);
+    return this.attributes.has(this.attr(name));
   }
   removeAttribute(name: string) {
-    this.attributes.delete(name);
+    this.attributes.delete(this.attr(name));
   }
 
   get elements(): FakeElement[] {
@@ -178,6 +182,13 @@ export class FakeElement extends FakeNode {
       }
       return this.localName === one;
     });
+  }
+  /** The element itself, or the nearest one around it, that matches. */
+  closest(selector: string): FakeElement | null {
+    for (let node: FakeNode | null = this; node; node = node.parentNode) {
+      if (node instanceof FakeElement && node.matches(selector)) return node;
+    }
+    return null;
   }
   querySelectorAll(selector: string): FakeElement[] {
     return this.elements.filter((element) => element.matches(selector));
@@ -309,6 +320,19 @@ export function installDom(): Dom {
     location: { hash: "" },
     history: { back() {} },
     navigator: { languages: ["en"] },
+    // What a browser keeps between two visits.
+    localStorage: {
+      kept: new Map<string, string>(),
+      getItem(key: string) {
+        return this.kept.get(key) ?? null;
+      },
+      setItem(key: string, value: string) {
+        this.kept.set(key, String(value));
+      },
+      clear() {
+        this.kept.clear();
+      },
+    },
     HTMLElement: FakeElement,
     HTMLIFrameElement: class {},
     addEventListener: (type: string, listener: Listener) =>

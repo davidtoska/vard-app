@@ -309,12 +309,27 @@ export interface AppProps {
   client: VardClient;
   /** Lets the user sign in, when the service answers that they must. */
   onSignIn?: () => void;
+  /**
+   * The language the application wants, such as the one of a profile. Without it, the screens
+   * are in the language the user chose here before, or in the one of the browser.
+   */
+  language?: string;
+  /** The user chose a language. The application may keep it where it keeps a profile. */
+  onLanguage?: (language: string) => void;
 }
 
 /** The interface \`${ui.interface.id}\`, version ${ui.interface.version}. */
-export function App({ client, onSignIn }: AppProps) {
+export function App({ client, onSignIn, language, onLanguage }: AppProps) {
   return (
-    <VardUi client={client} meta={serviceMeta} ui={ui} screens={screens} onSignIn={onSignIn} />
+    <VardUi
+      client={client}
+      meta={serviceMeta}
+      ui={ui}
+      screens={screens}
+      onSignIn={onSignIn}
+      language={language}
+      onLanguage={onLanguage}
+    />
   );
 }
 `;

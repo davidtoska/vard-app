@@ -33,6 +33,7 @@ import {
   WAITING,
   wordsFor,
 } from "./core.ts";
+import { ICONS } from "./icons.ts";
 
 /** What the components ask the service for. The client in gen/client.ts is one. */
 export interface UiClient {
@@ -41,7 +42,10 @@ export interface UiClient {
     body?: object,
     /** A client that takes a signal stops the request when the screen is left. */
     request?: { signal?: AbortSignal },
-  ): Promise<{ items: object[]; page_info: { has_more: boolean; next_cursor: string | null } }>;
+  ): Promise<{
+    items: object[];
+    page_info: { has_more: boolean; next_cursor: string | null; total?: number };
+  }>;
   command(
     name: string,
     input: object,
@@ -90,6 +94,11 @@ interface Shared extends Format {
   version(view: string): number;
   /** What the components of this screen read together. It is new for each screen. */
   reads: Reads;
+  /**
+   * Tells the user that something went well, in a way a screen reader reads out too. With
+   * `null`, what was said is taken away: it is no longer true.
+   */
+  announce(text: string | null): void;
   onSignIn?: () => void;
 }
 
@@ -108,6 +117,30 @@ const onHash = (listener: () => void) => {
 const wanted = (): readonly string[] =>
   typeof navigator === "undefined" ? [] : (navigator.languages ?? []);
 
+/**
+ * Where the language the user chose is kept, so that it holds the next time too. It is the only
+ * thing that is kept: what a view returned is never stored.
+ */
+const LANGUAGE_KEY = "vui-language";
+
+/** The language the user chose before. A browser may refuse the store: then there is none. */
+function keptLanguage(): string | null {
+  try {
+    return window.localStorage?.getItem(LANGUAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function keepLanguage(language: string): void {
+  try {
+    window.localStorage?.setItem(LANGUAGE_KEY, language);
+  } catch {}
+}
+
+/** How long the user is told that something went well. */
+const NOTICE_MS = 5000;
+
 export interface ProviderProps {
   client: UiClient;
   meta: ServiceMeta;
@@ -115,11 +148,57 @@ export interface ProviderProps {
   screens: Record<string, ScreenDef>;
   /** Lets the user sign in. How is up to the application. */
   onSignIn?: () => void;
+  /**
+   * The language the application wants, such as the one of a profile. It comes before the one the
+   * user chose here earlier, and before the ones of the browser.
+   */
+  language?: string;
+  /** The user chose a language. The application may keep it where it keeps a profile. */
+  onLanguage?: (language: string) => void;
   children: ReactNode;
 }
 
-export function Provider({ client, meta, ui, screens, onSignIn, children }: ProviderProps) {
-  const [language, setLanguage] = useState(() => pickLanguage(ui.languages, wanted()));
+export function Provider(props: ProviderProps) {
+  const { client, meta, ui, screens, onSignIn, children } = props;
+  const given = props.language;
+  const [chosen, setChosen] = useState<string | null>(keptLanguage);
+  const language = useMemo(
+    () =>
+      pickLanguage(
+        ui.languages,
+        [given, chosen, ...wanted()].filter((l) => l != null),
+      ),
+    [ui, given, chosen],
+  );
+  const told = useRef(props.onLanguage);
+  told.current = props.onLanguage;
+  const setLanguage = useCallback((to: string) => {
+    setChosen(to);
+    keepLanguage(to);
+    told.current?.(to);
+  }, []);
+  // The whole page is in the language of the screens: a screen reader reads it with that voice.
+  useEffect(() => {
+    document.documentElement.setAttribute("lang", language);
+  }, [language]);
+
+  // What went well is said in one place that is always there, so that a screen reader reads it.
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const said = useRef(0);
+  const announce = useCallback((text: string | null) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = null;
+    setNotice(text === null ? null : { id: ++said.current, text });
+    if (text !== null) noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
   const hash = useSyncExternalStore(
     onHash,
     () => window.location.hash,
@@ -195,11 +274,41 @@ export function Provider({ client, meta, ui, screens, onSignIn, children }: Prov
       refresh,
       version,
       reads,
+      announce,
       onSignIn,
     };
-  }, [client, meta, ui, language, here, go, back, subscribe, refresh, version, reads, onSignIn]);
+  }, [
+    client,
+    meta,
+    ui,
+    language,
+    setLanguage,
+    here,
+    go,
+    back,
+    subscribe,
+    refresh,
+    version,
+    reads,
+    announce,
+    onSignIn,
+  ]);
 
-  return <Context.Provider value={shared}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={shared}>
+      {children}
+      <div className="vui-toasts" aria-live="polite" aria-atomic="true" lang={language}>
+        {notice && (
+          <p key={notice.id} className="vui-toast">
+            <svg className="vui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d={ICONS.check} />
+            </svg>
+            {notice.text}
+          </p>
+        )}
+      </div>
+    </Context.Provider>
+  );
 }
 
 // --- Views --------------------------------------------------------------------------------------
@@ -208,6 +317,8 @@ export interface Rows {
   /** A view is waiting, has rows, has no rows, or failed. */
   state: Loaded["state"];
   rows: Row[];
+  /** How many rows the view has in all, when it said so. */
+  total: number | null;
   error: unknown;
   /** The view is asked again. The rows shown are from the answer before. */
   asking: boolean;
@@ -246,7 +357,9 @@ export function useRows(view: string, request: object, skip = false): Rows {
         const page = await client.view(view, JSON.parse(key), { signal });
         if (signal.aborted) return;
         const cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
-        setLoaded((now) => rowsStep(now, { type: "answer", rows: page.items as Row[], cursor }));
+        const { total } = page.page_info;
+        const rows = page.items as Row[];
+        setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }));
       } catch (error) {
         if (!signal.aborted) setLoaded((now) => rowsStep(now, { type: "failed", error }));
       }
@@ -267,7 +380,8 @@ export function useRows(view: string, request: object, skip = false): Rows {
         if (signal.aborted) return;
         const next = page.page_info.has_more ? page.page_info.next_cursor : null;
         const rows = page.items as Row[];
-        setLoaded((now) => rowsStep(now, { type: "page", rows, cursor: next }));
+        const { total } = page.page_info;
+        setLoaded((now) => rowsStep(now, { type: "page", rows, cursor: next, total }));
       },
       (error) => signal.aborted || setLoaded((now) => rowsStep(now, { type: "pageFailed", error })),
     );
@@ -276,6 +390,7 @@ export function useRows(view: string, request: object, skip = false): Rows {
   return {
     state: loaded.state,
     rows: loaded.rows,
+    total: loaded.total,
     error: loaded.error,
     asking: loaded.asking,
     hasMore: loaded.cursor !== null,
@@ -378,9 +493,17 @@ export interface Running {
 
 type Result = { data: object; invalidates: string[] };
 
-/** Runs a command: one request at a time, then the views it made out of date, then `after`. */
-export function useCommand(command: string, after: After = "stay", onStay?: () => void): Running {
-  const { client, meta, go, back, refresh } = useUi();
+/**
+ * Runs a command: one request at a time, then the views it made out of date, then `after`. With
+ * `done`, the user is told that it went well: nothing else on the screen may say so.
+ */
+export function useCommand(
+  command: string,
+  after: After = "stay",
+  onStay?: () => void,
+  done?: string,
+): Running {
+  const { client, meta, go, back, refresh, announce } = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const idempotency = meta.commands[command]?.idempotency;
@@ -402,8 +525,8 @@ export function useCommand(command: string, after: After = "stay", onStay?: () =
       shown.current = false;
     };
   }, []);
-  const then = useRef({ after, onStay });
-  then.current = { after, onStay };
+  const then = useRef({ after, onStay, done });
+  then.current = { after, onStay, done };
 
   const follow = async (request: Promise<Result> | null): Promise<boolean> => {
     if (!request) return false;
@@ -412,6 +535,7 @@ export function useCommand(command: string, after: After = "stay", onStay?: () =
     try {
       const result = await request;
       refresh(result.invalidates);
+      if (then.current.done) announce(then.current.done);
       if (!shown.current) return true;
       const { after, onStay } = then.current;
       if (after === "back") back();
@@ -423,6 +547,8 @@ export function useCommand(command: string, after: After = "stay", onStay?: () =
       return true;
     } catch (failure) {
       setError(failure ?? new Error("failed"));
+      // What went well before is not what the user reads now.
+      announce(null);
       if (errorCode(failure) === "VersionConflict") refresh();
       return false;
     } finally {
