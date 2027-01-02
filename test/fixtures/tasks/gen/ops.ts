@@ -26,5 +26,5 @@ if (args[0] === "health" && args.length === 1) {
   const { opsCommand } = await import("./runtime/ops-cli.ts");
   const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
   const root = fileURLToPath(new URL("../", import.meta.url));
-  process.exitCode = await opsCommand({ doc, root, made_by: "0.1.2", args });
+  process.exitCode = await opsCommand({ doc, root, made_by: "0.2.0", args });
 }

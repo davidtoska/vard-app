@@ -13,6 +13,6 @@ const { migrateCommand } = await import("./runtime/migrate-cli.ts");
 process.exitCode = await migrateCommand({
   doc: JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8")),
   root: fileURLToPath(new URL("../", import.meta.url)),
-  made_by: "0.1.2",
+  made_by: "0.2.0",
   args: process.argv.slice(2),
 });

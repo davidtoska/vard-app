@@ -92,7 +92,7 @@ export interface App
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
 
 /** What is in migrations/: which changes of stored rows this version of the app knows. */
-export const migrations = readMigrations(new URL("../", import.meta.url), "0.1.2");
+export const migrations = readMigrations(new URL("../", import.meta.url), "0.2.0");
 
 /** Opens a database file, and makes it if it is not there. `:memory:` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {

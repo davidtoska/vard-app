@@ -90,10 +90,10 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 
 | Package | Used for |
 |---|---|
-| [vard-format](https://github.com/davidtoska/vard-format) `v0.3.0` | **vard/1**, the standard for a service: the validator, what follows from a document, and the HTTP tests |
-| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.3.0` | Writing the service in TypeScript |
-| [vard-ui-format](https://github.com/davidtoska/vard-ui-format) `v0.2.0` | **vard-ui/1**, the format for the screens, and its validator |
-| [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec) `v0.2.0` | Writing the screens in TypeScript |
+| [vard-format](https://github.com/davidtoska/vard-format) `v0.4.0` | **vard/1**, the standard for a service: the validator, what follows from a document, and the HTTP tests |
+| [vard-spec](https://github.com/davidtoska/vard-spec) `v0.4.0` | Writing the service in TypeScript |
+| [vard-ui-format](https://github.com/davidtoska/vard-ui-format) `v0.3.0` | **vard-ui/1**, the format for the screens, and its validator |
+| [vard-ui-spec](https://github.com/davidtoska/vard-ui-spec) `v0.3.0` | Writing the screens in TypeScript |
 
 ## What is generated
 

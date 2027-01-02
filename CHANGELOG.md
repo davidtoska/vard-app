@@ -2,7 +2,7 @@
 
 What a new version of vard-app brings, and what it changes for an app that is there. How to move an app is in [docs/upgrading.md](docs/upgrading.md).
 
-## 0.2.0
+## 0.2.0 (2027-01-02)
 
 An app can now be run for real: people sign in with a password, a service that is in use can be changed without losing a row, and the server, the backups and the check before others use it are generated. It builds on new versions of the four libraries, which have changelogs of their own.
 
