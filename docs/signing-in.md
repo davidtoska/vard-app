@@ -206,7 +206,7 @@ An app made before vard-app had this keeps its own `src/auth.ts`, and works as i
 1. **The role.** Give `User` a field `role`, as above. In a service that is in use the rows need a value: `npm run migration user-role`, and give them the role that may do the least. A person decides who gets more.
 2. **`src/auth.ts`**: replace it with the one at the top of this page. Where it read API keys, they go in `otherwise`.
 3. **`src/main.ts`**: give `createApp` `publicUrl: process.env.PUBLIC_URL` and `developmentSignIn: process.env.VARD_DEV_AUTH === "1"`. Remove `/dev/users`. Add `server.all("/auth/*", (c) => vard.fetch(c.req.raw, c.env));`, and give `vard.fetch` `c.env` under `/api` too. The first user gets a `role`, and is only made with `VARD_DEV_AUTH`.
-4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy.
+4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy, and add the `cssTarget` that `npm run gen` names.
 5. **`package.json`**: add the script `"user": "node gen/user.ts"`. Then `npm run user list`, and `npm run user invite` for each user who is there.
 
 ```tsx

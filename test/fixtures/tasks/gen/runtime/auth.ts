@@ -337,12 +337,11 @@ interface Limit {
 /** Counts one attempt for each limit, or says when the first of them that is used up ends. */
 function countAttempt(rt: Runtime, limits: Limit[]): string | null {
   const now = rt.now();
+  // What is over goes each time, or somebody who never gets in could fill the table.
+  rt.run(`DELETE FROM "_vard_auth_attempts" WHERE "until" <= :now`, { now });
   let until: string | null = null;
   const counted = limits.map(({ key, most }) => {
-    const row = rt.get(
-      `SELECT * FROM "_vard_auth_attempts" WHERE "key" = :key AND "until" > :now`,
-      { key, now },
-    );
+    const row = rt.get(`SELECT * FROM "_vard_auth_attempts" WHERE "key" = :key`, { key });
     if (row && row.count >= most && (until === null || row.until > until)) until = row.until;
     return { key, count: (row?.count ?? 0) + 1, until: row?.until ?? later(now, WINDOW) };
   });
@@ -363,6 +362,7 @@ function giveBack(rt: Runtime, limits: Limit[]): void {
       { key },
     );
   }
+  rt.run(`DELETE FROM "_vard_auth_attempts" WHERE "count" <= 0`);
 }
 
 /** A limit is reached. Thrown inside a transaction, which is rolled back: nothing was counted. */
@@ -509,7 +509,9 @@ export function openSignIn(
     const site = req.headers["sec-fetch-site"];
     const reads = req.method === "GET" || req.method === "HEAD";
     if (origin !== undefined && origin !== ownOrigin(req)) {
-      if (address.local && origin !== "null") {
+      // A browser that says "same-origin" has a page of the app itself: then it is PUBLIC_URL that
+      // is wrong. One that says nothing is old, or has a page that is not on https.
+      if (origin !== "null" && (site === undefined || site === "same-origin")) {
         mistake(
           "wrong_public_url",
           `A sign-in came from ${origin.slice(0, 200)}, and the app is set up for ${address.origin}. Set PUBLIC_URL to the address people use.`,

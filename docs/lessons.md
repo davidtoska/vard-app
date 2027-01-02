@@ -181,6 +181,7 @@ What was found while the sign-in was made:
 - **Vite hides where a request comes from.** A proxy written as only an address sets `Host` to 127.0.0.1, and the server sees a caller on its own machine. The sign-in for development of every app before this was open to the network with `vite --host`. `changeOrigin: false` and `xfwd: true` show both.
 - **All tabs of a browser share one cookie.** When Bo signs in in a second tab, Ada's open page would store things as Bo. So a page says which user it is for.
 - **`Referrer-Policy: no-referrer` makes a browser send `Origin: null`** from the page of the app itself.
+- **The screens had no colours after `npm run build`**, in every app before this, and nobody had looked: Vite writes `light-dark()` in another way for older browsers, which does not work with a `color-scheme` that is a value. `cssTarget` stops it. A look at the built app, and not only at `npm run dev`, finds such things.
 - **npm takes `--role=admin` for itself**, and says nothing. So `npm run user` has no options: `role=admin` always arrives.
 - **SQLite deletes every account without a word** when the table of the users is made again with `foreign_keys` on. A migration turns it off before it begins, and a test holds it there.
 

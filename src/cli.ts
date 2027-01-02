@@ -182,6 +182,25 @@ export function signInNotes(out: string): string[] {
   ];
 }
 
+/** What a vite.config.ts that an older vard-app wrote lacks. It belongs to the app: it is told. */
+export function viteNotes(out: string): string[] {
+  const path = join(out, "vite.config.ts");
+  if (!existsSync(path)) return [];
+  const text = readFileSync(path, "utf8");
+  const notes: string[] = [];
+  if (/\bproxy\b/.test(text) && !/\bxfwd: true\b/.test(text)) {
+    notes.push(
+      'vite.config.ts hides from the server where a request comes from. Never open Vite to the network as it is: anyone there could be any user. See "Moving an app from before" in node_modules/vard-app/docs/signing-in.md.',
+    );
+  }
+  if (existsSync(join(out, "gen/ui/lib/ui.css")) && !/\bcssTarget\b/.test(text)) {
+    notes.push(
+      'vite.config.ts: what "npm run build" makes has no colours. Add to build: cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"].',
+    );
+  }
+  return notes;
+}
+
 /** Test files that are named after a command the document does not have. */
 export function testsWithoutCommand(out: string, commands: string[]): string[] {
   const used = new Set(commands.map(testPath));
@@ -252,7 +271,7 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
-    for (const note of signInNotes(out)) console.error(`warning: ${note}`);
+    for (const note of [...signInNotes(out), ...viteNotes(out)]) console.error(`warning: ${note}`);
   }
   // Screens that were written from an interface are there, and this run did not get one.
   const screensLeft =

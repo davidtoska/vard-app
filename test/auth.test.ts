@@ -1,7 +1,15 @@
 // Signing in, on an app that the generator has made: accounts, sessions, links, limits, requests
 // from other sites, and the sign-in for development. See runtime/auth.ts.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -506,6 +514,18 @@ test("a session ends at once when it is signed out, closed, or the password or t
   t.close();
 });
 
+test("who signs in again leaves the session they had, and a closed account has none", async () => {
+  const { t, ada, bo, signedIn } = await start();
+  const browser = await signedIn(ada);
+  ok(await signIn(browser, bo.login));
+  const left = rowsOf(t, "_vard_auth_sessions").map((row: any) => row.user_id);
+  assert.deepEqual(left, [bo.id]);
+  // A session that is there all the same, as in a backup that was put back.
+  t.db.exec(`UPDATE "_vard_auth_accounts" SET "closed_at" = '2027-01-01T00:00:00.000Z'`);
+  failed(await browser.view("note.list"), "Unauthorized");
+  t.close();
+});
+
 test("two users in one browser: a page for one is never answered as the other", async () => {
   const { t, ada, bo, signedIn } = await start();
   const browser = await signedIn(bo);
@@ -665,6 +685,34 @@ test("attempts to sign in are limited, also for a name that nobody has", async (
   ok(await signIn(t.visitor({ remote: "203.0.113.8" }), ada.login));
   clock.at += 15 * MINUTE;
   ok(await signIn(t.visitor({ remote: "203.0.113.7" }), ada.login));
+  t.close();
+});
+
+test("attempts that are over are not kept, also when nobody gets in", async () => {
+  const { t, clock } = await start();
+  failed(await signIn(t.visitor(), "one@example.com", "no"), "WrongSignIn");
+  assert.equal(counts(t).length, 3);
+  clock.at += 15 * MINUTE;
+  failed(
+    await signIn(t.visitor({ remote: "203.0.113.9" }), "two@example.com", "no"),
+    "WrongSignIn",
+  );
+  assert.deepEqual(counts(t), [1, 1, 1]);
+  t.close();
+});
+
+test("a wrong PUBLIC_URL is in the log, and another site cannot put one there", async () => {
+  const { t, log, ada } = await start({ publicUrl: "https://desk.example.com" });
+  const from = (origin: string, site: string) =>
+    signIn(t.visitor({ headers: { host: "x", origin, "sec-fetch-site": site } }), ada.login);
+  failed(await from("https://evil.example.com", "cross-site"), "OtherSite");
+  const said = () => log.filter((entry) => entry.event === "wrong_public_url");
+  assert.equal(said().length, 0);
+  failed(await from("https://www.desk.example.com", "same-origin"), "OtherSite");
+  assert.equal(
+    said()[0]?.reason,
+    "A sign-in came from https://www.desk.example.com, and the app is set up for https://desk.example.com. Set PUBLIC_URL to the address people use.",
+  );
   t.close();
 });
 
@@ -1114,6 +1162,27 @@ test("the sign-in for development works only on this machine, and for stored rol
   off.t.close();
 });
 
+test("the Vite of a new app keeps the colours of the screens when it builds them", async () => {
+  const { webScaffold } = await import("../src/react.ts");
+  const place = join(dir, "vite-build");
+  mkdirSync(join(place, "web"), { recursive: true });
+  writeFileSync(join(place, "vite.config.ts"), webScaffold(doc)["vite.config.ts"]!);
+  copyFileSync(join(root, "ui-react/ui.css"), join(place, "web/ui.css"));
+  const page = '<!doctype html><link rel="stylesheet" href="./ui.css">';
+  writeFileSync(join(place, "web/index.html"), page);
+  const vite: any = await import("vite");
+  await vite.build({
+    configFile: join(place, "vite.config.ts"),
+    root: join(place, "web"),
+    logLevel: "silent",
+  });
+  const assets = join(place, "dist/web/assets");
+  const css = readdirSync(assets).filter((file) => file.endsWith(".css"));
+  const text = readFileSync(join(assets, css[0]!), "utf8");
+  assert.match(text, /--vui-surface:light-dark\(/);
+  assert.doesNotMatch(text, /--lightningcss/);
+});
+
 test("the Vite of a new app shows the server who is calling, and for which address", async () => {
   const { webScaffold } = await import("../src/react.ts");
   const seen: any[] = [];
@@ -1122,7 +1191,6 @@ test("the Vite of a new app shows the server who is calling, and for which addre
     response.end("{}");
   });
   await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
-  const { writeFileSync, mkdirSync } = await import("node:fs");
   const config = webScaffold(doc)["vite.config.ts"]!;
   const port = process.env.PORT;
   process.env.PORT = String((api.address() as any).port);

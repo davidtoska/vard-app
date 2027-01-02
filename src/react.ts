@@ -475,6 +475,9 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("./dist/web", import.meta.url)),
     emptyOutDir: true,
+    // Browsers that know light-dark() in CSS. For older ones Vite writes it in another way, which
+    // does not work with the values of the components: the screens would have no colours.
+    cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],
   },
 });
 `,

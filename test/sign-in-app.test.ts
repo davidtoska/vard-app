@@ -28,8 +28,9 @@ import {
   view,
   write,
 } from "vard-spec";
-import { signInNotes, writeApp } from "../src/cli.ts";
+import { signInNotes, viteNotes, writeApp } from "../src/cli.ts";
 import { generate } from "../src/generate.ts";
+import { webScaffold } from "../src/react.ts";
 import { ROLE_DRAFT, roleSource, roleWarnings } from "../src/sign-in.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -261,6 +262,26 @@ console.log(await ask("/api/views/project.list", actor), await ask("/api/views/p
     assert.equal(tsc(a.dir).stdout, "");
   } finally {
     a.close();
+  }
+});
+
+test("gen says what a vite.config.ts from before lacks, and nothing about a new one", () => {
+  const dir = mkdtempSync(join(root, "test/.new-app-"));
+  try {
+    assert.deepEqual(viteNotes(dir), []);
+    mkdirSync(join(dir, "gen/ui/lib"), { recursive: true });
+    writeFileSync(join(dir, "gen/ui/lib/ui.css"), "");
+    writeFileSync(join(dir, "vite.config.ts"), webScaffold(service())["vite.config.ts"]!);
+    assert.deepEqual(viteNotes(dir), []);
+    writeFileSync(
+      join(dir, "vite.config.ts"),
+      'export default { server: { proxy: { "/api": "http://127.0.0.1:3000" } }, build: {} };',
+    );
+    const [open, colours] = viteNotes(dir);
+    assert.match(open!, /Never open Vite to the network as it is/);
+    assert.match(colours!, /has no colours\. Add to build: cssTarget/);
+  } finally {
+    rmSync(dir, { recursive: true });
   }
 });
 
