@@ -35,11 +35,12 @@ export interface MetaInclude {
   include?: Named<MetaInclude>;
   /** The totals of all its rows together: one object, which is always there, and not a list. */
   single?: boolean;
+  /** The most rows a relation to many brings along. With as many as this, there may be more. */
+  limit?: number;
 }
 
 export interface MetaView {
   description?: string;
-  clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
   params: Named<MetaField>;
@@ -55,7 +56,6 @@ export interface MetaView {
 
 export interface MetaCommand {
   description?: string;
-  clients: string[];
   input: Named<MetaField>;
   output: Named<MetaField>;
   /** The command's own error codes, and their HTTP status. */
@@ -73,17 +73,16 @@ export interface ServiceMeta {
     description?: string;
     time_zone?: string;
   };
-  clients: Named<{ label: string; auth: string; actor_kind: string }>;
-  roles: string[];
   types: Named<{ values: string[]; description?: string }>;
-  choice_sets: Named<{ clients: string[]; description?: string }>;
+  choice_sets: Named<{ description?: string }>;
   views: Named<MetaView>;
   commands: Named<MetaCommand>;
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
- * browser. It holds no rule about who may read or change what, and no field that no view returns.
+ * browser. It does not say who may read or change what: ask the service, with `client.caller()`. It
+ * has no field that no view returns.
  */
 export const serviceMeta: ServiceMeta = {
   "format": "vard/1",
@@ -94,27 +93,6 @@ export const serviceMeta: ServiceMeta = {
     "description": "Projects with tasks. Some fields of a task are only for its owner and for admins.",
     "time_zone": "Europe/Oslo"
   },
-  "clients": {
-    "web": {
-      "label": "Web",
-      "auth": "session",
-      "actor_kind": "user"
-    },
-    "public": {
-      "label": "Public site",
-      "auth": "none",
-      "actor_kind": "anonymous"
-    },
-    "assistant": {
-      "label": "AI assistant",
-      "auth": "api_key",
-      "actor_kind": "agent"
-    }
-  },
-  "roles": [
-    "member",
-    "admin"
-  ],
   "types": {
     "Priority": {
       "values": [
@@ -133,19 +111,10 @@ export const serviceMeta: ServiceMeta = {
     }
   },
   "choice_sets": {
-    "category": {
-      "clients": [
-        "web"
-      ]
-    }
+    "category": {}
   },
   "views": {
     "project.list": {
-      "clients": [
-        "web",
-        "public",
-        "assistant"
-      ],
       "entity": "Project",
       "params": {
         "q": {
@@ -196,9 +165,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "project.board": {
-      "clients": [
-        "web"
-      ],
       "entity": "Project",
       "params": {},
       "fields": {
@@ -223,7 +189,8 @@ export const serviceMeta: ServiceMeta = {
               "type": "int",
               "total": "count"
             }
-          }
+          },
+          "limit": 50
         }
       },
       "sort_by": [],
@@ -231,10 +198,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "project.byCreator": {
       "description": "A caller without credentials sees the id of a creator, but not the User.",
-      "clients": [
-        "web",
-        "public"
-      ],
       "entity": "Project",
       "params": {},
       "fields": {
@@ -263,9 +226,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "project.tasks": {
-      "clients": [
-        "web"
-      ],
       "entity": "Project",
       "params": {},
       "fields": {
@@ -293,17 +253,14 @@ export const serviceMeta: ServiceMeta = {
               "type": "Priority",
               "nullable": true
             }
-          }
+          },
+          "limit": 50
         }
       },
       "sort_by": [],
       "count": false
     },
     "task.list": {
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "entity": "Task",
       "params": {
         "tag": {
@@ -351,9 +308,6 @@ export const serviceMeta: ServiceMeta = {
       "count": true
     },
     "task.byStatus": {
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {},
       "fields": {
@@ -384,9 +338,6 @@ export const serviceMeta: ServiceMeta = {
       "count": true
     },
     "task.byCategory": {
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {},
       "fields": {
@@ -418,9 +369,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "task.byOwner": {
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {},
       "fields": {
@@ -449,9 +397,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "task.total": {
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {
         "tag": {
@@ -480,10 +425,6 @@ export const serviceMeta: ServiceMeta = {
       "count": true
     },
     "task.dueSoon": {
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "entity": "Task",
       "params": {},
       "fields": {
@@ -501,9 +442,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "task.planned": {
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {
         "from": {
@@ -536,9 +474,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "task.forAdmins": {
       "description": "The where closes the view for members. They get an empty list.",
-      "clients": [
-        "web"
-      ],
       "entity": "Task",
       "params": {},
       "fields": {
@@ -550,9 +485,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "invoice.total": {
-      "clients": [
-        "web"
-      ],
       "entity": "Invoice",
       "params": {},
       "fields": {
@@ -571,9 +503,6 @@ export const serviceMeta: ServiceMeta = {
       "count": false
     },
     "invoice.byCustomer": {
-      "clients": [
-        "web"
-      ],
       "entity": "Invoice",
       "params": {},
       "fields": {
@@ -597,9 +526,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "invoice.units": {
       "description": "The sum is larger than an int can be.",
-      "clients": [
-        "web"
-      ],
       "entity": "Invoice",
       "params": {},
       "fields": {
@@ -615,10 +541,6 @@ export const serviceMeta: ServiceMeta = {
   },
   "commands": {
     "message.send": {
-      "clients": [
-        "web",
-        "public"
-      ],
       "input": {
         "text": {
           "type": "string"
@@ -629,9 +551,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "none"
     },
     "project.create": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "name": {
           "type": "string",
@@ -658,9 +577,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "none"
     },
     "project.close": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "project_id": {
           "type": "uuid",
@@ -678,9 +594,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "project.delete": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "project_id": {
           "type": "uuid",
@@ -696,10 +609,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "task.create": {
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "input": {
         "project_id": {
           "type": "uuid",
@@ -753,9 +662,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "optional"
     },
     "task.start": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -771,9 +677,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "task.finish": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -806,9 +709,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "task.escalate": {
       "description": "A task without a priority stops too: the condition is then unknown.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -826,9 +726,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "task.assign": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -849,9 +746,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "task.plan": {
       "description": "A task without a priority is refused too: the forbid is then unknown.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -872,9 +766,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "task.setTags": {
       "description": "The input has no limits, so only the limits of the entity protect the row.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -894,10 +785,6 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "task.attach": {
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -923,10 +810,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "task.flag": {
       "description": "Works on a task that the caller cannot read.",
-      "clients": [
-        "web",
-        "assistant"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -943,9 +826,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.values": {
       "description": "Gives the values back, with the defaults that were filled in.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "project_id": {
           "type": "uuid",
@@ -1008,9 +888,6 @@ export const serviceMeta: ServiceMeta = {
       "idempotency": "optional"
     },
     "probe.limits": {
-      "clients": [
-        "web"
-      ],
       "input": {
         "needed": {
           "type": "string"
@@ -1062,9 +939,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.outside": {
       "description": "Stands for a command that calls an outside service which is down for a while.",
-      "clients": [
-        "web"
-      ],
       "input": {
         "task_id": {
           "type": "uuid",
@@ -1085,9 +959,6 @@ export const serviceMeta: ServiceMeta = {
     },
     "probe.adminsOnly": {
       "description": "The condition of the error can only be false for an admin.",
-      "clients": [
-        "web"
-      ],
       "input": {},
       "output": {},
       "errors": {

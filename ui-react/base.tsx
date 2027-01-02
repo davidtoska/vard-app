@@ -87,6 +87,17 @@ export const Ways = createContext<(to: Go) => boolean>(offered);
  */
 export const Today = createContext<() => string | null>(() => null);
 
+/** Who is signed in, as `SignIn` gives it to the header of the screens inside it. */
+export interface SignedInHere {
+  account: ReactNode;
+  /** Says that a header shows it, until what is returned is called. */
+  take(): () => void;
+}
+export const AccountPlace = createContext<SignedInHere | null>(null);
+
+/** Something is in front of the screens, and nobody can see or reach them. */
+export const InFront = createContext(false);
+
 /** Inside a link there can be no button. */
 export const InAnchor = createContext(false);
 

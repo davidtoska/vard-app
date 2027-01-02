@@ -32,6 +32,7 @@ import {
   type Sort,
   sortState,
   type Text,
+  under,
   type ViewMeta,
   viewField,
 } from "./core.ts";
@@ -279,7 +280,7 @@ function useTotals(totals: Totals | undefined, params: Record<string, unknown> |
       const value = at(row, name);
       if (value === undefined) return ui.words.hidden;
       if (value === null) return ui.words.notSet;
-      return formatValue(value, meta?.fields[name], ui);
+      return formatValue(value, under(meta?.fields, name), ui);
     });
     return { label: named.length ? named.join(" · ") : label, row };
   });
@@ -373,7 +374,7 @@ export function Table(props: TableProps) {
   const totalOf = (column: Column, row: Row) => {
     const { totals: given } = props;
     const view = given && "view" in given ? given : null;
-    const path = view?.fields?.[column.field] ?? column.field;
+    const path = under(view?.fields, column.field) ?? column.field;
     const from = view ? totals.meta : meta;
     const known = view ? viewField(from, path) : Object.hasOwn(row, path);
     // A column without a total is empty. One whose total was left out says so, and is never zero.

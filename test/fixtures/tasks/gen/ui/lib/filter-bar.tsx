@@ -24,6 +24,8 @@ export interface FilterBarProps {
   onClear?(): void;
   /** One of the fields has something in it that cannot be used, so the list is not shown. */
   wrong?: boolean;
+  /** The fields are in the page on a narrow screen too, for a list that waits for them. */
+  inPage?: boolean;
   /** The fields. */
   children: ReactNode;
 }
@@ -32,10 +34,10 @@ export interface FilterBarProps {
  * The fields that say which rows a list has, and below them what is set. On a narrow screen the
  * fields are in a drawer, and what is set is still in sight.
  */
-export function FilterBar({ set, onClear, wrong, children }: FilterBarProps) {
+export function FilterBar({ set, onClear, wrong, inPage = false, children }: FilterBarProps) {
   const { words, t } = useBase();
   const id = useId();
-  const narrow = useNarrow();
+  const narrow = useNarrow() && !inPage;
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

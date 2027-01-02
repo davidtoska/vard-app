@@ -18,6 +18,7 @@ import {
   readableName,
   type ServiceMeta,
   type Text,
+  under,
   type ViewMeta,
   viewField,
 } from "./core.ts";
@@ -145,8 +146,8 @@ function OptionValue({ set, row, path }: { set: string; row: Row; path: string }
  * are names of the service and not something a user wrote.
  */
 function enumValues(types: ServiceMeta["types"], value: unknown, field: FieldMeta | undefined) {
-  if (!field || !Object.hasOwn(types, field.type)) return null;
-  const { values } = types[field.type]!;
+  const values = field && under(types, field.type)?.values;
+  if (!values) return null;
   const given = Array.isArray(value) ? value : [value];
   return given.filter((one): one is string => values.includes(one as string));
 }
@@ -215,7 +216,7 @@ export function useLabel(): (shown: Shown) => string {
 /** What the service says about a view, or `undefined` for one it does not have. */
 export function useView(view: string | undefined): ViewMeta | undefined {
   const { views } = useUi().meta;
-  return view !== undefined && Object.hasOwn(views, view) ? views[view] : undefined;
+  return view === undefined ? undefined : under(views, view);
 }
 
 // --- A row, field by field ----------------------------------------------------------------------
@@ -265,8 +266,9 @@ export function metaOf(types: Record<string, FieldMeta | string>): ViewMeta {
     let node: Pick<ViewMeta, "fields" | "include"> = meta;
     for (const part of parts) {
       node.include ??= {};
-      node.include[part] ??= { kind: "one", fields: {} };
-      node = node.include[part];
+      const inner = under(node.include, part) ?? { kind: "one", fields: {} };
+      node.include[part] = inner;
+      node = inner;
     }
     node.fields[last] = typeof given === "string" ? { type: given } : given;
   }

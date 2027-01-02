@@ -71,6 +71,8 @@ const en = {
   cannotSee: "This cannot be done here: it needs a value that is not shown to you.",
   hidden: "Not shown to you",
   unseen: "There may be a value here that is not shown to you.",
+  fileGoes: "No file is chosen. A file that is stored already is taken away.",
+  mayBeMore: "These are the first {n}. There may be more.",
   inUse: "This is already in use. Change one of the values.",
   inUseOne: "{names}: this is already in use here. Choose something else.",
   inUseMore: "{names}: these values are already in use together. Change one of them.",
@@ -187,6 +189,7 @@ const en = {
   showRows: "Show the list",
   clearAll: "Clear all",
   filterWrong: "One of the filters must be corrected before the list can be shown.",
+  chooseToSee: "Choose {names} to see the list.",
   choose: "Choose",
   chooseShown: "Choose all the rows that are shown",
   nothingChosen: "No rows are chosen.",
@@ -295,6 +298,8 @@ const nb: Words = {
   cannotSee: "Dette kan ikke gjøres her: det trengs en verdi som ikke vises for deg.",
   hidden: "Vises ikke for deg",
   unseen: "Her kan det være en verdi som ikke vises for deg.",
+  fileGoes: "Ingen fil er valgt. En fil som er lagret fra før, blir fjernet.",
+  mayBeMore: "Dette er de første {n}. Det kan være flere.",
   inUse: "Dette er allerede i bruk. Endre en av verdiene.",
   inUseOne: "{names}: dette er allerede i bruk her. Velg noe annet.",
   inUseMore: "{names}: disse verdiene er allerede i bruk sammen. Endre en av dem.",
@@ -411,6 +416,7 @@ const nb: Words = {
   showRows: "Vis listen",
   clearAll: "Tøm alle",
   filterWrong: "Et av filtrene må rettes før listen kan vises.",
+  chooseToSee: "Velg {names} for å se listen.",
   choose: "Velg",
   chooseShown: "Velg alle radene som vises",
   nothingChosen: "Ingen rader er valgt.",
@@ -518,7 +524,6 @@ const SIGN_IN_WORDS = {
   en: {
     login: "User name",
     password: "Password",
-    both: "Write your user name and your password.",
     forgotten: "Forgotten your password? Ask an administrator for a new link.",
     wrong: "The user name or the password is wrong.",
     noAccess: "You have no access here yet. Ask an administrator.",
@@ -536,6 +541,7 @@ const SIGN_IN_WORDS = {
     signOut: "Sign out",
     choose: "Choose a password",
     change: "Change password",
+    changed: "Your password is changed.",
     current: "Your password now",
     newPassword: "New password",
     advice: "At least 12 characters. A few words together are easy to remember.",
@@ -554,7 +560,6 @@ const SIGN_IN_WORDS = {
       "A link for {name}, to choose a password with. It works once, until {time}. It is shown only now: send it in a way that nobody else can read.",
     link: "The link",
     copy: "Copy",
-    copied: "Copied",
     moreAccounts: "The first {n} are shown. Search to find the others.",
     noRole: "no role",
     none: "no account",
@@ -568,7 +573,6 @@ const SIGN_IN_WORDS = {
   nb: {
     login: "Brukernavn",
     password: "Passord",
-    both: "Skriv brukernavnet og passordet ditt.",
     forgotten: "Glemt passordet? Be en administrator om en ny lenke.",
     wrong: "Brukernavnet eller passordet er feil.",
     noAccess: "Du har ikke tilgang her ennå. Spør en administrator.",
@@ -586,6 +590,7 @@ const SIGN_IN_WORDS = {
     signOut: "Logg ut",
     choose: "Velg et passord",
     change: "Bytt passord",
+    changed: "Passordet ditt er byttet.",
     current: "Passordet ditt nå",
     newPassword: "Nytt passord",
     advice: "Minst 12 tegn. Noen ord etter hverandre er lette å huske.",
@@ -604,7 +609,6 @@ const SIGN_IN_WORDS = {
       "En lenke til {name}, for å velge et passord. Den virker én gang, til {time}. Den vises bare nå: send den slik at ingen andre kan lese den.",
     link: "Lenken",
     copy: "Kopier",
-    copied: "Kopiert",
     moreAccounts: "De første {n} vises. Søk for å finne de andre.",
     noRole: "ingen rolle",
     none: "ingen konto",
@@ -619,5 +623,15 @@ const SIGN_IN_WORDS = {
 
 export type SignInWords = typeof SIGN_IN_WORDS.en;
 
-export const signInWordsFor = (language: string): SignInWords =>
-  wordsFor(language) === WORDS.nb ? SIGN_IN_WORDS.nb : SIGN_IN_WORDS.en;
+/** Words of signing in that an application gives, by language: see `WordsByLanguage`. */
+export type SignInWordsByLanguage = Record<string, Partial<SignInWords>>;
+
+/** The same rule as `wordsFor`: those of the application, then the ones here, then English. */
+export function signInWordsFor(language: string, own: SignInWordsByLanguage = {}): SignInWords {
+  const here = wordsFor(language) === WORDS.nb ? SIGN_IN_WORDS.nb : SIGN_IN_WORDS.en;
+  const names = Object.keys(own);
+  const name =
+    names.find((one) => one.toLowerCase() === language.toLowerCase()) ??
+    names.find((one) => baseOf(one) === baseOf(language));
+  return name === undefined ? here : { ...here, ...own[name] };
+}

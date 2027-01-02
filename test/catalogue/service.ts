@@ -115,17 +115,19 @@ export const meta: ServiceMeta = {
       fields: {
         area: { type: "string", nullable: true },
         status: { type: "Status" },
-        count,
-        hours: count,
-        cost: workFields.cost!,
+        count: { ...count, total: "count" },
+        hours: { ...count, total: "sum" },
+        cost: { ...workFields.cost!, total: "sum" },
       },
-      totals: ["count", "hours", "cost"],
     },
     "work.total": {
       entity: "Work",
       params: {},
-      fields: { count, hours: count, cost: workFields.cost! },
-      totals: ["count", "hours", "cost"],
+      fields: {
+        count: { ...count, total: "count" },
+        hours: { ...count, total: "sum" },
+        cost: { ...workFields.cost!, total: "sum" },
+      },
     },
     "user.list": {
       entity: "User",

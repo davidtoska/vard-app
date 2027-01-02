@@ -16,6 +16,7 @@ import {
   newKey,
   type Row,
   type Text,
+  under,
 } from "./core.ts";
 import { useGuard } from "./leave.tsx";
 import { ConfirmDialog } from "./overlay.tsx";
@@ -75,9 +76,10 @@ export function ManyBar(props: {
   const stop = useRef(false);
   const running = useRef(false);
   const there = useShown();
-  const client = useRef(ui.client);
-  client.current = ui.client;
+  const using = useRef(ui);
+  using.current = ui;
   const pressed = useRef<HTMLButtonElement | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
   // A request without an answer may have been done. It is sent again with the same key.
   const keys = useRef(new Map<string, string>());
   const latest = useRef({ onChosen });
@@ -91,15 +93,14 @@ export function ManyBar(props: {
     return () => onBusy(false);
   }, [busy, onBusy]);
 
-  const inputsOf = (command: string) =>
-    Object.hasOwn(ui.meta.commands, command) ? ui.meta.commands[command]! : undefined;
+  const inputsOf = (command: string) => under(ui.meta.commands, command);
 
   /** Why a row was not done, as the user reads it. */
   const whyOf = (error: unknown, command: string): string => {
     const fields = inputErrors(error);
     const input = inputsOf(command)?.input ?? {};
     return fields.length > 0
-      ? fields.map((one) => fieldErrorText(one, input[one.field], ui)).join(" ")
+      ? fields.map((one) => fieldErrorText(one, under(input, one.field), ui)).join(" ")
       : errorText(error, words, undefined, ui.ownError);
   };
 
@@ -110,7 +111,7 @@ export function ManyBar(props: {
     setStopping(false);
     setResult(null);
     const rows = [...chosen];
-    const mine = ui.client;
+    const mine = ui.who;
     const meta = inputsOf(action.command);
     const keyed = meta?.idempotency === "optional" || meta?.idempotency === "required";
     const label = t(action.label);
@@ -121,7 +122,7 @@ export function ManyBar(props: {
     let tried = 0;
     for (const { key, name, row } of rows) {
       // Another user has signed in, or this one has asked to stop, or has left.
-      if (stop.current || client.current !== mine || !there.current) break;
+      if (stop.current || using.current.who !== mine || !there.current) break;
       setRun({ action, n: tried, total: rows.length });
       tried++;
       const values = action.values(row);
@@ -133,7 +134,7 @@ export function ManyBar(props: {
       const same = `${action.command} ${JSON.stringify(body)}`;
       if (keyed && !keys.current.has(same)) keys.current.set(same, newKey());
       try {
-        const answer = await mine.command(action.command, body, {
+        const answer = await using.current.client.command(action.command, body, {
           idempotencyKey: keys.current.get(same),
         });
         keys.current.delete(same);
@@ -149,7 +150,7 @@ export function ManyBar(props: {
       }
     }
     running.current = false;
-    if (client.current !== mine) return;
+    if (using.current.who !== mine) return;
     const untried = rows.length - tried;
     setRun(null);
     setResult({ label, well: done.size, total: rows.length, failed, untried });
@@ -181,6 +182,8 @@ export function ManyBar(props: {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for fields, and this is about rows.
     <div
+      ref={bar}
+      tabIndex={-1}
       className="vui-many-bar"
       role="group"
       aria-labelledby={`${id}-count`}
@@ -214,9 +217,11 @@ export function ManyBar(props: {
               type="button"
               className={button("normal", true)}
               onClick={(event) => {
-                // The button goes away. The first one beside it has the keyboard then.
+                // The button goes away. The first one beside it has the keyboard then, and when it is
+                // alone, the bar itself, which says that nothing is chosen.
                 const before = event.currentTarget.parentElement?.querySelector("button");
                 if (before !== event.currentTarget) before?.focus();
+                else bar.current?.focus();
                 setResult(null);
                 onChosen([]);
               }}

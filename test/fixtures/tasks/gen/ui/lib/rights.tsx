@@ -17,7 +17,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useUi } from "./context.tsx";
-import { blocked, type Check, type Go, type Uses, usesClosed } from "./core.ts";
+import {
+  blocked,
+  type Check,
+  type Clock,
+  type Go,
+  type ServiceMeta,
+  type Uses,
+  under,
+  usesClosed,
+} from "./core.ts";
 import { Failure } from "./inputs.tsx";
 import type { Right } from "./rights.ts";
 
@@ -57,7 +66,7 @@ export interface CommandRight {
 export function useCommandRights(wanted: readonly Wanted[], scope: string): CommandRight[] {
   const { rights, meta } = useUi();
   const missing = wanted.map(({ command, values }) =>
-    blocked(Object.hasOwn(meta.commands, command) ? meta.commands[command]!.input : {}, values),
+    blocked(under(meta.commands, command)?.input ?? {}, values),
   );
   const checks = wanted.map(({ command, values }, index): Check => {
     const known = values && Object.keys(values).length > 0 && !missing[index];
@@ -215,6 +224,26 @@ export function useKnown(): (name: Known) => string | null {
     return day.current.today;
   };
 }
+
+/**
+ * The clock of the service, for a default that is the day or the time of the request. It is read
+ * once, so that what the user sees is what is sent. `again` is for a form that starts anew.
+ */
+export function useClock(): { clock: Clock; again(): void } {
+  const { rights, meta } = useUi();
+  const held = useRef<{ rights: unknown; clock: Clock } | null>(null);
+  if (held.current?.rights !== rights || held.current.clock.today === null) {
+    held.current = { rights, clock: clockOf(rights, meta) };
+  }
+  const again = () => {
+    held.current = null;
+  };
+  return { clock: held.current.clock, again };
+}
+const clockOf = (rights: ReturnType<typeof useUi>["rights"], meta: ServiceMeta): Clock => ({
+  today: rights.today(meta.service?.time_zone),
+  now: rights.now(),
+});
 
 // --- What a part of a screen has in it ----------------------------------------------------------
 

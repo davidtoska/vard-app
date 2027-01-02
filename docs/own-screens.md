@@ -57,10 +57,15 @@ export function NewTask() {
                 <Combobox
                   id="project"
                   label="Project"
-                  choices={projects.rows.map((row) => ({
-                    value: String(row.id),
-                    label: String(row.name),
-                  }))}
+                  // `null` while they are on their way: an empty list says that there are none.
+                  choices={
+                    projects.state === "waiting"
+                      ? null
+                      : projects.rows.map((row) => ({
+                          value: String(row.id),
+                          label: String(row.name),
+                        }))
+                  }
                   value={project}
                   onChange={setProject}
                   required

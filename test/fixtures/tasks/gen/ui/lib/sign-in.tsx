@@ -3,17 +3,20 @@
 // signed in. They talk to the addresses under /auth, and never to the service: what somebody may
 // see and do is decided there. See docs/signing-in.md of vard-app.
 import {
-  type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { keepLanguage, keptLanguage, onKeptLanguage } from "./context.tsx";
+import { AccountPlace, button, Heading, InFront, Level, useBase } from "./base.tsx";
+import { Alert, Badge, Button, Skeleton } from "./basic.tsx";
+import { keepLanguage, keptLanguage, onKeptLanguage, speaksFor } from "./context.tsx";
+import { CopyButton } from "./copy.tsx";
 import {
   errorCode,
   errorText,
@@ -23,10 +26,21 @@ import {
   lengthOf,
   pickLanguage,
   type Text,
-  textIn,
+  type Theme,
 } from "./core.ts";
-import { button } from "./inputs.tsx";
-import { type SignInWords, signInWordsFor, type Words, wordsFor } from "./words.ts";
+import { Checkbox, SearchField, TextField } from "./fields.tsx";
+import { FormLayout } from "./form.tsx";
+import { focusField } from "./frame.tsx";
+import { ConfirmDialog, Dialog, type MenuItem } from "./overlay.tsx";
+import { BaseProvider } from "./provider.tsx";
+import { AccountMenu, PageHeader } from "./shell.tsx";
+import {
+  type SignInWords,
+  type SignInWordsByLanguage,
+  signInWordsFor,
+  type Words,
+  type WordsByLanguage,
+} from "./words.ts";
 
 /** The one who is signed in, as the server says it. */
 interface Session {
@@ -70,6 +84,12 @@ export interface SignInProps<C> {
   /** The name of the application: a text, or one for each language. */
   name: Text;
   languages: readonly string[];
+  /** Words for a language the components have none for, or other ones than theirs, as in `App`. */
+  words?: WordsByLanguage;
+  /** The same for the words of signing in. */
+  signInWords?: SignInWordsByLanguage;
+  /** Light, dark, or as the device. Give `App` the same. */
+  theme?: Theme;
   /** Makes the client of the service, with the headers that say which user the page is for. */
   client(headers: () => Record<string, string>): C;
   children(me: SignedIn<C>): ReactNode;
@@ -152,67 +172,9 @@ const wanted = (): readonly string[] =>
 
 // --- The parts ---------------------------------------------------------------------------------
 
-interface Shared {
-  words: Words;
-  own: SignInWords;
-  language: string;
-}
-
-interface LineProps {
-  label: string;
-  type?: "text" | "password" | "search";
-  value: string;
-  onChange(value: string): void;
-  autoComplete?: string;
-  error?: string | null;
-  help?: string;
-  autoFocus?: boolean;
-  needed?: boolean;
-}
-
-/** A field of one line, with its label, its help and its error tied to it. */
-function Line({ label, type = "text", value, onChange, error, help, needed, ...rest }: LineProps) {
-  const id = useId();
-  const about = [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ");
-  const login = type === "text";
-  return (
-    <div className={needed ? "vui-field vui-needed" : "vui-field"}>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-required={needed || undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={about || undefined}
-        autoCapitalize={login ? "none" : undefined}
-        spellCheck={login ? false : undefined}
-        {...rest}
-      />
-      {help && (
-        <span id={`${id}-help`} className="vui-muted">
-          {help}
-        </span>
-      )}
-      {error && (
-        <span id={`${id}-error`} className="vui-field-error">
-          {error}
-        </span>
-      )}
-    </div>
-  );
-}
-
-const Problem = ({ text }: { text: string | null }) =>
-  text ? (
-    <div className="vui-error" role="alert">
-      {text}
-    </div>
-  ) : null;
-
 /** Sends a form once at a time, and keeps what went wrong. */
-function useSend(shared: Shared) {
+function useSend(own: SignInWords) {
+  const { words } = useBase();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const running = useRef(false);
@@ -233,82 +195,120 @@ function useSend(shared: Shared) {
   /** The error at a field, in words of the page where there are some. */
   const at = (field: string, text: string) =>
     fieldErrors(error).some((e) => e.field === field) ? text : null;
-  const text = error === null ? null : said(error, shared.words, shared.own);
+  const text = error === null ? null : said(error, words, own);
   return { busy, error, text, send, at, clear: () => setError(null) };
 }
 
-const submitted = (work: () => void) => (event: FormEvent) => {
-  event.preventDefault();
-  work();
-};
+/**
+ * Something in front of the screens: a page of its own, or a dialog when there are screens behind
+ * it. One of those may be a dialog that is open, and nothing but another dialog is in front of it.
+ */
+function Front(props: { title: string; onClose?(): void; children: ReactNode }) {
+  const { title, onClose } = props;
+  if (onClose) {
+    return (
+      <Dialog open title={title} closeOnOutside={false} onClose={onClose}>
+        {props.children}
+      </Dialog>
+    );
+  }
+  return (
+    <section className="vui-card vui-sign-in">
+      <Level.Provider value={1}>
+        <Heading>{title}</Heading>
+      </Level.Provider>
+      {props.children}
+    </section>
+  );
+}
+
+const Problem = ({ text }: { text: string | null }) =>
+  text ? <Alert tone="error">{text}</Alert> : null;
 
 /** Lets somebody sign in. */
 function SignInForm(props: {
-  shared: Shared;
+  own: SignInWords;
   name: string;
   /** Somebody is signed in, and the screens wait behind this. */
   over?: { login: string | null; other: Session | null; take(): void; leave(): void };
   onDone(answer: Answer): void;
 }) {
-  const { shared, over } = props;
-  const { own } = shared;
+  const { own, over } = props;
+  const { words } = useBase();
+  const id = useId();
   const [login, setLogin] = useState(over?.login ?? "");
   const [password, setPassword] = useState("");
-  const form = useSend(shared);
-  const start = () =>
-    form.send(async () => {
-      if (!login.trim() || !password) throw Object.assign(new Error(own.both), { code: "Empty" });
+  const [empty, setEmpty] = useState({ login: false, password: false });
+  const form = useSend(own);
+  const names = { login: `${id}-login`, password: `${id}-password` };
+  useEffect(() => focusField(over?.login ? names.password : names.login), []);
+  const start = () => {
+    const missing = { login: login.trim() === "", password: password === "" };
+    setEmpty(missing);
+    if (missing.login || missing.password) {
+      form.clear();
+      focusField(missing.login ? names.login : names.password);
+      return;
+    }
+    void form.send(async () => {
       try {
         props.onDone(await request<Answer>("sign-in", {}, { login, password }));
       } catch (error) {
         setPassword("");
+        focusField(names.password);
         throw error;
       }
     });
+  };
   return (
-    <form className="vui-form vui-sign-in" onSubmit={submitted(start)}>
-      <h1 className="vui-title">{over ? own.again : props.name}</h1>
+    <Front title={over ? own.again : props.name} onClose={over?.leave}>
       {over && <p>{over.other ? fill(own.other, { name: over.other.name }) : own.endedKept}</p>}
       <Problem text={form.text} />
-      <Line
-        label={own.login}
-        value={login}
-        onChange={setLogin}
-        autoComplete="username"
-        autoFocus={!login}
-        needed
-      />
-      <Line
-        label={own.password}
-        type="password"
-        value={password}
-        onChange={setPassword}
-        autoComplete="current-password"
-        autoFocus={login !== ""}
-        needed
-      />
-      <div className="vui-actions">
-        <button
-          type="submit"
-          className={button("primary")}
-          disabled={form.busy}
-          aria-busy={form.busy || undefined}
-        >
-          {shared.words.signIn}
-        </button>
-        {over?.other && (
-          <button type="button" className={button()} onClick={over.take}>
-            {fill(own.continueAs, { name: over.other.name })}
-          </button>
-        )}
-        {over && (
-          <button type="button" className={button()} onClick={over.leave}>
-            {shared.words.cancel}
-          </button>
-        )}
-      </div>
+      <FormLayout
+        onSubmit={start}
+        busy={form.busy}
+        actions={
+          <>
+            <Button type="submit" emphasis="primary" label={words.signIn} busy={form.busy} />
+            {over?.other && (
+              <Button
+                label={fill(own.continueAs, { name: over.other.name })}
+                onClick={() => over.take()}
+              />
+            )}
+            {over && <Button label={words.cancel} onClick={() => over.leave()} />}
+          </>
+        }
+      >
+        <TextField
+          id={names.login}
+          label={own.login}
+          value={login}
+          onChange={(value) => {
+            setLogin(value);
+            setEmpty((now) => ({ ...now, login: false }));
+          }}
+          autoComplete="username"
+          asTyped
+          error={empty.login ? words.needed : null}
+          required
+        />
+        <TextField
+          id={names.password}
+          label={own.password}
+          type="password"
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            setEmpty((now) => ({ ...now, password: false }));
+          }}
+          autoComplete="current-password"
+          error={empty.password ? words.needed : null}
+          required
+        />
+      </FormLayout>
       <p className="vui-muted">{own.forgotten}</p>
-    </form>
+    </Front>
   );
 }
 
@@ -316,100 +316,150 @@ const LEAST = 12;
 
 /** Two ways to get a new password: from a link, or with the one that is used now. */
 function PasswordForm(props: {
-  shared: Shared;
+  own: SignInWords;
   title: string;
   /** The login, so that a password manager stores the password for the right one. */
   login?: string | null;
   /** The password of today is asked for. */
   current?: boolean;
+  /** There are screens behind it. */
+  over: boolean;
   send(password: string, current: string): Promise<void>;
   onCancel(): void;
 }) {
-  const { shared } = props;
-  const { own, words } = shared;
+  const { own, onCancel } = props;
+  const { words } = useBase();
+  const id = useId();
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [short, setShort] = useState(false);
-  const form = useSend(shared);
+  const form = useSend(own);
+  const names = { current: `${id}-current`, password: `${id}-password` };
+  useEffect(() => focusField(props.current ? names.current : names.password), []);
   const start = () => {
     const tooShort = lengthOf(password.normalize("NFKC")) < LEAST;
     setShort(tooShort);
     form.clear();
-    if (!tooShort) void form.send(() => props.send(password, current));
+    if (tooShort) focusField(names.password);
+    else void form.send(() => props.send(password, current));
   };
   const weak = short ? fill(words.tooShort, { n: LEAST }) : form.at("password", own.tooEasy);
   const wrong = form.at("current", own.notYours);
+  // The keyboard goes to the field the server says something about.
+  useEffect(() => {
+    if (form.error !== null && wrong) focusField(names.current);
+    else if (form.error !== null && weak) focusField(names.password);
+  }, [form.error]);
   return (
-    <form className="vui-form vui-sign-in" onSubmit={submitted(start)}>
-      <h1 className="vui-title">{props.title}</h1>
+    <Front title={props.title} onClose={props.over ? onCancel : undefined}>
       <Problem text={weak || wrong ? null : form.text} />
-      {props.login && (
-        <input type="text" autoComplete="username" value={props.login} readOnly hidden />
-      )}
-      {props.current && (
-        <Line
-          label={own.current}
-          type="password"
-          value={current}
-          onChange={setCurrent}
-          autoComplete="current-password"
-          error={wrong}
-          autoFocus
-          needed
+      <FormLayout
+        onSubmit={start}
+        busy={form.busy}
+        actions={
+          <>
+            <Button type="submit" emphasis="primary" label={words.submit} busy={form.busy} />
+            <Button label={words.cancel} onClick={() => onCancel()} />
+          </>
+        }
+      >
+        {props.login && (
+          <input type="text" autoComplete="username" value={props.login} readOnly hidden />
+        )}
+        {props.current && (
+          <TextField
+            id={names.current}
+            label={own.current}
+            type="password"
+            value={current}
+            onChange={setCurrent}
+            autoComplete="current-password"
+            error={wrong}
+            required
+          />
+        )}
+        <TextField
+          id={names.password}
+          label={own.newPassword}
+          type={shown ? "text" : "password"}
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          asTyped
+          help={own.advice}
+          error={weak}
+          required
         />
-      )}
-      <Line
-        label={own.newPassword}
-        type={shown ? "text" : "password"}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        help={own.advice}
-        error={weak}
-        autoFocus={!props.current}
-        needed
-      />
-      <label className="vui-check">
-        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
-        {own.show}
-      </label>
-      <div className="vui-actions">
-        <button
-          type="submit"
-          className={button("primary")}
-          disabled={form.busy}
-          aria-busy={form.busy || undefined}
-        >
-          {words.submit}
-        </button>
-        <button type="button" className={button()} onClick={props.onCancel}>
-          {words.cancel}
-        </button>
-      </div>
-    </form>
+        <Checkbox label={own.show} value={shown} onChange={setShown} />
+      </FormLayout>
+    </Front>
   );
 }
 
+/** The field for the user name of a new account. */
+function Invite(props: {
+  own: SignInWords;
+  account: Account;
+  busy: boolean;
+  problem: string | null;
+  onSend(login: string): void;
+  onClose(): void;
+}) {
+  const { own, account, busy } = props;
+  const { words } = useBase();
+  const [login, setLogin] = useState(account.suggested ?? "");
+  const [empty, setEmpty] = useState(false);
+  return (
+    <Dialog open size="small" title={`${own.invite}: ${account.name}`} onClose={props.onClose}>
+      <Problem text={props.problem} />
+      <FormLayout
+        busy={busy}
+        onSubmit={() => {
+          setEmpty(login.trim() === "");
+          if (login.trim() !== "") props.onSend(login);
+        }}
+        actions={
+          <>
+            <Button type="submit" emphasis="primary" label={own.makeLink} busy={busy} />
+            <Button label={words.cancel} onClick={() => props.onClose()} />
+          </>
+        }
+      >
+        <TextField
+          label={own.login}
+          value={login}
+          onChange={setLogin}
+          autoComplete="off"
+          asTyped
+          error={empty ? words.needed : null}
+          required
+        />
+      </FormLayout>
+    </Dialog>
+  );
+}
+
+const STATE_TONES = { active: "success", invited: "information", closed: "warning" } as const;
+
 /** Who can sign in, for a manager: invite, give a new link, and close. */
 function Accounts(props: {
-  shared: Shared;
+  own: SignInWords;
   me: Session;
   headers: Headers_;
   onLeave(): void;
   onEnded(): void;
 }) {
-  const { shared, me, headers } = props;
-  const { own, words } = shared;
+  const { own, me, headers } = props;
+  const { words, language, notify } = useBase();
   const [search, setSearch] = useState("");
+  const [asked, setAsked] = useState("");
   const [found, setFound] = useState<{ accounts: Account[]; more: boolean } | null>(null);
   const [again, setAgain] = useState(0);
   const [link, setLink] = useState<{ name: string; url: string; until: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   /** What is being asked about one user: the login of a new account, or whether to close it. */
-  const [asking, setAsking] = useState<{ id: string; what: "invite" | "close" } | null>(null);
-  const [login, setLogin] = useState("");
-  const form = useSend(shared);
+  const [asking, setAsking] = useState<{ account: Account; what: "invite" | "close" } | null>(null);
+  const form = useSend(own);
   const ended = useRef(props.onEnded);
   ended.current = props.onEnded;
   const failed = useRef(form.send);
@@ -430,162 +480,127 @@ function Accounts(props: {
 
   useEffect(() => {
     let left = false;
-    const timer = setTimeout(
-      () => {
-        const body = search.trim() ? { search: search.trim() } : {};
-        call<{ accounts: Account[]; more: boolean }>("accounts", body).then(
-          (answer) => left || setFound(answer),
-          (error) => left || void failed.current(() => Promise.reject(error)),
-        );
-      },
-      search ? 250 : 0,
+    const text = asked.trim();
+    call<{ accounts: Account[]; more: boolean }>("accounts", text ? { search: text } : {}).then(
+      (answer) => left || setFound(answer),
+      (error) => left || void failed.current(() => Promise.reject(error)),
     );
     return () => {
       left = true;
-      clearTimeout(timer);
     };
-  }, [call, search, again]);
+  }, [call, asked, again]);
 
-  const invite = (account: Account, name?: string) =>
+  const invite = (account: Account, login?: string) =>
     form.send(async () => {
-      const body = { user_id: account.user_id, ...(name === undefined ? {} : { login: name }) };
+      const body = { user_id: account.user_id, ...(login === undefined ? {} : { login }) };
       const made = await call<{ url: string; expires_at: string }>("invite", body);
       setLink({ name: account.name, url: made.url, until: made.expires_at });
-      setCopied(false);
       setAsking(null);
       setAgain((n) => n + 1);
     });
   const close = (account: Account) =>
     form.send(async () => {
-      await call("close", { user_id: account.user_id });
-      setAsking(null);
-      setLink(null);
-      setAgain((n) => n + 1);
+      try {
+        await call("close", { user_id: account.user_id });
+        setLink(null);
+        setAgain((n) => n + 1);
+        notify({ text: `${account.name}: ${own.closed}`, tone: "success" });
+      } finally {
+        setAsking(null);
+      }
     });
   const time = (iso: string) =>
-    new Intl.DateTimeFormat(shared.language, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(
       new Date(iso),
     );
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link!.url);
-      setCopied(true);
-    } catch {
-      // The link is in a field, where the user can copy it.
-    }
+  /** What can be done with an account. Every row has the same buttons, so each says whose it is. */
+  const way = (label: string, account: Account, onClick: () => void) => (
+    <button
+      type="button"
+      className={button("normal", true)}
+      aria-label={`${label}: ${account.name}`}
+      aria-disabled={form.busy || undefined}
+      onClick={() => !form.busy && onClick()}
+    >
+      {label}
+    </button>
+  );
+  const ask = (account: Account, what: "invite" | "close") => {
+    form.clear();
+    setAsking({ account, what });
   };
 
   return (
-    <section className="vui-list" aria-label={own.accounts}>
-      <h1 className="vui-title">{own.accounts}</h1>
-      <Problem text={form.text} />
+    <>
+      <PageHeader
+        title={own.accounts}
+        actions={<Button icon="back" label={own.back} onClick={props.onLeave} />}
+      />
+      {asking?.what !== "invite" && <Problem text={form.text} />}
       {link && (
-        <div className="vui-link-made" role="status">
+        <Alert tone="success" actions={<CopyButton text={link.url} label={own.copy} />}>
           <p>{fill(own.linkMade, { name: link.name, time: time(link.until) })}</p>
-          <div className="vui-clearable">
-            <input
-              type="text"
-              readOnly
-              value={link.url}
-              aria-label={own.link}
-              onFocus={(event) => event.target.select?.()}
-            />
-            <button type="button" className={button("primary")} onClick={() => void copy()}>
-              {copied ? own.copied : own.copy}
-            </button>
-          </div>
-        </div>
+          <input
+            type="text"
+            className="vui-made-link"
+            readOnly
+            value={link.url}
+            aria-label={own.link}
+            onFocus={(event) => event.target.select?.()}
+          />
+        </Alert>
       )}
-      <Line label={own.search} type="search" value={search} onChange={setSearch} />
-      {!found && form.text === null && <p role="status">{words.waiting}</p>}
+      <SearchField label={own.search} value={search} onChange={setSearch} onSearch={setAsked} />
+      {!found && form.text === null && <Skeleton />}
       {found?.accounts.length === 0 && <p className="vui-empty">{words.noRows}</p>}
-      <ul className="vui-accounts">
-        {found?.accounts.map((account) => {
-          const asked = asking?.id === account.user_id ? asking.what : null;
-          const of = (label: string) => `${label}: ${account.name}`;
-          const open = account.state === "active" || account.state === "invited";
-          return (
-            <li key={account.user_id}>
-              <div className="vui-account">
-                <strong>{account.name}</strong>
-                <span className="vui-muted">
-                  {[account.login, account.role ?? own.noRole, own[account.state]]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </div>
-              {asked === null && (
-                <div className="vui-actions">
-                  <button
-                    type="button"
-                    className={button("normal", true)}
-                    disabled={form.busy}
-                    aria-label={of(account.state === "none" ? own.invite : own.newLink)}
-                    onClick={() => {
-                      if (account.state !== "none") return void invite(account);
-                      setLogin(account.suggested ?? "");
-                      setAsking({ id: account.user_id, what: "invite" });
-                    }}
-                  >
-                    {account.state === "none" ? own.invite : own.newLink}
-                  </button>
-                  {open && account.user_id !== me.user_id && (
-                    <button
-                      type="button"
-                      className={button("normal", true)}
-                      disabled={form.busy}
-                      aria-label={of(own.close)}
-                      onClick={() => setAsking({ id: account.user_id, what: "close" })}
-                    >
-                      {own.close}
-                    </button>
-                  )}
-                </div>
-              )}
-              {asked === "invite" && (
-                <form className="vui-asked" onSubmit={submitted(() => void invite(account, login))}>
-                  <Line label={own.login} value={login} onChange={setLogin} autoFocus needed />
-                  <div className="vui-actions">
-                    <button type="submit" className={button("primary")} disabled={form.busy}>
-                      {own.makeLink}
-                    </button>
-                    <button type="button" className={button()} onClick={() => setAsking(null)}>
-                      {words.cancel}
-                    </button>
-                  </div>
-                </form>
-              )}
-              {asked === "close" && (
-                <div className="vui-asked" role="alert">
-                  <p>{fill(own.closeAsk, { name: account.name })}</p>
-                  <div className="vui-actions">
-                    <button
-                      type="button"
-                      className={button("danger")}
-                      disabled={form.busy}
-                      onClick={() => void close(account)}
-                    >
-                      {own.close}
-                    </button>
-                    <button type="button" className={button()} onClick={() => setAsking(null)}>
-                      {words.cancel}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
+      <ul className="vui-accounts" aria-label={own.accounts}>
+        {found?.accounts.map((account) => (
+          <li key={account.user_id}>
+            <div className="vui-account-row">
+              <strong>{account.name}</strong>
+              <span className="vui-muted">
+                {[account.login, account.role ?? own.noRole].filter(Boolean).join(" · ")}
+              </span>
+            </div>
+            <Badge
+              text={own[account.state]}
+              tone={account.state === "none" ? undefined : STATE_TONES[account.state]}
+            />
+            <div className="vui-actions">
+              {account.state === "none"
+                ? way(own.invite, account, () => ask(account, "invite"))
+                : way(own.newLink, account, () => void invite(account))}
+              {(account.state === "active" || account.state === "invited") &&
+                account.user_id !== me.user_id &&
+                way(own.close, account, () => ask(account, "close"))}
+            </div>
+          </li>
+        ))}
       </ul>
       {found?.more && (
         <p className="vui-muted">{fill(own.moreAccounts, { n: found.accounts.length })}</p>
       )}
-      <div className="vui-actions">
-        <button type="button" className={button()} onClick={props.onLeave}>
-          {own.back}
-        </button>
-      </div>
-    </section>
+      {asking?.what === "invite" && (
+        <Invite
+          own={own}
+          account={asking.account}
+          busy={form.busy}
+          problem={form.text}
+          onSend={(login) => void invite(asking.account, login)}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={asking?.what === "close"}
+        title={own.close}
+        text={fill(own.closeAsk, { name: asking?.account.name ?? "" })}
+        confirmLabel={own.close}
+        emphasis="danger"
+        busy={form.busy}
+        onConfirm={() => asking && void close(asking.account)}
+        onCancel={() => setAsking(null)}
+      />
+    </>
   );
 }
 
@@ -607,12 +622,21 @@ export function SignIn<C>(props: SignInProps<C>) {
       ),
     [languages, kept],
   );
-  const shared = useMemo<Shared>(
-    () => ({ language, words: wordsFor(language), own: signInWordsFor(language) }),
-    [language],
+  return (
+    <BaseProvider language={language} languages={languages} words={props.words} theme={props.theme}>
+      <Inside {...props} />
+    </BaseProvider>
   );
-  const { words, own } = shared;
-  const name = textIn(props.name, language, languages);
+}
+
+function Inside<C>(props: SignInProps<C>) {
+  const { languages } = props;
+  const { words, language, t, notify, leaving: unsaved } = useBase();
+  const own = useMemo(
+    () => signInWordsFor(language, props.signInWords),
+    [language, props.signInWords],
+  );
+  const name = t(props.name);
 
   /** `undefined` until the server has answered. */
   const [me, setMe] = useState<Session | null | undefined>(undefined);
@@ -683,9 +707,16 @@ export function SignIn<C>(props: SignInProps<C>) {
     return () => window.removeEventListener("hashchange", changed);
   }, []);
 
+  // The title of the window is that of the screens again when they are back.
+  const titled = me === null ? name : place === "accounts" ? `${own.accounts} · ${name}` : null;
   useEffect(() => {
-    if (me === null) document.title = name;
-  }, [me, name]);
+    if (titled === null) return;
+    const before = document.title;
+    document.title = titled;
+    return () => {
+      document.title = before;
+    };
+  }, [titled]);
 
   /** Somebody signed in. The screens of the same user are as they were, and ask again. */
   const arrived = (answer: Answer) => {
@@ -726,7 +757,6 @@ export function SignIn<C>(props: SignInProps<C>) {
   const signOut = async () => {
     if (leaving) return;
     setLeaving(true);
-    setFailure(null);
     try {
       await request("sign-out", headers, {});
       turn.current++;
@@ -740,7 +770,10 @@ export function SignIn<C>(props: SignInProps<C>) {
       if (errorCode(error) === "Unauthorized") {
         setMe(undefined);
         void load(keptDeveloper());
-      } else setFailure(error ?? new Error("failed"));
+      } else {
+        const text = said(error ?? new Error("failed"), words, own);
+        notify({ text: `${own.signOut}: ${text}`, tone: "error" });
+      }
     } finally {
       setLeaving(false);
     }
@@ -758,61 +791,45 @@ export function SignIn<C>(props: SignInProps<C>) {
   // one makes every view ask again.
   const make = useRef(props.client);
   make.current = props.client;
+  const made = useRef<{ client: C; who: string } | null>(null);
+  const user = me?.user_id;
   const client = useMemo(() => {
     const now = headers;
-    return make.current(() => ({ ...now }));
-  }, [headers, round]);
+    const client = make.current(() => ({ ...now }));
+    const before = made.current;
+    // The same user again: what the screens show and hold is still theirs.
+    if (user === undefined) made.current = null;
+    else {
+      if (before?.who === user) speaksFor(client as object, before.client as object);
+      made.current = { client, who: user };
+    }
+    return client;
+  }, [headers, round, user]);
 
-  const bar = (me || developers) && (
-    <div className="vui-who">
-      {developers && (
-        <label className="vui-developer">
-          <strong>{own.development}</strong> {own.signedInAs}{" "}
-          <select value={developer} onChange={(event) => choose(event.target.value)}>
-            <option value="">{own.nobody}</option>
-            {developers.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.role ? `${user.name} (${user.role})` : user.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {me && (
-        <>
-          {!developer && <span className="vui-who-name">{me.name}</span>}
-          {me.manages && (
-            <button
-              type="button"
-              className={button("normal", true)}
-              onClick={() => setPlace("accounts")}
-            >
-              {own.accounts}
-            </button>
-          )}
-          {me.password && (
-            <button
-              type="button"
-              className={button("normal", true)}
-              onClick={() => setPlace("password")}
-            >
-              {own.change}
-            </button>
-          )}
-          {!developer && (
-            <button
-              type="button"
-              className={button("normal", true)}
-              disabled={leaving}
-              aria-busy={leaving || undefined}
-              onClick={() => void signOut()}
-            >
-              {own.signOut}
-            </button>
-          )}
-        </>
-      )}
-    </div>
+  // The header of the screens shows who is signed in, when they have one. The line above them is
+  // for other screens, and for when the header is out of sight.
+  const [taken, setTaken] = useState(0);
+  const take = useCallback(() => {
+    setTaken((n) => n + 1);
+    return () => setTaken((n) => n - 1);
+  }, []);
+  const latestSignOut = useRef(signOut);
+  latestSignOut.current = signOut;
+  const real = me != null && !developer;
+  const account = useMemo(() => {
+    if (!me) return null;
+    const items: MenuItem[] = [];
+    if (me.manages) items.push({ label: own.accounts, onSelect: () => setPlace("accounts") });
+    if (me.password) items.push({ label: own.change, onSelect: () => setPlace("password") });
+    const signOut = () => unsaved.ask(() => void latestSignOut.current());
+    return {
+      account: <AccountMenu name={me.name} items={items} onSignOut={real ? signOut : undefined} />,
+      take,
+    };
+  }, [me, real, own, take, unsaved]);
+
+  const small = (label: string, onClick: () => void, busy = false) => (
+    <Button size="small" label={label} busy={busy} onClick={onClick} />
   );
 
   let front: ReactNode = null;
@@ -820,7 +837,8 @@ export function SignIn<C>(props: SignInProps<C>) {
     front = (
       <PasswordForm
         key={token}
-        shared={shared}
+        own={own}
+        over={Boolean(me)}
         title={own.choose}
         send={async (password) => {
           arrived(await request<Answer>("set-password", {}, { token, password }));
@@ -830,13 +848,13 @@ export function SignIn<C>(props: SignInProps<C>) {
       />
     );
   } else if (me === undefined) {
-    front = failure ? null : <p role="status">{words.waiting}</p>;
+    front = failure ? null : <Skeleton />;
   } else if (me === null) {
-    front = <SignInForm shared={shared} name={name} onDone={arrived} />;
+    front = <SignInForm own={own} name={name} onDone={arrived} />;
   } else if (over) {
     front = (
       <SignInForm
-        shared={shared}
+        own={own}
         name={name}
         over={{
           login: me.login,
@@ -848,29 +866,10 @@ export function SignIn<C>(props: SignInProps<C>) {
       />
     );
   } else if (me.role === null) front = <Problem text={own.noAccess} />;
-  else if (place === "password") {
-    front = (
-      <PasswordForm
-        shared={shared}
-        title={own.change}
-        login={me.login}
-        current
-        send={async (password, current) => {
-          try {
-            arrived(await request<Answer>("password", headers, { current, password }));
-            setPlace("screens");
-          } catch (error) {
-            if (errorCode(error) === "Unauthorized") void ask();
-            throw error;
-          }
-        }}
-        onCancel={() => setPlace("screens")}
-      />
-    );
-  } else if (place === "accounts") {
+  else if (place === "accounts") {
     front = (
       <Accounts
-        shared={shared}
+        own={own}
         me={me}
         headers={headers}
         onLeave={() => setPlace("screens")}
@@ -880,27 +879,104 @@ export function SignIn<C>(props: SignInProps<C>) {
   }
 
   const covered = front !== null;
+  // A password is changed over the screens, which are still in sight.
+  const changing = me && me.role !== null && place === "password" && !covered && (
+    <PasswordForm
+      own={own}
+      title={own.change}
+      login={me.login}
+      current
+      over
+      send={async (password, current) => {
+        try {
+          arrived(await request<Answer>("password", headers, { current, password }));
+          setPlace("screens");
+          notify({ text: own.changed, tone: "success" });
+        } catch (error) {
+          if (errorCode(error) === "Unauthorized") void ask();
+          throw error;
+        }
+      }}
+      onCancel={() => setPlace("screens")}
+    />
+  );
+
+  // What the keyboard was at before something came in front of the screens has it again afterwards.
+  const main = useRef<HTMLElement>(null);
+  const was = useRef<Element | null>(null);
+  const behind = useRef<HTMLDivElement>(null);
+  const had = useRef(covered);
+  useLayoutEffect(() => {
+    if (had.current === covered) return;
+    had.current = covered;
+    if (covered) {
+      was.current = behind.current?.contains(document.activeElement)
+        ? document.activeElement
+        : was.current;
+      if (!main.current?.contains(document.activeElement)) main.current?.focus();
+      return;
+    }
+    const before = was.current;
+    was.current = null;
+    const screens = behind.current;
+    if (!screens || screens.contains(document.activeElement)) return;
+    const back = before && screens.contains(before) ? before : screens.querySelector(".vui-main");
+    (back as HTMLElement | null)?.focus({ preventScroll: true });
+  }, [covered]);
+
+  const shows = me && (taken === 0 || (covered && !over));
+  const failed = failure !== null && (
+    <Alert
+      tone="error"
+      actions={
+        me === undefined && (
+          <Button
+            size="small"
+            label={words.tryAgain}
+            onClick={() => {
+              main.current?.focus();
+              void load(keptDeveloper());
+            }}
+          />
+        )
+      }
+    >
+      {said(failure, words, own)}
+    </Alert>
+  );
   return (
     <>
-      {(bar || covered || failure !== null) && (
+      {(shows || developers || covered || failed || changing) && (
         <div className="vui-app vui-signing" lang={language}>
-          {bar}
-          {(covered || failure !== null) && (
-            <main className="vui-main">
-              {failure !== null && (
-                <div className="vui-error" role="alert">
-                  {said(failure, words, own)}
-                  {me === undefined && (
-                    <button
-                      type="button"
-                      className={button("normal", true)}
-                      onClick={() => void load(keptDeveloper())}
-                    >
-                      {words.tryAgain}
-                    </button>
-                  )}
-                </div>
+          {(shows || developers) && (
+            <div className="vui-who">
+              {developers && (
+                <label className="vui-developer">
+                  <strong>{own.development}</strong> {own.signedInAs}{" "}
+                  <select value={developer} onChange={(event) => choose(event.target.value)}>
+                    <option value="">{own.nobody}</option>
+                    {developers.map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {user.role ? `${user.name} (${user.role})` : user.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
+              {shows && (
+                <>
+                  {!developer && <span className="vui-who-name">{me.name}</span>}
+                  {me.manages && small(own.accounts, () => setPlace("accounts"))}
+                  {me.password && small(own.change, () => setPlace("password"))}
+                  {!developer &&
+                    small(own.signOut, () => unsaved.ask(() => void signOut()), leaving)}
+                </>
+              )}
+            </div>
+          )}
+          {(covered || failed) && (
+            <main className="vui-main" ref={main} tabIndex={-1}>
+              {failed}
               {front}
               {!me && languages.length > 1 && (
                 <select
@@ -918,16 +994,21 @@ export function SignIn<C>(props: SignInProps<C>) {
               )}
             </main>
           )}
+          {changing}
         </div>
       )}
       {me && me.role !== null && (
-        <div key={me.user_id} hidden={covered} inert={covered}>
-          {props.children({
-            key: me.user_id,
-            client,
-            ask: () => void ask(),
-            user: { id: me.user_id, name: me.name, role: me.role },
-          })}
+        <div key={me.user_id} ref={behind} hidden={covered} inert={covered}>
+          <AccountPlace.Provider value={account}>
+            <InFront.Provider value={covered}>
+              {props.children({
+                key: me.user_id,
+                client,
+                ask: () => void ask(),
+                user: { id: me.user_id, name: me.name, role: me.role },
+              })}
+            </InFront.Provider>
+          </AccountPlace.Provider>
         </div>
       )}
     </>

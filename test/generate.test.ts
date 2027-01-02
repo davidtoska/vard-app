@@ -32,6 +32,7 @@ import {
   startFiles,
   testPath,
 } from "../src/generate.ts";
+import { clientMeta } from "../src/meta.ts";
 import { createTestApp, ok } from "./fixtures/tasks/gen/testing.ts";
 
 const staff = loadApp("staff", "app");
@@ -87,6 +88,21 @@ test("generated app includes Hono server, browser-safe meta and React runtime", 
   assert.deepEqual(web, []);
 });
 
+test("gen/meta.ts of an app with screens has only what their client is listed for", () => {
+  const doc = structuredClone(staff) as any;
+  const client = Object.keys(doc.clients)[0]!;
+  const other = "somebody_else";
+  doc.clients[other] = { ...doc.clients[client], default_exposed: false };
+  const [view, command] = [Object.keys(doc.views)[0]!, Object.keys(doc.commands)[0]!];
+  doc.views[view].clients = [other];
+  doc.commands[command].clients = [other];
+  const meta = clientMeta(doc, client) as any;
+  assert.equal(Object.hasOwn(meta.views, view), false);
+  assert.equal(Object.hasOwn(meta.commands, command), false);
+  assert.ok(Object.hasOwn(clientMeta(doc, other).views as object, view));
+  assert.ok(Object.hasOwn(clientMeta(doc).views as object, view), "without a client, all of it");
+});
+
 test("gen/meta.ts holds names and types, and no rule", () => {
   const casework = loadApp("casework", "app");
   // It has errors with a condition, totals, and a service with a time zone.
@@ -123,6 +139,9 @@ test("gen/meta.ts holds names and types, and no rule", () => {
       "managed_by_roles",
       "extensions",
       "op",
+      "roles",
+      "clients",
+      "auth",
     ]) {
       assert.equal(keys.has(key), false, `gen/meta.ts must not hold ${key}`);
     }

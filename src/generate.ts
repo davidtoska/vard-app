@@ -108,7 +108,7 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
     "gen/ops.ts": opsFile(HEADER, MADE_BY),
     "gen/migration.ts": MIGRATION,
     "gen/migrate.ts": MIGRATE,
-    "gen/meta.ts": metaFile(doc, HEADER),
+    "gen/meta.ts": metaFile(doc, HEADER, (options.ui as Doc | undefined)?.client),
     "gen/testing.ts": TESTING,
     "gen/client.ts": CLIENT,
     "gen/react.tsx": REACT_RUNTIME,

@@ -418,6 +418,15 @@ test("the app keeps light or dark, and the whole page follows what it gives", as
     assert.equal(dom.window.localStorage.kept.size, 0);
     await close();
     assert.deepEqual(set, {});
+    // Of one inside another, the inner one says, and the outer one again when it is gone.
+    const inner = (theme?: string) =>
+      h(lib.UiBase, { theme: "light" }, theme ? h(lib.UiBase, { theme }, "Hello") : "Hello");
+    const both = await mount(inner("dark"));
+    assert.equal(set["--vui-scheme"], "dark");
+    await both.render(inner());
+    assert.equal(set["--vui-scheme"], "light");
+    await both.close();
+    assert.deepEqual(set, {});
     // Without a theme the style sheet decides.
     const plain = await mount(h(lib.UiBase, null, "Hello"));
     assert.deepEqual(set, {});

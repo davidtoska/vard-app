@@ -426,9 +426,8 @@ const meta: ServiceMeta = {
       params: {},
       fields: {
         project: { type: "string", nullable: true },
-        cost: { type: "decimal", scale: 2, nullable: true },
+        cost: { type: "decimal", scale: 2, nullable: true, total: "sum" },
       },
-      totals: ["cost"],
     },
   },
   commands: {},
@@ -477,6 +476,8 @@ test("bars over a grouped view are a table with the numbers of the service, whol
   await press(host, "Show more");
   await settle();
   assert.equal(all(table, "tbody").length && all(one(host, "tbody"), "tr").length, 4);
+  // The button may be gone, so the keyboard goes on at the first of the new bars.
+  same(active(), all(one(host, "tbody"), "tr")[3]);
   await close();
 
   const closed = serviceOf({ known: { views: [] } });
@@ -522,6 +523,57 @@ test("a screen by hand reads and sends with the same care as a generated one", a
 });
 
 // --- Paper --------------------------------------------------------------------------------------
+
+test("what was asked again keeps the keyboard, also when it fails once more", async () => {
+  let answers = 0;
+  const { client } = serviceOf({
+    view: () => {
+      answers++;
+      if (answers < 3) throw new TypeError("fetch failed");
+      return page([{ project: "Dock", cost: "1.00" }]);
+    },
+  });
+  const chart = { view: "hour.by_project", caption: "Cost", name: "project", value: "cost" };
+  const { host, close } = await shown(h(lib.BarChart, chart), client);
+  await settle();
+  await press(host, "Try again");
+  await settle();
+  assert.equal(answers, 2);
+  same(active(), buttonOf(host, "Try again"));
+  await press(host, "Try again");
+  await settle();
+  assert.equal(alerts(host).length, 0);
+  assert.ok(one(host, ".vui-chart").contains(active()), "the keyboard is not lost");
+  await close();
+});
+
+test("a search written while a command runs is nothing that can be lost", async () => {
+  const running = later();
+  const { client } = serviceOf({ command: () => running.promise });
+  function Page() {
+    const [note, setNote] = useState("");
+    const [search, setSearch] = useState("");
+    const save = lib.useCommand("task.done", { name: "Save" });
+    lib.useLeaveGuard(note !== "", save);
+    return h(
+      "div",
+      null,
+      h(lib.TextField, { label: "Note", value: note, onChange: setNote }),
+      h(lib.SearchField, { label: "Find", value: search, onChange: setSearch }),
+      h(lib.Button, { label: "Save", onClick: () => void save.send({ id: "t1" }) }),
+    );
+  }
+  const { host, close } = await shown(h(Page), client);
+  await write(fieldOf(host, "Note"), "Sent");
+  await press(host, "Save");
+  assert.equal(dom.closing(), false, "the note is on its way");
+  await write(fieldOf(host, "Find"), "dock");
+  assert.equal(dom.closing(), false, "a search is not saved anywhere");
+  await write(fieldOf(host, "Note"), "Sent, and more");
+  assert.equal(dom.closing(), true);
+  await act(async () => running.resolve({ data: {}, invalidates: [] }));
+  await close();
+});
 
 test("what is made for paper has its title, and a button that prints it", async () => {
   let printed = 0;

@@ -1,6 +1,6 @@
 // A bar for each group of a view, with its name and its number: a table that can be seen at a
 // glance. Everyone has the same numbers, and the bars are only drawn beside them.
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { button, useBase } from "./base.tsx";
 import { Skeleton } from "./basic.tsx";
 import { type Rows, useRows, useUi } from "./context.tsx";
@@ -80,8 +80,6 @@ function ViewBars({ view, params = {}, ...chart }: ViewChartProps) {
   return closed ? null : <Bars {...chart} meta={meta} found={found} />;
 }
 
-const nothing = () => {};
-
 function OwnBars({ rows, type, view: _, ...chart }: RowsChartProps) {
   const found: Pick<Rows, "state" | "rows" | "error" | "hasMore"> & Partial<Rows> = {
     state: rows === null ? "waiting" : rows.length > 0 ? "rows" : "empty",
@@ -105,6 +103,24 @@ function Bars(
   const id = useId();
   const bars = barsOf(found.rows.map((row) => at(row, value)));
   const busy = found.state === "waiting" || found.asking || undefined;
+  // After "Show more" the keyboard, and a screen reader, go on at the first of the new bars. The
+  // button may be gone by then.
+  const body = useRef<HTMLTableSectionElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const from = useRef<number | null>(null);
+  const count = found.rows.length;
+  useEffect(() => {
+    const start = from.current;
+    if (start === null || count <= start) return;
+    from.current = null;
+    const lines = body.current?.querySelectorAll<HTMLElement>("tr") ?? [];
+    lines[start]?.focus({ preventScroll: true });
+  }, [count]);
+  const more = () => {
+    if (found.loadingMore || found.asking) return;
+    from.current = count;
+    found.more?.();
+  };
   return (
     <div className="vui-list vui-chart" aria-busy={busy}>
       {busy && <Waiting quiet />}
@@ -124,11 +140,11 @@ function Bars(
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={body}>
             {found.rows.map((row, index) => {
               const bar = bars[index];
               return (
-                <tr key={index}>
+                <tr key={index} tabIndex={-1}>
                   <th scope="row">
                     {at(row, name) === null ? (
                       <span className="vui-none">{words.notSet}</span>
@@ -158,7 +174,15 @@ function Bars(
           </tbody>
         </table>
       )}
-      {found.moreError != null && <Failure error={found.moreError} onRetry={found.more} />}
+      {found.moreError != null && (
+        <Failure
+          error={found.moreError}
+          onRetry={() => {
+            moreButton.current?.focus();
+            more();
+          }}
+        />
+      )}
       {/* The bars are as long as the longest one of these, so it is said when there are more. */}
       {found.hasMore && (
         <div className="vui-paging">
@@ -169,10 +193,11 @@ function Bars(
           </span>
           <button
             type="button"
+            ref={moreButton}
             className={button()}
-            aria-disabled={found.loadingMore || undefined}
+            aria-disabled={found.loadingMore || found.asking || undefined}
             aria-busy={found.loadingMore || undefined}
-            onClick={found.loadingMore ? nothing : found.more}
+            onClick={more}
           >
             {words.more}
           </button>

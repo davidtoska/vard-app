@@ -45,6 +45,7 @@ import {
   type Theme,
   type Uploaded,
   type Uses,
+  under,
   WAITING,
 } from "./core.ts";
 import { type Leaving, writtenNow } from "./leaving.ts";
@@ -80,6 +81,20 @@ export interface UiClient {
    * screens show everything, and the service refuses what it refuses.
    */
   caller?(checks?: Check[]): Promise<CallerAnswer>;
+}
+
+/**
+ * The clients that were made for somebody who was here already: a session ended, and the same user
+ * has signed in again. Any other new client is another user, who gets nothing of the one before.
+ */
+const madeAgain = new WeakMap<object, object>();
+
+/** Who a client speaks for: the same thing for each client of the same user. */
+export const whoOf = (client: object): object => madeAgain.get(client) ?? client;
+
+/** Says that a client speaks for the same user as the one before it. */
+export function speaksFor(client: object, before: object): void {
+  madeAgain.set(client, whoOf(before));
 }
 
 /** An option of a choice set. */
@@ -134,6 +149,8 @@ export interface ScreenDef {
 
 interface Shared extends Format {
   client: UiClient;
+  /** Who is signed in. It is the same when they have signed in again, with another client. */
+  who: object;
   meta: ServiceMeta;
   ui: Interface;
   setLanguage(language: string): void;
@@ -399,28 +416,31 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   const { language, words, t, notices } = base;
 
   // What went well, and what failed, is said to the one who asked for it: a new client is someone
-  // else. What was asked for with the client before keeps its own `announce`, `report` and
+  // else, unless the same user has signed in again. What was asked for with the client before keeps its own `announce`, `report` and
   // `notify`, and these say nothing when the one they belong to is gone.
+  const who = whoOf(client);
   const using = useRef(client);
   using.current = client;
+  const isHere = useCallback(() => whoOf(using.current) === who, [who]);
   const announce = useCallback(
     (text: string | null) => {
-      if (using.current !== client) return;
+      if (!isHere()) return;
       if (text === null) notices.remove((note) => note.key === WENT_WELL);
       else notices.add({ text, tone: "success", key: WENT_WELL, plain: true });
     },
-    [client, notices],
+    [isHere, notices],
   );
   const ownError = useCallback(
     (code: string) => {
       const { errors } = ui;
-      return errors && Object.hasOwn(errors, code) ? t(errors[code]!) : undefined;
+      const text = under(errors, code);
+      return text === undefined ? undefined : t(text);
     },
     [ui, t],
   );
   const report = useCallback(
     (what: string, error: unknown, retry?: () => void) => {
-      if (using.current !== client) return;
+      if (!isHere()) return;
       const code = errorCode(error);
       const said =
         code === "VersionConflict"
@@ -433,15 +453,15 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
         action: retry && code === null ? { label: words.tryAgain, onAction: retry } : undefined,
       });
     },
-    [client, notices, words, ownError],
+    [isHere, notices, words, ownError],
   );
   const mine = useMemo(
     () => ({
       ...base,
       notify: (notice: Parameters<typeof base.notify>[0]) =>
-        using.current === client ? base.notify(notice) : () => {},
+        isHere() ? base.notify(notice) : () => {},
     }),
-    [base, client],
+    [base, isHere],
   );
   // Before the next one sees the screen, what was said to this one is gone.
   const { leaving } = base;
@@ -450,7 +470,7 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
       notices.remove(() => true);
       leaving.answer(false);
     },
-    [client, notices, leaving],
+    [who, notices, leaving],
   );
 
   const [trail] = useState(() => new Trail(base.leaving));
@@ -459,10 +479,14 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     () => trail.now,
     () => trail.now,
   );
-  useEffect(() => () => trail.forget(), [client, trail]);
+  useEffect(() => () => trail.forget(), [who, trail]);
   const remembered = useCallback(() => trail.remembered(), [trail]);
   // Another caller gets an answer of their own, and until it is there nothing is shown to them.
-  const rights = useMemo(() => new Rights(client.caller?.bind(client)), [client]);
+  const asks = client.caller !== undefined;
+  const rights = useMemo(
+    () => new Rights(asks ? (checks) => using.current.caller!(checks) : undefined),
+    [who, asks],
+  );
   useEffect(() => {
     rights.start();
     return () => rights.stop();
@@ -525,16 +549,27 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   );
   // What a screen has read is gone with the screen, and with the one who was signed in.
   const place = address(here);
-  const reads = useMemo(() => new Reads(), [client, place]);
+  const reads = useMemo(() => new Reads(), [who, place]);
+  // The same user has signed in again. What they see and have typed is theirs, and stays. Everything
+  // is asked again: it may be a while since the session ended.
+  const spoke = useRef({ client, who });
+  useEffect(() => {
+    const before = spoke.current;
+    spoke.current = { client, who };
+    if (before.client === client || before.who !== who) return;
+    rights.again();
+    refresh();
+  }, [client, who, rights, refresh]);
 
   const shared = useMemo<Shared>(() => {
     const enumLabel = (type: string, value: string) => {
-      if (!Object.hasOwn(meta.types, type)) return undefined;
-      const label = ui.enums?.[type]?.[value];
+      if (!under(meta.types, type)) return undefined;
+      const label = under(under(ui.enums, type), value);
       return label === undefined ? value : t(label);
     };
     return {
       client,
+      who,
       meta,
       ui,
       language,
@@ -561,6 +596,7 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     };
   }, [
     client,
+    who,
     meta,
     ui,
     language,
@@ -669,38 +705,46 @@ export function useRows(
   skip = false,
   before: Reached | null = null,
 ): Rows {
-  const { client, subscribe, rights } = useUi();
+  const { client, who, subscribe, rights } = useUi();
+  // The one who signs in again has another client, and every view is then asked again.
+  const latest = useRef(client);
+  latest.current = client;
   const key = JSON.stringify(request);
   // The rows are the ones of the caller who asked. To the next one, the view only waits.
-  const [held, setHeld] = useState({ client, loaded: WAITING, round: 0 });
-  const mine = held.client === client ? held : { client, loaded: WAITING, round: 0 };
+  const [held, setHeld] = useState({ who, loaded: WAITING, round: 0 });
+  const mine = held.who === who ? held : { who, loaded: WAITING, round: 0 };
   const { loaded, round } = mine;
   const setLoaded = useCallback(
     (step: (now: Loaded) => Loaded, answered = false) =>
       setHeld((now) => {
-        const own = now.client === client;
+        const own = now.who === who;
         return {
-          client,
+          who,
           loaded: step(own ? now.loaded : WAITING),
           round: (own ? now.round : 0) + (answered ? 1 : 0),
         };
       }),
-    [client],
+    [who],
   );
   const [again, setAgain] = useState(0);
   // The request that may still answer: a new one, or leaving the screen, stops the one before.
   const run = useRef<AbortController | null>(null);
   // What the rows that are shown are the answer to, and how many of them the user has asked for.
-  const shown = useRef<{ client: UiClient; view: string; key: string } | null>(null);
+  const shown = useRef<{ who: object; view: string; key: string } | null>(null);
   const wanted = useRef(0);
 
   useEffect(() => {
-    if (skip) return;
+    if (skip) {
+      // What was read was the answer to another question than the one that is not asked now.
+      shown.current = null;
+      setLoaded((now) => (now.state === "waiting" ? now : WAITING));
+      return;
+    }
     const control = new AbortController();
     run.current = control;
     const { signal } = control;
     const isSame =
-      shown.current?.client === client && shown.current.view === view && shown.current.key === key;
+      shown.current?.who === who && shown.current.view === view && shown.current.key === key;
     const reached = !shown.current && before?.request === key ? before.count : 0;
     const enough = isSame ? wanted.current : reached;
     setLoaded((now) => rowsStep(now, { type: "ask" }));
@@ -715,13 +759,13 @@ export function useRows(
         let total: number | undefined;
         do {
           const request: object = cursor ? { ...JSON.parse(key), cursor } : JSON.parse(key);
-          const page = await client.view(view, request, { signal });
+          const page = await latest.current.view(view, request, { signal });
           if (signal.aborted) return;
           rows.push(...(page.items as Row[]));
           cursor = page.page_info.has_more ? page.page_info.next_cursor : null;
           total = page.page_info.total ?? total;
         } while (cursor && rows.length < enough);
-        shown.current = { client, view, key };
+        shown.current = { who, view, key };
         wanted.current = rows.length;
         setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }), true);
       } catch (error) {
@@ -733,7 +777,7 @@ export function useRows(
     };
     void start();
     return () => control.abort();
-  }, [client, view, key, skip, again, setLoaded, rights]);
+  }, [who, view, key, skip, again, setLoaded, rights]);
 
   // The rows are out of date from now on, and not first when the request is on its way.
   const ask = useCallback(() => {
@@ -886,7 +930,7 @@ export function useRowsToChoose(
   label: Options["label"] = "",
 ): RowsToChoose {
   const { client, meta, rights } = useUi();
-  const known = view !== undefined && Object.hasOwn(meta.views, view) ? meta.views[view] : null;
+  const known = view === undefined ? undefined : under(meta.views, view);
   // Not every row is read at once, so the service puts them in order when it can.
   const [first = ""] = labelFields(label);
   const sort = known?.sort_by?.includes(first) ? { sort_by: [{ field: first, dir: "asc" }] } : {};
@@ -936,18 +980,24 @@ export function useShown() {
  * is `none` for the next one, and what is set by something the one before asked for is dropped.
  */
 export function useTheirs<T>(none: T): readonly [T, (value: T) => void] {
-  const { client } = useUi();
-  const [held, hold] = useState({ client, value: none });
-  const using = useRef(client);
-  using.current = client;
+  const { client, who } = useUi();
+  const [held, hold] = useState({ client, who, value: none });
+  const using = useRef({ client, who });
+  using.current = { client, who };
   const set = useCallback(
     (value: T) => {
-      if (using.current === client) hold({ client, value });
+      if (using.current.who === who) hold({ client: using.current.client, who, value });
     },
-    [client],
+    [who],
   );
-  return [held.client === client ? held.value : none, set];
+  // That they must sign in is no longer so when they have.
+  const ended = held.client !== client && mustSignIn(held.value);
+  return [held.who === who && !ended ? held.value : none, set];
 }
+
+/** Whether something that is kept is that the session has ended, as it is or as an `error` in it. */
+const mustSignIn = (held: unknown) =>
+  errorCode(held) === "Unauthorized" || errorCode(at(held, "error")) === "Unauthorized";
 
 /** What follows a command that went well. A function gets the output, and gives the way. */
 export type After = "stay" | "back" | ((output: Row) => Go | null);
@@ -981,37 +1031,38 @@ export function useCommand(
   /** The command went well and the user stays. Not `here`: someone else is signed in by now. */
   onStay?: (here: boolean) => void,
 ): Running {
-  const { client, meta, here, go, back, refresh, announce, report, words, rights, leads } = useUi();
+  const ui = useUi();
+  const { client, who, meta, here, go, back, refresh, announce, report, words, rights, leads } = ui;
   const place = useRef(here);
   place.current = here;
   const [busy, setBusy] = useTheirs(false);
   const [error, setError] = useTheirs<unknown>(null);
-  const idempotency = meta.commands[command]?.idempotency;
+  const idempotency = under(meta.commands, command)?.idempotency;
   const keyed = idempotency === "optional" || idempotency === "required";
+  const using = useRef({ client, who });
+  using.current = { client, who };
   // While the request runs, the user cannot send it again.
   const sender = useMemo(
     () =>
       new Sender<Result>(
-        (body, key) => client.command(command, body, { idempotencyKey: key }),
+        (body, key) => using.current.client.command(command, body, { idempotencyKey: key }),
         () => (keyed ? newKey() : undefined),
       ),
-    [client, command, keyed],
+    [who, command, keyed],
   );
   // A command that answers after its screen was left does not move the user.
   const shown = useShown();
   const then = useRef({ after, onStay, leads });
   then.current = { after, onStay, leads };
   // Who is signed in now, and who sent the last request from here.
-  const using = useRef(client);
-  using.current = client;
-  const asked = useRef(client);
+  const asked = useRef(who);
   // What was written when the last request was sent, and whether that request has it.
   const written = useRef("");
   const holds = useRef(false);
 
   const follow = async (request: Promise<Result> | null): Promise<boolean> => {
     if (!request) return false;
-    asked.current = client;
+    asked.current = who;
     holds.current = true;
     setBusy(true);
     setError(null);
@@ -1026,9 +1077,9 @@ export function useCommand(
         holds.current = false;
         then.current.onStay?.(here);
       };
-      if (using.current !== client) {
+      if (using.current.who !== who) {
         // The next one is not moved by it. What was sent is done with, and is not theirs to send.
-        if (asked.current === client) stays(false);
+        if (asked.current === who) stays(false);
         return true;
       }
       const { after, leads } = then.current;

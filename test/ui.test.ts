@@ -439,9 +439,10 @@ test("a filter is written as its name, or with its label, its options and its fi
   assert.ok(overview.includes('{ param: "status", initial: "todo" },'));
   assert.ok(
     overview.includes(
-      '{ param: "assignee_id", label: {"en":"Assignee","nb":"Ansvarlig"}, options: { view: "user.list", value: "id", label: "name" } },',
+      `{ param: "assignee_id", label: {"en":"Assignee","nb":"Ansvarlig"}, help: ${JSON.stringify(list.filters[1].help)}, options: { view: "user.list", value: "id", label: "name" } },`,
     ),
   );
+  assert.ok(list.filters[1].help, "the document of the standard has a help on a filter");
   assert.ok(
     overview.includes(
       '{ param: "project_id", options: { view: "project.list", value: "id", label: "name" }, initial: params.project_id },',
@@ -490,9 +491,9 @@ test("the screens of a document with every key compile in a new app", () => {
   }
 });
 
-// --- Version 0.3.0 of the format, which the installed one refuses ---------------------------------
+// --- What version 0.3.0 of the format added -------------------------------------------------------
 
-/** The document of the standard, with what the next version adds. */
+/** The document of the standard, with the keys that came last. */
 function next() {
   const doc = structuredClone(base);
   doc.interface.name = { en: "Tasks", nb: "Oppgaver" };
@@ -542,7 +543,7 @@ test("what a screen uses is named, also in its groups, and not what belongs to i
   assert.match(app, /projects: \{ component: ProjectsScreen, params: \{\}, uses: \{"views":/);
 });
 
-test("the keys of the next version are written as the components take them", () => {
+test("what came last in the format is written as the components take it", () => {
   const gen = writeScreens(next());
   const app = gen["gen/ui/app.tsx"]!;
   assert.match(app, /"name": \{\s+"en": "Tasks"/);
@@ -557,11 +558,17 @@ test("the keys of the next version are written as the components take them", () 
   assert.match(screen, /uses=\{\{"views":\["task\.list"\],"choice_sets":\["label"\]\}\}/);
   // A screen that reads nothing of the kind has no use of it.
   assert.doesNotMatch(gen["gen/ui/screens/projects.tsx"]!, /useKnown/);
-  // Until the format has them, a document with them is refused, and never half shown.
+  // Names that the service does not have are refused, and never half shown.
   assert.throws(() => generateUi(next(), baseService), InvalidInterface);
+  // test/fixtures/board has all of it in a document that is valid for its service.
+  const board = (file: string) =>
+    JSON.parse(readFileSync(join(root, "test/fixtures/board", file), "utf8"));
+  const whole = generateUi(board("vard-ui.json"), board("vard.json")).gen;
+  assert.match(whole["gen/ui/screens/labels.tsx"]!, /<ChoiceSet\s+set=\{"label"\}/);
+  assert.match(whole["gen/ui/screens/mine.tsx"]!, /known\("request\.today"\)/);
 });
 
-test("the screens with the keys of the next version compile", () => {
+test("the screens with what came last in the format compile", () => {
   const out = mkdtempSync(join(root, "test/.ui-next-"));
   try {
     const app = generate(baseService, { scaffold: true, ui: base });
@@ -697,32 +704,51 @@ test("the request of a list has the filters that are set, and is not made with a
   ];
   const first = filterFirst(taskList, filters);
   const states = Object.fromEntries(Object.entries(first).map(([name, f]) => [name, f.state]));
-  // A filter with initial is set from the first request. An empty filter is not sent: not the
-  // default of the param either, which the service fills in, and not a switch nobody set.
-  assert.deepEqual(states, { project_id: "p1", status: "", limit: "", min_cost: "", urgent: null });
+  // A filter with initial is set from the first request, and so is one whose param has a default.
+  // An empty filter is not sent, and neither is a switch nobody set.
+  assert.deepEqual(states, {
+    project_id: "p1",
+    status: "",
+    limit: "20",
+    min_cost: "",
+    urgent: null,
+  });
   const given = {
     params: { archived: false },
     filters,
     sort: [{ field: "title", dir: "asc" as const }],
   };
   assert.deepEqual(listRequest(taskList, given, states, first), {
-    request: { params: { archived: false, project_id: "p1" }, sort_by: given.sort },
+    request: { params: { archived: false, project_id: "p1", limit: 20 }, sort_by: given.sort },
     errors: {},
+    waits: [],
   });
   const set = { ...states, status: "done", min_cost: "2,5", urgent: false };
   assert.deepEqual(listRequest(taskList, given, set, first).request.params, {
     archived: false,
     project_id: "p1",
     status: "done",
+    limit: 20,
     min_cost: "2.50",
     urgent: false,
   });
   // A param the view needs is never sent empty, and what is not a number is never sent.
+  // The list waits for a value it needs: that is no error before the user has chosen.
   const broken = { ...states, project_id: " ", min_cost: "much" };
-  assert.deepEqual(listRequest(taskList, given, broken, first).errors, {
-    project_id: "needed",
-    min_cost: "invalidValue",
-  });
+  const { errors, waits } = listRequest(taskList, given, broken, first);
+  assert.deepEqual(errors, { min_cost: "invalidValue" });
+  assert.deepEqual(waits, ["project_id"]);
+  // Something that is wrong is no value: the list waits for it, and the field says why.
+  const wrong = listRequest(taskList, given, { ...states, limit: "many" }, first);
+  assert.deepEqual([wrong.errors, wrong.waits], [{ limit: "invalidValue" }, ["limit"]]);
+
+  // A filter that is emptied is sent as null where the service would fill in the default.
+  const view = { ...taskList, params: { limit: { type: "int", default: 20, nullable: true } } };
+  const limit = [{ param: "limit" }];
+  assert.deepEqual(
+    listRequest(view, { filters: limit }, { limit: "" }, filterFirst(view, limit)).request.params,
+    { limit: null },
+  );
 });
 
 test("the rows that are shown stay while a view is asked again, and when a page fails", () => {
@@ -1259,8 +1285,8 @@ test("a filter for a param the view needs cannot be emptied, and the view is not
   await write(field, "");
   await settle(FILTERED);
   assert.equal(api.asked("task.list").length, before);
-  assert.equal(field.getAttribute("aria-invalid"), "true");
-  assert.deepEqual(described(field), ["A value is needed."]);
+  assert.equal(field.getAttribute("aria-required"), "true");
+  assert.ok(textOf(typed.host).includes("Choose Project id to see the list."));
   // The rows of the value before are not shown as if they were the answer.
   assert.equal(typed.host.querySelector("table"), null);
 
@@ -1611,6 +1637,9 @@ test("a form starts with the defaults, and a switch nobody set is left out", asy
   await write(fieldOf(host, "Points"), "");
   await write(fieldOf(host, "Cost"), "12,5");
   await submit(host);
+  // An empty field is not filled in with the default behind the back of the user.
+  assert.deepEqual(described(fieldOf(host, "Points")), ["A value is needed."]);
+  await write(fieldOf(host, "Points"), "5");
   // The title is needed, and empty: it is said at the field, and nothing is sent.
   assert.equal(api.calls.command.length, 1);
   assert.deepEqual(described(fieldOf(host, "Title")), ["What must be done.", "A value is needed."]);
@@ -1622,6 +1651,7 @@ test("a form starts with the defaults, and a switch nobody set is left out", asy
     title: "Second",
     status: "done",
     notify: false,
+    points: 5,
     urgent: true,
     cost: "12.50",
   });

@@ -23,15 +23,38 @@ const WRITTEN =
   "input, select, textarea, [contenteditable], .vui-tag, .vui-file-name > :first-child";
 
 /**
- * What is written on the page now. A command keeps it from when it was sent, so that what was
- * written later is known from what is on its way.
+ * What is never saved, and so never lost: where the user looks for something, and how they want to
+ * see it. A form of the interface is not here either. It knows itself what is typed in it, and has
+ * a guard of its own.
+ */
+const NEVER_SAVED = [
+  ".vui-palette",
+  ".vui-header",
+  ".vui-drawer-more",
+  ".vui-who",
+  ".vui-search",
+  ".vui-filters",
+  ".vui-filter-bar",
+  ".vui-table-tools",
+  ".vui-adjust",
+  ".vui-pick",
+  ".vui-pages",
+  "[data-guarded]",
+].join(", ");
+
+/**
+ * What is written on the page now, and can be saved. A command keeps it from when it was sent, so
+ * that what was written later is known from what is on its way.
  */
 export function writtenNow(): string {
+  const all = Array.from(document.querySelectorAll(WRITTEN));
   return JSON.stringify(
-    Array.from(document.querySelectorAll(WRITTEN), (one) => {
-      const { type, checked, value } = one as HTMLInputElement;
-      return type === "checkbox" || type === "radio" ? checked : (value ?? one.textContent);
-    }),
+    all
+      .filter((one) => one.closest(NEVER_SAVED) === null)
+      .map((one) => {
+        const { type, checked, value } = one as HTMLInputElement;
+        return type === "checkbox" || type === "radio" ? checked : (value ?? one.textContent);
+      }),
   );
 }
 

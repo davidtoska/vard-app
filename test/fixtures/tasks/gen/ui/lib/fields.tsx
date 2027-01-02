@@ -113,17 +113,19 @@ export interface TextFieldProps extends AnyField {
   maxLength?: number;
   /** What the browser may fill in, such as "email" or "street-address". */
   autoComplete?: string;
+  /** It is no sentence, such as a user name: the browser corrects nothing in it. */
+  asTyped?: boolean;
 }
 
 /** A text on one line. */
 export function TextField({ value, onChange, type = "text", ...props }: TextFieldProps) {
-  const { maxLength, autoComplete, ...frame } = props;
+  const { maxLength, autoComplete, asTyped = type !== "text", ...frame } = props;
   return (
     <Framed {...frame} counted={countOf(value, maxLength)}>
       {({ shared }) => (
         <input
           {...shared}
-          {...(type === "text" ? {} : AS_TYPED)}
+          {...(asTyped ? AS_TYPED : {})}
           type={type}
           maxLength={maxLength}
           autoComplete={autoComplete}

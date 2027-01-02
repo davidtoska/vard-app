@@ -1,6 +1,14 @@
 // What is around the components: the language, the words, what is said to the user, and the question
 // before they leave what they have typed.
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { type Base, BaseContext, type Notice, NoticePlace, Notices } from "./base.tsx";
 import { type Theme, textIn } from "./core.ts";
 import { LeaveQuestion } from "./leave.tsx";
@@ -20,18 +28,41 @@ export interface UiBaseProps {
   children: ReactNode;
 }
 
+/** How many others this one is inside, such as the screens inside the sign-in. */
+const Depth = createContext(0);
+
+/** The looks that are asked for now. The page has one, and the innermost says which. */
+const looks = new Set<{ scheme: string; depth: number }>();
+function wear(scheme: string, depth: number): () => void {
+  const show = () => {
+    const { style } = document.documentElement;
+    const [first] = [...looks].sort((a, b) => b.depth - a.depth);
+    if (first === undefined) style.removeProperty("--vui-scheme");
+    else style.setProperty("--vui-scheme", first.scheme);
+  };
+  const look = { scheme, depth };
+  looks.add(look);
+  show();
+  return () => {
+    looks.delete(look);
+    show();
+  };
+}
+
 /** The base without an element around the children, for <VardUi>, which has its own. */
 export function BaseProvider(props: UiBaseProps & { languages?: readonly string[] }) {
   const { language = "en", words: own, languages, theme } = props;
+  const depth = useContext(Depth);
   // On the whole page, before it is drawn: what is behind the screens follows too.
   useLayoutEffect(() => {
     if (theme === undefined) return;
-    const { style } = document.documentElement;
-    style.setProperty("--vui-scheme", theme === "system" ? "light dark" : theme);
-    return () => void style.removeProperty("--vui-scheme");
-  }, [theme]);
+    return wear(theme === "system" ? "light dark" : theme, depth);
+  }, [theme, depth]);
   const [notices] = useState(() => new Notices());
-  const [leaving] = useState(() => new Leaving());
+  // Inside another one, such as the screens inside the sign-in, what is typed is asked about once.
+  const outer = useContext(BaseContext)?.leaving;
+  const [mine] = useState(() => new Leaving());
+  const leaving = outer ?? mine;
   const notify = useCallback((notice: Notice) => notices.add(notice), [notices]);
   const base = useMemo<Base>(
     () => ({
@@ -46,8 +77,8 @@ export function BaseProvider(props: UiBaseProps & { languages?: readonly string[
   );
   return (
     <BaseContext.Provider value={base}>
-      {props.children}
-      <LeaveQuestion />
+      <Depth.Provider value={depth + 1}>{props.children}</Depth.Provider>
+      {!outer && <LeaveQuestion />}
       <NoticePlace />
     </BaseContext.Provider>
   );

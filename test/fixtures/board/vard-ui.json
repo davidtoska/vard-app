@@ -1,0 +1,732 @@
+{
+  "format": "vard-ui/1",
+  "interface": {
+    "id": "board_web",
+    "name": {
+      "en": "Board",
+      "nb": "Tavle"
+    },
+    "version": "1.0.0"
+  },
+  "service": {
+    "id": "board",
+    "version": "1.0.0"
+  },
+  "client": "web",
+  "languages": [
+    "en",
+    "nb"
+  ],
+  "start": "sites",
+  "navigation": [
+    {
+      "screen": "sites",
+      "label": {
+        "en": "Sites",
+        "nb": "Steder"
+      },
+      "icon": "folder"
+    },
+    {
+      "screen": "mine",
+      "label": {
+        "en": "Mine",
+        "nb": "Mine"
+      },
+      "icon": "user"
+    },
+    {
+      "screen": "by_person",
+      "label": {
+        "en": "By person",
+        "nb": "Etter person"
+      },
+      "icon": "user"
+    },
+    {
+      "screen": "summary",
+      "label": {
+        "en": "Summary",
+        "nb": "Oversikt"
+      },
+      "icon": "list"
+    },
+    {
+      "screen": "costly",
+      "label": {
+        "en": "Costs",
+        "nb": "Kostnader"
+      },
+      "icon": "list"
+    },
+    {
+      "screen": "labels",
+      "label": {
+        "en": "Labels",
+        "nb": "Merkelapper"
+      },
+      "icon": "settings"
+    },
+    {
+      "screen": "constructor",
+      "label": {
+        "en": "Machines",
+        "nb": "Maskiner"
+      },
+      "icon": "settings"
+    }
+  ],
+  "enums": {
+    "JobStatus": {
+      "open": {
+        "en": "Open",
+        "nb": "Åpen"
+      },
+      "waiting": {
+        "en": "Waiting",
+        "nb": "Venter"
+      },
+      "done": {
+        "en": "Done",
+        "nb": "Ferdig"
+      }
+    },
+    "Part": {
+      "constructor": {
+        "en": "The maker",
+        "nb": "Den som laget den"
+      },
+      "valueOf": {
+        "en": "The worth",
+        "nb": "Verdien"
+      }
+    }
+  },
+  "errors": {
+    "SameStatus": {
+      "en": "It has this status already.",
+      "nb": "Den har allerede denne statusen."
+    }
+  },
+  "screens": {
+    "sites": {
+      "title": {
+        "en": "Sites",
+        "nb": "Steder"
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "site_list_list",
+            "site_create_form"
+          ]
+        },
+        "site_list_list": {
+          "type": "list",
+          "view": "site.list",
+          "title": {
+            "en": "All sites",
+            "nb": "Alle steder"
+          },
+          "open": {
+            "screen": "site",
+            "params": {
+              "site_id": {
+                "field": "id"
+              }
+            }
+          },
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "jobs.count",
+              "label": {
+                "en": "Jobs",
+                "nb": "Jobber"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "name",
+              "dir": "asc"
+            }
+          ]
+        },
+        "site_create_form": {
+          "type": "form",
+          "command": "site.create",
+          "title": {
+            "en": "New site",
+            "nb": "Nytt sted"
+          },
+          "fields": [
+            {
+              "input": "name"
+            }
+          ],
+          "submit": {
+            "en": "Add the site",
+            "nb": "Legg til stedet"
+          },
+          "after": {
+            "screen": "site",
+            "params": {
+              "site_id": {
+                "output": "site_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "site": {
+      "title": {
+        "en": "Site",
+        "nb": "Sted"
+      },
+      "params": {
+        "site_id": {
+          "type": "uuid"
+        }
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "layout": "tabs",
+          "children": [
+            "group_2",
+            "group_3"
+          ]
+        },
+        "group_2": {
+          "type": "group",
+          "title": {
+            "en": "Jobs",
+            "nb": "Jobber"
+          },
+          "children": [
+            "job_list_list",
+            "job_create_form"
+          ]
+        },
+        "job_list_list": {
+          "type": "list",
+          "view": "job.list",
+          "title": {
+            "en": "Jobs here",
+            "nb": "Jobber her"
+          },
+          "params": {
+            "site_id": {
+              "param": "site_id"
+            }
+          },
+          "filters": [
+            {
+              "param": "status",
+              "label": {
+                "en": "Show",
+                "nb": "Vis"
+              },
+              "help": {
+                "en": "Leave it empty to see all.",
+                "nb": "La den stå tom for å se alle."
+              }
+            }
+          ],
+          "columns": [
+            {
+              "field": "title"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "label.label",
+              "label": {
+                "en": "Label",
+                "nb": "Merkelapp"
+              }
+            },
+            {
+              "field": "tools",
+              "label": {
+                "en": "Tools",
+                "nb": "Verktøy"
+              }
+            },
+            {
+              "field": "due_on",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            },
+            {
+              "field": "cost",
+              "label": {
+                "en": "Cost",
+                "nb": "Kostnad"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "title",
+              "dir": "asc"
+            }
+          ],
+          "row_actions": [
+            "job_set_status_action",
+            "job_delete_action"
+          ]
+        },
+        "job_set_status_action": {
+          "type": "action",
+          "command": "job.setStatus",
+          "label": {
+            "en": "Finish",
+            "nb": "Fullfør"
+          },
+          "values": {
+            "job_id": {
+              "field": "id"
+            },
+            "expected_version": {
+              "field": "version"
+            },
+            "status": {
+              "value": "done"
+            }
+          }
+        },
+        "job_delete_action": {
+          "type": "action",
+          "command": "job.delete",
+          "label": {
+            "en": "Delete",
+            "nb": "Slett"
+          },
+          "values": {
+            "job_id": {
+              "field": "id"
+            }
+          },
+          "confirm": {
+            "en": "Delete this job?",
+            "nb": "Slette denne jobben?"
+          },
+          "emphasis": "danger"
+        },
+        "job_create_form": {
+          "type": "form",
+          "command": "job.create",
+          "title": {
+            "en": "New job",
+            "nb": "Ny jobb"
+          },
+          "fields": [
+            {
+              "input": "title"
+            },
+            {
+              "input": "due_on",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            },
+            {
+              "input": "assignee_id",
+              "label": {
+                "en": "Assignee",
+                "nb": "Ansvarlig"
+              },
+              "initial": {
+                "var": "actor.id"
+              },
+              "options": {
+                "view": "user.list",
+                "value": "id",
+                "label": [
+                  "name",
+                  "email",
+                  "town"
+                ]
+              }
+            },
+            {
+              "input": "label_id",
+              "label": {
+                "en": "Label",
+                "nb": "Merkelapp"
+              }
+            },
+            {
+              "input": "tools",
+              "label": {
+                "en": "Tools",
+                "nb": "Verktøy"
+              }
+            }
+          ],
+          "values": {
+            "site_id": {
+              "param": "site_id"
+            }
+          },
+          "submit": {
+            "en": "Add the job",
+            "nb": "Legg til jobben"
+          }
+        },
+        "group_3": {
+          "type": "group",
+          "title": {
+            "en": "About",
+            "nb": "Om"
+          },
+          "children": [
+            "site_get_detail"
+          ]
+        },
+        "site_get_detail": {
+          "type": "detail",
+          "view": "site.get",
+          "title": {
+            "en": "About the site",
+            "nb": "Om stedet"
+          },
+          "params": {
+            "site_id": {
+              "param": "site_id"
+            }
+          },
+          "fields": [
+            {
+              "field": "name"
+            }
+          ],
+          "rows": [
+            {
+              "relation": "jobs",
+              "title": {
+                "en": "Jobs by status",
+                "nb": "Jobber etter status"
+              },
+              "columns": [
+                {
+                  "field": "status"
+                },
+                {
+                  "field": "count",
+                  "label": {
+                    "en": "Jobs",
+                    "nb": "Jobber"
+                  }
+                },
+                {
+                  "field": "cost_sum",
+                  "label": {
+                    "en": "Cost",
+                    "nb": "Kostnad"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mine": {
+      "title": {
+        "en": "My jobs",
+        "nb": "Mine jobber"
+      },
+      "root": "job_due_list",
+      "components": {
+        "job_due_list": {
+          "type": "list",
+          "view": "job.due",
+          "params": {
+            "assignee_id": {
+              "var": "actor.id"
+            }
+          },
+          "filters": [
+            {
+              "param": "due_by",
+              "label": {
+                "en": "Due by",
+                "nb": "Frist innen"
+              },
+              "initial": {
+                "var": "request.today"
+              }
+            }
+          ],
+          "columns": [
+            {
+              "field": "title"
+            },
+            {
+              "field": "due_on",
+              "label": {
+                "en": "Due",
+                "nb": "Frist"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "title",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "by_person": {
+      "title": {
+        "en": "By person",
+        "nb": "Etter person"
+      },
+      "root": "job_due_list",
+      "components": {
+        "job_due_list": {
+          "type": "list",
+          "view": "job.due",
+          "filters": [
+            {
+              "param": "assignee_id",
+              "label": {
+                "en": "Person",
+                "nb": "Person"
+              },
+              "options": {
+                "view": "user.list",
+                "value": "id",
+                "label": [
+                  "name",
+                  "email",
+                  "town"
+                ]
+              }
+            }
+          ],
+          "columns": [
+            {
+              "field": "title"
+            }
+          ],
+          "sort": [
+            {
+              "field": "title",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "summary": {
+      "title": {
+        "en": "Summary",
+        "nb": "Oversikt"
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "job_summary_list",
+            "job_total_detail"
+          ]
+        },
+        "job_summary_list": {
+          "type": "list",
+          "view": "job.summary",
+          "columns": [
+            {
+              "field": "status"
+            },
+            {
+              "field": "jobs",
+              "label": {
+                "en": "Jobs",
+                "nb": "Jobber"
+              }
+            },
+            {
+              "field": "cost_sum",
+              "label": {
+                "en": "Cost",
+                "nb": "Kostnad"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "status",
+              "dir": "asc"
+            }
+          ]
+        },
+        "job_total_detail": {
+          "type": "detail",
+          "view": "job.total",
+          "title": {
+            "en": "All of it",
+            "nb": "Alt sammen"
+          },
+          "fields": [
+            {
+              "field": "jobs",
+              "label": {
+                "en": "Jobs",
+                "nb": "Jobber"
+              }
+            },
+            {
+              "field": "cost_sum",
+              "label": {
+                "en": "Cost",
+                "nb": "Kostnad"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "costly": {
+      "title": {
+        "en": "Costs",
+        "nb": "Kostnader"
+      },
+      "root": "job_costly_list",
+      "components": {
+        "job_costly_list": {
+          "type": "list",
+          "view": "job.costly",
+          "columns": [
+            {
+              "field": "title"
+            },
+            {
+              "field": "cost"
+            }
+          ],
+          "sort": [
+            {
+              "field": "title",
+              "dir": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "title": {
+        "en": "Labels",
+        "nb": "Merkelapper"
+      },
+      "root": "label_choice_set",
+      "components": {
+        "label_choice_set": {
+          "type": "choice_set",
+          "choice_set": "label"
+        }
+      }
+    },
+    "constructor": {
+      "title": {
+        "en": "Machines",
+        "nb": "Maskiner"
+      },
+      "root": "group",
+      "components": {
+        "group": {
+          "type": "group",
+          "children": [
+            "constructor_list",
+            "to_string_form"
+          ]
+        },
+        "constructor_list": {
+          "type": "list",
+          "view": "constructor",
+          "filters": [
+            {
+              "param": "constructor",
+              "label": {
+                "en": "Made by",
+                "nb": "Laget av"
+              }
+            }
+          ],
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "constructor",
+              "label": {
+                "en": "Maker",
+                "nb": "Produsent"
+              }
+            },
+            {
+              "field": "part",
+              "label": {
+                "en": "Part",
+                "nb": "Del"
+              }
+            }
+          ],
+          "sort": [
+            {
+              "field": "constructor",
+              "dir": "asc"
+            }
+          ]
+        },
+        "to_string_form": {
+          "type": "form",
+          "command": "toString",
+          "fields": [
+            {
+              "input": "name",
+              "label": {
+                "en": "New machine",
+                "nb": "Ny maskin"
+              }
+            },
+            {
+              "input": "constructor",
+              "label": {
+                "en": "Its maker",
+                "nb": "Produsenten"
+              }
+            },
+            {
+              "input": "part",
+              "label": {
+                "en": "Its part",
+                "nb": "Delen"
+              }
+            }
+          ],
+          "submit": {
+            "en": "Add the machine",
+            "nb": "Legg til maskinen"
+          }
+        }
+      }
+    }
+  }
+}

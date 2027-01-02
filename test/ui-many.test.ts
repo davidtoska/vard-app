@@ -167,6 +167,8 @@ test("the page can hold the choice itself, in the order of the rows", async () =
   await tick(box(host, "Choose: Task 1"));
   await press(host, "Choose none");
   assert.deepEqual(said, [["t1", "t3"], []]);
+  // The button is gone, and nothing else is beside it: the keyboard is at what it stood in.
+  same(active(), one(host, ".vui-many-bar"));
   await close();
 });
 

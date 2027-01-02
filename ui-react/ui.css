@@ -2308,26 +2308,24 @@ div.vui-divider::after {
   color: var(--vui-text);
   font: inherit;
 }
-.vui-sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--vui-space) * 0.75);
-  width: 100%;
-  max-width: calc(var(--vui-field-width) + 2 * var(--vui-space));
+.vui-signing > .vui-main > .vui-alert {
+  max-width: calc(var(--vui-field-width) + 4 * var(--vui-space));
   margin: 0 auto var(--vui-space);
 }
-.vui-sign-in > :is(p, h1) {
-  margin: 0;
+.vui-sign-in {
+  width: 100%;
+  max-width: calc(var(--vui-field-width) + 4 * var(--vui-space));
+  margin: calc(var(--vui-space) * 2) auto var(--vui-space);
 }
-.vui-link-made {
-  padding: var(--vui-space);
-  border: 1px solid var(--vui-primary);
-  border-radius: var(--vui-radius);
-}
-.vui-link-made p {
+.vui-sign-in > h1 {
   margin-top: 0;
 }
-.vui-link-made input {
+.vui-signing > .vui-main > .vui-language {
+  display: block;
+  margin-inline: auto;
+}
+.vui-made-link {
+  width: 100%;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--vui-border);
   border-radius: var(--vui-radius);
@@ -2336,7 +2334,7 @@ div.vui-divider::after {
   font: inherit;
 }
 .vui-accounts {
-  margin: 0;
+  margin: var(--vui-space) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -2344,25 +2342,19 @@ div.vui-divider::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem var(--vui-space);
   padding: var(--vui-row) 0;
   border-bottom: 1px solid var(--vui-border);
 }
-.vui-account {
+.vui-accounts > li > .vui-actions {
+  margin-inline-start: auto;
+}
+.vui-account-row {
   display: flex;
+  flex: 1 1 14rem;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.vui-asked {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  flex: 1 1 16rem;
-}
-.vui-asked > p {
-  margin: 0;
 }
 
 /* Where the user points with a finger, what can be pressed is large enough to hit. */

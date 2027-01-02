@@ -6,12 +6,13 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { Avatar } from "./avatar.tsx";
-import { Icon, useBase, Ways } from "./base.tsx";
+import { AccountPlace, Icon, useBase, Ways } from "./base.tsx";
 import { Button, IconButton } from "./basic.tsx";
 import {
   address,
@@ -217,6 +218,12 @@ const noEntries: readonly PaletteEntry[] = [];
  */
 export function AppShell(props: AppShellProps) {
   const { title, home, current, place = current ?? "", busy, palette = noEntries } = props;
+  // Inside `SignIn`, the header shows who is signed in when the application shows nothing there.
+  const signedIn = useContext(AccountPlace);
+  const shows = props.account === undefined ? signedIn : null;
+  const take = shows?.take;
+  useLayoutEffect(() => take?.(), [take]);
+  const account = shows ? shows.account : props.account;
   const { t, words } = useBase();
   const given = props.navigation ?? nothing;
   const entries = useOpenEntries(given);
@@ -298,7 +305,7 @@ export function AppShell(props: AppShellProps) {
             />
           )}
           {!narrow && more}
-          {props.account}
+          {account}
         </div>
       </header>
       {drawn && (

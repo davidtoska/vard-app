@@ -2,7 +2,10 @@
 //
 // The file is bundled into the browser, so it is read by anyone. It therefore holds names and
 // types, and never a rule: no visibility, access, invariants, writes, reads, events or ports, no
-// `where` of a view, no `when` of an error, and no field that a view does not return. An interface is built on this.
+// `where` of a view, no `when` of an error, and no field that a view does not return. It does not
+// say who may use what either: no roles, and no clients. An app with an interface has only what the
+// client of that interface is listed for. What the one who is signed in may do, the service answers
+// at POST /caller. An interface is built on this.
 import {
   CHOICE_FIELDS,
   commandInput,
@@ -73,10 +76,13 @@ function shape(doc: Doc, entity: string, node: any): Record<string, unknown> {
         ),
       };
     } else {
+      const included = shape(doc, relation.target, inner);
       include[name] = {
         kind: relation.kind,
         entity: relation.target,
-        ...shape(doc, relation.target, inner),
+        ...included,
+        // With as many rows as this, there may be more that the view did not bring along.
+        ...(relation.kind === "many" && !included.single ? { limit: inner.limit ?? 50 } : {}),
       };
     }
   }
@@ -87,13 +93,16 @@ function shape(doc: Doc, entity: string, node: any): Record<string, unknown> {
 const defined = (object: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 
-/** The client edition of a document. */
-export function clientMeta(doc: Doc): Record<string, unknown> {
+/** The client edition of a document: with a `client`, only what that one is listed for. */
+export function clientMeta(doc: Doc, client?: string): Record<string, unknown> {
+  const listed = (all: Record<string, any> = {}) =>
+    Object.entries<any>(all).filter(
+      ([, def]) => client === undefined || (def.clients ?? []).includes(client),
+    );
   const views: Record<string, unknown> = {};
-  for (const [name, view] of Object.entries<any>(doc.views)) {
+  for (const [name, view] of listed(doc.views)) {
     views[name] = defined({
       description: view.description,
-      clients: view.clients,
       entity: view.from,
       params: fields(view.params),
       ...shape(doc, view.from, view),
@@ -104,10 +113,9 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
     });
   }
   const commands: Record<string, unknown> = {};
-  for (const [name, command] of Object.entries<any>(doc.commands)) {
+  for (const [name, command] of listed(doc.commands)) {
     commands[name] = defined({
       description: command.description,
-      clients: command.clients,
       input: fields(commandInput(doc, name) as Record<string, any>),
       output: fields(command.output),
       // Only the status. When an error applies is a rule, and may read what the user may not.
@@ -127,13 +135,6 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
   return defined({
     format: doc.format,
     service: doc.service,
-    clients: Object.fromEntries(
-      Object.entries<any>(doc.clients).map(([name, c]) => [
-        name,
-        { label: c.label, auth: c.auth, actor_kind: c.actor_kind },
-      ]),
-    ),
-    roles: doc.roles,
     types: Object.fromEntries(
       Object.entries<any>(doc.types ?? {}).map(([name, t]) => [
         name,
@@ -141,9 +142,9 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
       ]),
     ),
     choice_sets: Object.fromEntries(
-      Object.entries<any>(doc.choice_sets ?? {}).map(([name, set]) => [
+      listed(doc.choice_sets).map(([name, set]) => [
         name,
-        defined({ clients: set.clients, description: set.description }),
+        defined({ description: set.description }),
       ]),
     ),
     views,
@@ -151,8 +152,8 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
   });
 }
 
-export function metaFile(doc: Doc, header: string): string {
-  const meta = JSON.stringify(clientMeta(doc), null, 2);
+export function metaFile(doc: Doc, header: string, client?: string): string {
+  const meta = JSON.stringify(clientMeta(doc, client), null, 2);
   // TypeScript takes what is called `constructor` or `toString` for the function that every object
   // has by that name, and then the type of what is in it is lost. So those names are written out for
   // a service that has one.
@@ -199,11 +200,12 @@ export interface MetaInclude {
   include?: ${named("MetaInclude")};
   /** The totals of all its rows together: one object, which is always there, and not a list. */
   single?: boolean;
+  /** The most rows a relation to many brings along. With as many as this, there may be more. */
+  limit?: number;
 }
 
 export interface MetaView {
   description?: string;
-  clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
   params: ${named("MetaField")};
@@ -219,7 +221,6 @@ export interface MetaView {
 
 export interface MetaCommand {
   description?: string;
-  clients: string[];
   input: ${named("MetaField")};
   output: ${named("MetaField")};
   /** The command's own error codes, and their HTTP status. */
@@ -237,17 +238,16 @@ export interface ServiceMeta {
     description?: string;
     time_zone?: string;
   };
-  clients: ${named("{ label: string; auth: string; actor_kind: string }")};
-  roles: string[];
   types: ${named("{ values: string[]; description?: string }")};
-  choice_sets: ${named("{ clients: string[]; description?: string }")};
+  choice_sets: ${named("{ description?: string }")};
   views: ${named("MetaView")};
   commands: ${named("MetaCommand")};
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
- * browser. It holds no rule about who may read or change what, and no field that no view returns.
+ * browser. It does not say who may read or change what: ask the service, with \`client.caller()\`. It
+ * has no field that no view returns.
  */
 export const serviceMeta: ServiceMeta = ${meta};
 `;

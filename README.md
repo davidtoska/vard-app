@@ -161,7 +161,7 @@ A command with `clients: []` can be reached by no request, and the application i
 
 ## What the browser gets
 
-`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values, choice sets, and which clients may use what. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
+`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values and choice sets. With screens, it has only what their client is listed for. It does not say who may use what: the screens ask `POST /caller` for that. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
 
 ## User interfaces
 

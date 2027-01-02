@@ -4,7 +4,15 @@
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { button, Icon, useBase } from "./base.tsx";
 import { useService } from "./context.tsx";
-import { errorText, fileRefused, fill, formatBytes, type Text, type Uploaded } from "./core.ts";
+import {
+  errorText,
+  fileRefused,
+  fill,
+  formatBytes,
+  type Text,
+  type Uploaded,
+  under,
+} from "./core.ts";
 import { type AnyField, Framed } from "./framed.tsx";
 
 // --- The list -----------------------------------------------------------------------------------
@@ -158,7 +166,7 @@ export function FileField(props: FileFieldProps) {
   const ofService =
     typeof send === "function"
       ? undefined
-      : service?.meta.commands[send.command]?.input[send.input];
+      : under(under(service?.meta.commands, send.command)?.input, send.input);
   const accept = ownTypes ?? ofService?.file?.accept ?? [];
   const most = ownMost ?? ofService?.file?.max_bytes;
   const upload = (file: File): Promise<Uploaded> => {
@@ -182,13 +190,13 @@ export function FileField(props: FileFieldProps) {
     };
   }, []);
   // The files are the ones of who chose them. Another user who signs in finds none.
-  const client = service?.client;
-  const using = useRef(client);
+  const who = service?.who;
+  const using = useRef(who);
   useEffect(() => {
-    if (using.current === client) return;
-    using.current = client;
+    if (using.current === who) return;
+    using.current = who;
     setHeld([]);
-  }, [client]);
+  }, [who]);
   const nextKey = sending ? undefined : waiting?.key;
   useEffect(() => {
     if (nextKey === undefined) return;
@@ -197,7 +205,7 @@ export function FileField(props: FileFieldProps) {
     const run = async () => {
       try {
         const sent = await latest.current.upload(one.file);
-        if (!there.current || using.current !== client) return;
+        if (!there.current || using.current !== who) return;
         // It can have been taken away while it was on its way.
         if (!now.current.some(({ key }) => key === nextKey)) return;
         setHeld((now) => now.filter(({ key }) => key !== nextKey));

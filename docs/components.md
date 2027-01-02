@@ -203,6 +203,8 @@ export function Page() {
 
 ## AccountMenu and ThemeSwitch
 
+Inside `SignIn`, the header has the menu of who is signed in already: see [signing-in.md](signing-in.md). Give `account` to `App` or `AppShell` only for another one.
+
 `AccountMenu` has the name that the app gives, and a menu with `items` and "Sign out". Without a name it is the button "Sign in". It signs nobody in or out itself: that is for the app.
 
 `ThemeSwitch` is light, dark, or as the device is set. The choice is given to `App` or `UiBase` as `theme`. The components store nothing but the language, so an app that wants to remember it does so in `onChange`.
@@ -639,7 +641,7 @@ export const work = (
 
 For rows that your page has, you order, filter and divide them. `onSort` makes the heads of `sortable` into buttons, and `nextSort` gives the order after the one there is. `Pagination` is the way between the pages. A list of a view has "Show more" instead: it is read from where it ended, and cannot jump to page seven.
 
-`FilterBar` has the fields, and under them each filter that is set, with a button that takes it away. With more than one there is "Clear all". On a narrow screen the fields are in a drawer, and what is set is still in sight. A generated list has the same bar.
+`FilterBar` has the fields, and under them each filter that is set, with a button that takes it away. With more than one there is "Clear all". On a narrow screen the fields are in a drawer, and what is set is still in sight. With `inPage` they stay in the page, for when nothing is shown before one of them is filled in. A generated list has the same bar. When a filter must be filled in, the list asks for nothing, and says what to choose.
 
 ```tsx
 import { useState } from "react";

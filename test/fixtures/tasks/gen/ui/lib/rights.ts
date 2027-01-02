@@ -217,6 +217,13 @@ export class Rights {
     return dayIn(service + performance.now() - here, timeZone);
   }
 
+  /** The time at the service, by the same clock. */
+  now(): string | null {
+    const { service, here } = this.clock;
+    const moment = service + performance.now() - here;
+    return Number.isFinite(moment) ? new Date(moment).toISOString() : null;
+  }
+
   /** After an answer that refuses, what the caller can use may be something else. */
   refused(error: unknown): void {
     if (errorCode(error) === "Forbidden") this.again();

@@ -1,6 +1,6 @@
 // What the components know without React: texts, values, addresses and the body of a command.
 // This folder is copied as it is into an app as gen/ui/lib, so it can only import from React.
-import { sayShort, writeDay } from "./dates.ts";
+import { addDays, isDay, sayShort, writeDay } from "./dates.ts";
 import { baseOf, fill, type Words } from "./words.ts";
 
 export { fill, hasWordsFor, type Words, wordsFor } from "./words.ts";
@@ -31,6 +31,8 @@ export interface FieldMeta {
   };
   choice_set?: string;
   file?: { accept: string[]; max_bytes: number };
+  /** The field is a total: how many rows there are, or what one of their fields adds up to. */
+  total?: "count" | "sum";
 }
 
 export interface IncludeMeta {
@@ -38,8 +40,10 @@ export interface IncludeMeta {
   entity?: string;
   fields: Record<string, FieldMeta>;
   include?: Record<string, IncludeMeta>;
-  /** The fields that are totals. With no other fields, the relation is one object and no rows. */
-  totals?: string[];
+  /** Only totals: the relation is then one object, such as `hikes.count`, and no rows. */
+  single?: boolean;
+  /** The most rows the relation gives. With as many as this, there may be more. */
+  limit?: number;
 }
 
 export interface ViewMeta {
@@ -47,8 +51,6 @@ export interface ViewMeta {
   params: Record<string, FieldMeta>;
   fields: Record<string, FieldMeta>;
   include?: Record<string, IncludeMeta>;
-  /** The fields that are totals. Each row is then a group: the rows with the same other fields. */
-  totals?: string[];
   /** The fields the view can be ordered by. */
   sort_by?: string[];
   /** Whether the view can say how many rows there are in all. */
@@ -77,12 +79,23 @@ export interface Go {
   params?: Record<string, unknown>;
 }
 
+// --- Names --------------------------------------------------------------------------------------
+
+/**
+ * What something has under a name that comes from a document or a row. Every object has functions
+ * such as `constructor` and `toString`, and a field may be called as one of them: only what was put
+ * there is found. Nothing here looks up such a name in another way.
+ */
+export function under<T>(all: Readonly<Record<string, T>> | null | undefined, name: string) {
+  return all && Object.hasOwn(all, name) ? all[name] : undefined;
+}
+
 // --- Texts --------------------------------------------------------------------------------------
 
 /** The text in one language: that language, then the first of `languages`. */
 export function textIn(text: Text, language: string, languages: readonly string[]): string {
   if (typeof text === "string") return text;
-  return text[language] ?? text[languages[0]!] ?? "";
+  return under(text, language) ?? under(text, languages[0] ?? "") ?? "";
 }
 
 /** What a language is called in the language itself. */
@@ -123,21 +136,18 @@ export function at(row: unknown, path: string): unknown {
   for (const part of path.split(".")) {
     if (value === undefined) return undefined;
     if (value === null || typeof value !== "object") return null;
-    value = (value as Row)[part];
+    // What a class of the application has is found too, and never what every object has.
+    const has = Object.hasOwn(value, part) || (part in value && !(part in Object.prototype));
+    value = has ? (value as Row)[part] : undefined;
   }
   return value;
 }
 
-/** Whether an include is only totals: the row then has one object, such as `hikes.count`. */
-const isOneTotal = (inner: IncludeMeta): boolean =>
-  inner.totals !== undefined &&
-  inner.totals.length > 0 &&
-  Object.keys(inner.fields).every((name) => inner.totals!.includes(name));
-
 /** The fields that make a row of a view with totals a group, or `null` when its rows are rows. */
-export function groupFields(view: Pick<ViewMeta, "fields" | "totals"> | undefined) {
-  if (!view?.totals?.length) return null;
-  return Object.keys(view.fields).filter((name) => !view.totals!.includes(name));
+export function groupFields(view: Pick<ViewMeta, "fields"> | undefined): string[] | null {
+  const fields = Object.entries(view?.fields ?? {});
+  if (!fields.some(([, field]) => field.total)) return null;
+  return fields.filter(([, field]) => !field.total).map(([name]) => name);
 }
 
 /**
@@ -160,21 +170,20 @@ export function viewField(
   let node: { entity?: string; fields: Record<string, FieldMeta>; include?: ViewMeta["include"] } =
     view ?? { fields: {} };
   for (const part of parts) {
-    const inner = node.include?.[part];
-    if (!inner || (inner.kind === "many" && !isOneTotal(inner))) return undefined;
+    const inner = under(node.include, part);
+    if (!inner || (inner.kind === "many" && !inner.single)) return undefined;
     node = inner;
   }
-  const field = node.fields[last];
+  const field = under(node.fields, last);
   return field ? { field, entity: node.entity } : undefined;
 }
 
 /** The rows of a relation to many that a view brings along, as the fields of a view of their own. */
 export function relationMeta(view: ViewMeta | undefined, relation: string): ViewMeta | undefined {
-  if (!view?.include || !Object.hasOwn(view.include, relation)) return undefined;
-  const inner = view.include[relation]!;
-  if (inner.kind !== "many" || isOneTotal(inner)) return undefined;
-  const { entity = "", fields, include, totals } = inner;
-  return { entity, params: {}, fields, include, totals };
+  const inner = under(view?.include, relation);
+  if (inner?.kind !== "many" || inner.single) return undefined;
+  const { entity = "", fields, include } = inner;
+  return { entity, params: {}, fields, include };
 }
 
 /** Whether a value is shown as nothing: `null`, an empty text and an empty list. */
@@ -543,7 +552,7 @@ export function exampleOf(field: FieldMeta): string | null {
   if (pattern === undefined) return null;
   const part =
     /(\\d|\[(?!\^)[^\]\\]*(?:\\d)?[^\]\\]*\]|\\[-./()+*?[\]{}|]|[^\\()[\]{}|.*+?^$])(?:\{(\d+)(,(\d*))?\}|([*+?]))?/uy;
-  const used: Record<string, number> = {};
+  const used = new Map<string, number>();
   let text = "";
   while (part.lastIndex < pattern.length) {
     const found = part.exec(pattern);
@@ -568,9 +577,9 @@ export function exampleOf(field: FieldMeta): string | null {
     const literal = characters.length === 1;
     for (let i = 0; i < count; i++) {
       // The digits go on through the whole example, so that it looks like one.
-      const place = used[allowed] ?? 0;
+      const place = used.get(allowed) ?? 0;
       text += characters[literal ? 0 : place % characters.length];
-      used[allowed] = place + 1;
+      used.set(allowed, place + 1);
     }
   }
   return text !== "" && outside(text, { ...field, array: false }) === null ? text : null;
@@ -806,7 +815,8 @@ export function readState(state: unknown, field: FieldMeta): Sent {
  */
 export function needsValue(field: FieldMeta): boolean {
   if (field.array || (field.type === "bool" && !field.nullable)) return false;
-  return !field.optional && !field.nullable && field.default === undefined;
+  // One with a default is never left out when it is empty, so it must have a value too.
+  return !field.nullable && (!field.optional || field.default !== undefined);
 }
 
 /** A text that may be longer than this is written in a field of several lines. */
@@ -836,7 +846,7 @@ export function blocked(
   values: Record<string, unknown> = {},
 ): boolean {
   return Object.entries(values).some(
-    ([name, value]) => value === undefined || (value === null && !inputs[name]?.nullable),
+    ([name, value]) => value === undefined || (value === null && !under(inputs, name)?.nullable),
   );
 }
 
@@ -853,17 +863,56 @@ export interface First {
   initial: boolean;
   /** The caller may not read the value, so what it is now is not known. */
   hidden?: boolean;
+  /** The default is a day or a time, and the clock of the service is not known. */
+  unset?: boolean;
+}
+
+/** The clock of the service. Each is `null` when nobody has asked the service. */
+export interface Clock {
+  today: string | null;
+  now: string | null;
+}
+
+const NO_CLOCK: Clock = { today: null, now: null };
+
+/**
+ * The default of an input or a param as a value. One that is the day or the time of the request is
+ * that of the service, so that what the user sees is what is sent. `undefined` when there is none,
+ * or when the clock is not known.
+ */
+export function defaultOf(field: FieldMeta, clock: Clock = NO_CLOCK): unknown {
+  const given = field.default;
+  const name = at(given, "var");
+  // A default is a plain value in every other case. That of a `json` may look like anything.
+  if (field.type === "json" || typeof name !== "string") return given;
+  const days = at(given, "days");
+  if (name === "request.now") return clock.now ?? undefined;
+  if (name !== "request.today" || !isDay(clock.today)) return undefined;
+  return addDays(clock.today, typeof days === "number" ? days : 0);
 }
 
 /**
  * What a field of a form starts with: its `initial` when it has the key, also when the value
  * turned out to be `null`, and otherwise the default of the input.
  */
-export function firstOf(field: FieldMeta, given: { initial?: unknown }): First {
+export function firstOf(
+  field: FieldMeta,
+  given: { initial?: unknown },
+  clock: Clock = NO_CLOCK,
+): First {
   const initial = Object.hasOwn(given, "initial");
-  const value = (initial ? given.initial : field.default) ?? null;
+  const value = (initial ? given.initial : defaultOf(field, clock)) ?? null;
   const hidden = initial && given.initial === undefined;
-  return { value, state: toState(value, field), initial, ...(hidden ? { hidden } : {}) };
+  const unset = !initial && value === null && field.default !== undefined && field.default !== null;
+  // An `initial` that is `null` is an empty field, also where the input has a default.
+  const empty = initial && value === null && field.type === "bool" && field.default !== undefined;
+  return {
+    value,
+    state: empty ? null : toState(value, field),
+    initial,
+    ...(hidden ? { hidden } : {}),
+    ...(unset ? { unset } : {}),
+  };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -921,7 +970,8 @@ export function afterSave(
     const from = Object.hasOwn(first, name) ? first[name] : undefined;
     // An input that does not follow a row, and is as it starts, is done with.
     const asNew = !from?.initial && same(state, from?.state);
-    if (!same(state, sent[name]) && !asNew) kept[name] = { state, known: [...known, sent[name]] };
+    const saved = under(sent, name);
+    if (!same(state, saved) && !asNew) kept[name] = { state, known: [...known, saved] };
   }
   return kept;
 }
@@ -934,7 +984,7 @@ export function unsaved(
 ): boolean {
   return Object.entries(afterSave(typed, sent, first)).some(([name, { state }]) => {
     const empty = state === null || state === "" || (Array.isArray(state) && state.length === 0);
-    return !(empty && !Object.hasOwn(first, name)) && !same(state, first[name]?.state);
+    return !(empty && !Object.hasOwn(first, name)) && !same(state, under(first, name)?.state);
   });
 }
 
@@ -958,12 +1008,12 @@ function untouched(state: unknown, field: FieldMeta, first: First | undefined): 
  * The body of a command. A value from `initial` that the user emptied is sent as `null` when the
  * input may be `null`. Otherwise a field the user left empty is left out when the input may be
  * left out, and is sent as `null` when it may not. An input that takes neither is needed: that is
- * an error at the field, and nothing is sent.
+ * an error at the field, and nothing is sent. An input with a default is never left out when its
+ * field is empty: the service would fill in the default while the user sees nothing there.
  *
- * A list follows the same rule, so that a list nobody touched never empties a stored one: a list
- * that started empty and is empty is left out when it may be. Only a list that had values, and
- * that the user emptied, is sent as an empty list, or as `null` when it came from `initial` and
- * the input may be `null`.
+ * An empty list is a value. One that the user emptied is sent as an empty list, and never as
+ * `null`. A list nobody touched never empties a stored one: one that started empty and is empty is
+ * left out when it may be.
  */
 export function commandBody(
   inputs: Record<string, FieldMeta>,
@@ -975,16 +1025,18 @@ export function commandBody(
   const errors: Record<string, Mistake> = {};
   for (const [name, value] of Object.entries(values)) body[name] = value ?? null;
   for (const [name, state] of Object.entries(states)) {
-    const field = inputs[name] ?? { type: "string" };
-    const from = Object.hasOwn(first, name) ? first[name] : undefined;
+    const field = under(inputs, name) ?? { type: "string" };
+    const from = under(first, name);
     if (untouched(state, field, from)) {
       body[name] = from!.value;
       continue;
     }
+    // Nobody knows the day or the time here, so the service fills it in.
+    if (from?.unset && same(state, from.state)) continue;
     // What is stored is not known here, and the user has not said what it is to be. An empty
     // field would take away something that nobody has seen.
     if (from?.hidden && same(state, from.state)) {
-      if (!field.optional && field.default === undefined) errors[name] = "unseen";
+      if (!field.optional || field.default !== undefined) errors[name] = "unseen";
       continue;
     }
     const sent = fromState(state, field);
@@ -1001,12 +1053,17 @@ export function commandBody(
     // The field is empty. What it started with decides what that means.
     const start = from ? fromState(from.state, field) : { empty: true as const };
     const had = "value" in start && !holdsNothing(start.value, field);
-    const free = field.optional || field.default !== undefined;
-    // A list without values is still a list. It is never sent as `null`.
+    const filledIn = field.default !== undefined;
+    // A list without values is still a list. It is never sent as `null`, unless it was `null`.
     if (field.array) {
-      if (had || !free) body[name] = [];
+      if (had) body[name] = [];
+      else if (field.optional && !filledIn) continue;
+      else body[name] = from?.initial && from.value === null && field.nullable ? null : [];
+    } else if (filledIn) {
+      if (field.nullable) body[name] = null;
+      else errors[name] = "needed";
     } else if (field.nullable && from?.initial && had) body[name] = null;
-    else if (free) continue;
+    else if (field.optional) continue;
     else if (field.nullable) body[name] = null;
     else errors[name] = "needed";
   }
@@ -1022,7 +1079,9 @@ export const isColor = (color: unknown): color is string =>
 // --- Options ------------------------------------------------------------------------------------
 
 /** Letters that do not come apart into a plain one and a mark. */
-const PLAIN: Record<string, string> = { æ: "ae", ø: "o", ß: "ss", đ: "d", ð: "d", þ: "th", ł: "l" };
+const PLAIN = new Map(
+  Object.entries({ æ: "ae", ø: "o", ß: "ss", đ: "d", ð: "d", þ: "th", ł: "l" }),
+);
 
 /**
  * A key for an option, made from its label: small letters, digits and `_`, as the service takes it.
@@ -1030,7 +1089,7 @@ const PLAIN: Record<string, string> = { æ: "ae", ø: "o", ß: "ss", đ: "d", ð
  */
 export function suggestKey(label: string, taken: readonly string[] = []): string {
   const plain = [...label.trim().toLowerCase()]
-    .map((letter) => PLAIN[letter] ?? letter)
+    .map((letter) => PLAIN.get(letter) ?? letter)
     .join("")
     .normalize("NFD")
     .replaceAll(/\p{M}/gu, "")
@@ -1152,35 +1211,46 @@ export function rowLabel(
 export interface Filter {
   param: string;
   label?: Text;
+  help?: Text;
   options?: Options;
-  /** The value the filter starts with. */
+  /** The value the filter starts with. Without the key, it starts with the default of the param. */
   initial?: unknown;
 }
 
 /**
- * The param of a filter as an input. A param that the view needs cannot be emptied. Any other
- * can, and is then not sent: the service fills in the default of the param itself.
+ * The param of a filter as an input. It is needed, and cannot be emptied, when the view needs it,
+ * and when it has a default and may not be `null`: it then always has a value.
  */
 export function filterField(
   view: ViewMeta | undefined,
   param: string,
 ): { field: FieldMeta; needed: boolean } {
-  const meta: FieldMeta =
-    view && Object.hasOwn(view.params, param) ? view.params[param]! : { type: "string" };
-  const needed = !meta.optional && meta.default === undefined;
+  const meta: FieldMeta = under(view?.params, param) ?? { type: "string" };
+  const needed = meta.default === undefined ? !meta.optional : !meta.nullable;
   return { field: { ...meta, default: undefined, optional: false, nullable: !needed }, needed };
 }
 
-/** What each filter starts with. A filter without `initial` starts empty. */
+/**
+ * What each filter starts with: its `initial`, or the default of the param, and otherwise nothing.
+ * One that is yes or no then starts as neither, and not as a switch that is off.
+ */
 export function filterFirst(
   view: ViewMeta | undefined,
   filters: readonly Filter[],
+  clock: Clock = NO_CLOCK,
 ): Record<string, First> {
   const first: Record<string, First> = {};
   for (const filter of filters) {
     const { field } = filterField(view, filter.param);
-    const value = filter.initial ?? null;
-    first[filter.param] = { value, state: toState(value, field), initial: value !== null };
+    const meta = under(view?.params, filter.param);
+    const given = Object.hasOwn(filter, "initial");
+    const value = (given ? filter.initial : meta && defaultOf(meta, clock)) ?? null;
+    const state = value === null && field.type === "bool" && !field.array ? null : undefined;
+    first[filter.param] = {
+      value,
+      state: state === undefined ? toState(value, field) : state,
+      initial: value !== null,
+    };
   }
   return first;
 }
@@ -1198,8 +1268,9 @@ export interface RowsRequest {
 
 /**
  * The request of a list: the values of the component, the filters that are set, and the order.
- * A filter that is empty is not sent. With an error, the view must not be asked: what the user
- * typed is not a value, or a param the view needs is empty.
+ * A filter that is empty is not sent, or is sent as `null` when the service would fill in a default.
+ * With an error, the view must not be asked: what the user typed is not a value. Neither must it
+ * while the list waits for the user: `waits` has the filters that need a value and have none.
  */
 export function listRequest(
   view: ViewMeta | undefined,
@@ -1210,14 +1281,15 @@ export function listRequest(
   },
   states: Record<string, unknown>,
   first: Record<string, First> = {},
-): { request: RowsRequest & { params: Row }; errors: Record<string, Mistake> } {
+): { request: RowsRequest & { params: Row }; errors: Record<string, Mistake>; waits: string[] } {
   const params: Row = { ...given.params };
   const errors: Record<string, Mistake> = {};
+  const waits: string[] = [];
   for (const { param } of given.filters) {
     const { field, needed } = filterField(view, param);
-    const from = Object.hasOwn(first, param) ? first[param] : undefined;
+    const from = under(first, param);
     // A list is asked with what is chosen, also while the user searches for something else.
-    const state = settled(states[param]);
+    const state = settled(under(states, param));
     if (untouched(state, field, from)) {
       params[param] = from!.value;
       continue;
@@ -1228,7 +1300,10 @@ export function listRequest(
       const limit = outside(sent.value, field);
       if (limit) errors[param] = limit;
       else params[param] = sent.value;
-    } else if (needed) errors[param] = "needed";
+    } else if (needed) waits.push(param);
+    else if (under(view?.params, param)?.default !== undefined) params[param] = null;
+    // What is wrong at the field is not a value either.
+    if (needed && Object.hasOwn(errors, param)) waits.push(param);
   }
   const request = {
     params,
@@ -1236,7 +1311,7 @@ export function listRequest(
     // A view that can count says how many rows there are, so that the user knows where they are.
     ...(view?.count ? { count: true as const } : {}),
   };
-  return { request, errors };
+  return { request, errors, waits };
 }
 
 // --- Order --------------------------------------------------------------------------------------
@@ -1729,8 +1804,8 @@ export function readAddress(
   screens: Record<string, { params: Record<string, string> }>,
 ): Go | null {
   const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?");
-  const screen = screens[path];
-  if (!screen || !Object.hasOwn(screens, path)) return null;
+  const screen = under(screens, path);
+  if (!screen) return null;
   const given = new URLSearchParams(query);
   const params: Record<string, unknown> = {};
   for (const [name, type] of Object.entries(screen.params)) {
@@ -1905,9 +1980,14 @@ export function fieldErrorText(error: WrongInput, field: FieldMeta | undefined, 
   return fill(format.words.ofItem, { n: error.item, text });
 }
 
-/** The stored fields that a `UniqueConflict` is about. The service names them first in `detail`. */
+/**
+ * The fields that a `UniqueConflict` is about: the ones with that rule in `errors`. A service from
+ * before vard/1 0.4.0 names them first in `detail` instead.
+ */
 export function conflictFields(error: unknown): string[] {
   if (errorCode(error) !== "UniqueConflict") return [];
+  const broken = fieldErrors(error).filter((one) => one.rule === "unique");
+  if (broken.length > 0) return broken.map((one) => one.field);
   const named = /^(\w+(?:, \w+)*): /.exec(String(at(error, "message") ?? ""))?.[1];
   return named ? named.split(", ") : [];
 }

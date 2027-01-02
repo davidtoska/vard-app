@@ -28,9 +28,21 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 - It can run while the server does, and holds at once. It never makes or changes tables.
 - Where the app runs without npm: `node gen/user.ts add ...`.
 
+## The screens
+
+`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. With the sign-in for development there is also a line above the screens, where you choose who to be.
+
+| Of `SignIn` | For |
+|---|---|
+| `client` | Makes the client of the service, with the headers that say who the page is for |
+| `words`, `signInWords` | Words in another language, or other ones: `words` as in `App`, `signInWords` for those of signing in |
+| `theme` | `"light"`, `"dark"` or `"system"`. Give `App` the same |
+
+Give `App` an `account` of your own, and the header shows that. The line above the screens then has the name and the buttons, so that nobody is left without a way out. It is the same around a page without the header of `App`.
+
 ## The next users
 
-A `User` is a row of the service, and an account is the right to sign in as it. A command of the service makes the `User`, as `user.create` does in the start app. Then somebody with a role in `managers` opens **Accounts**, at the top of the page, and chooses **Invite**. They get a link to send. Nobody but the user ever knows the password.
+A `User` is a row of the service, and an account is the right to sign in as it. A command of the service makes the `User`, as `user.create` does in the start app. Then somebody with a role in `managers` opens the menu under their own name, at the top of the page, chooses **Accounts**, and then **Invite** beside the name. They get a link to send. Nobody but the user ever knows the password.
 
 The link is a secret as long as it works. It is shown once, and only its hash is stored. Send it in a way that only the user reads.
 
@@ -165,7 +177,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 - **Two users in one browser.** All tabs share one cookie. The page says which user it is for, in the header `Vard-User`, and a request from Ada's page is refused when Bo has signed in in another tab. Give `createClient` the `headers` that `SignIn` gives, and it is done.
 - **Attempts.** 10 in 15 minutes for a login from one address, 50 for a login from all addresses, and 100 for an address. They are counted before the password is checked. Changing a password counts in the same way. Otherwise those who are signed in notice nothing.
 - **What an answer tells.** A user name that nobody has, a wrong password and a closed account give the same answer, after the same work.
-- **When a session ends**, the sign-in is shown over the screens, and what the user had typed is there afterwards. When somebody signs out, or another user signs in, the screens are gone at once.
+- **When a session ends**, the screens say so, and "Sign in" shows the sign-in in front of them. What the same user had typed is there afterwards, and so are the rows they had read, which are then asked for again. When somebody signs out, or another user signs in, the screens are gone at once.
 - **The log** gets `signed_in`, `sign_in_failed`, `sign_in_limited`, `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`, with `user_id` and `address`. Never a password, a link or a session. They are in the log of the server with everything else, and are the only lines there that say who somebody is.
 
 ### The addresses

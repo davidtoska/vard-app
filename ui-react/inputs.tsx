@@ -22,6 +22,7 @@ import {
 } from "./controls.tsx";
 import {
   at,
+  blocked,
   byShown,
   errorCode,
   errorText,
@@ -40,6 +41,7 @@ import {
   textShape,
   toState,
   type Uploaded,
+  under,
   viewField,
 } from "./core.ts";
 import { DayInput } from "./dates.tsx";
@@ -49,6 +51,29 @@ import { Picking, Tagging } from "./tags.tsx";
 export { button, type Emphasis, Icon } from "./base.tsx";
 export type { Options } from "./core.ts";
 export { focusField } from "./frame.tsx";
+
+/** What stays on the screen while it is asked again, and the error with its button does not. */
+const STAYS =
+  ".vui-list, .vui-detail, .vui-stat, .vui-choice-set, .vui-field, dialog, .vui-main, .vui-app";
+/** The keyboard waits here while something is asked again. */
+const WAITS = "data-waits";
+
+/**
+ * The button that was pressed is about to go away with its error. The keyboard waits at what is
+ * around it, unless the one who was asked has moved it, and is at the next error if there is one.
+ */
+function keepKeyboard(pressed: HTMLElement) {
+  if (document.activeElement !== pressed) return;
+  const place = pressed.closest<HTMLElement>(STAYS);
+  if (!place) return;
+  if (!place.hasAttribute("tabindex")) {
+    place.setAttribute("tabindex", "-1");
+    place.addEventListener("blur", () => place.removeAttribute("tabindex"), { once: true });
+  }
+  place.setAttribute(WAITS, "");
+  place.addEventListener("blur", () => place.removeAttribute(WAITS), { once: true });
+  place.focus({ preventScroll: true });
+}
 
 /**
  * An error, where the request was made. It shows `detail`, and never the code or the status.
@@ -67,6 +92,12 @@ export function Failure(props: {
   const { words } = useBase();
   const ui = useService();
   const code = errorCode(props.error);
+  const again = useRef<HTMLButtonElement>(null);
+  // The user tried again with the keyboard, and it failed once more: they can go on trying.
+  useEffect(() => {
+    const now = document.activeElement;
+    if (now?.hasAttribute(WAITS) && now.contains(again.current)) again.current?.focus();
+  }, [props.error]);
   return (
     <div
       className={props.size === "small" ? "vui-field-error vui-failure" : "vui-error"}
@@ -82,7 +113,16 @@ export function Failure(props: {
         </button>
       )}
       {code !== "Unauthorized" && props.onRetry && (
-        <button type="button" className={button("normal", true)} onClick={props.onRetry}>
+        <button
+          type="button"
+          ref={again}
+          className={button("normal", true)}
+          onClick={(event) => {
+            const own = event.currentTarget;
+            props.onRetry?.();
+            keepKeyboard(own);
+          }}
+        >
           {words.tryAgain}
         </button>
       )}
@@ -130,15 +170,17 @@ export const isClosed = ({ rights }: ReturnType<typeof useUi>, options: Options 
 /** The choices of an input: rows of a view, the active options of a set, or the values of an enum. */
 export function useChoices(field: FieldMeta, options: Options | undefined): Choices {
   const ui = useUi();
-  const open = isClosed(ui, options) ? undefined : options;
+  const view = options && under(ui.meta.views, options.view);
+  // A param that is `null` or unknown where the view takes none: nothing is asked, and nothing is
+  // left out of the question either.
+  const lacks = options !== undefined && blocked(view?.params ?? {}, options.params);
+  const open = isClosed(ui, options) || lacks ? undefined : options;
   const rows = useRowsToChoose(open?.view, open?.params, open?.label);
   const set = useOptions(options ? undefined : field.choice_set);
   if (options) {
     // A view the caller cannot use is never asked. To try again would be of no use.
     if (isClosed(ui, options)) return { ...NO_CHOICES, error: REFUSED };
-    const view = Object.hasOwn(ui.meta.views, options.view)
-      ? ui.meta.views[options.view]
-      : undefined;
+    if (lacks) return NO_CHOICES;
     const [first = ""] = labelFields(options.label);
     const shown = viewField(view, first)?.field;
     const all = rows.rows
@@ -159,9 +201,12 @@ export function useChoices(field: FieldMeta, options: Options | undefined): Choi
     const { loading, error, retry } = set;
     return { choices, loading, error, done: set.data !== null, more: nothing, retry };
   }
-  if (Object.hasOwn(ui.meta.types, field.type)) {
-    const values = ui.meta.types[field.type]!.values;
-    const choices = values.map((value) => ({ value, label: ui.enumLabel(field.type, value)! }));
+  const type = under(ui.meta.types, field.type);
+  if (type) {
+    const choices = type.values.map((value) => ({
+      value,
+      label: ui.enumLabel(field.type, value)!,
+    }));
     return { ...TYPED, choices };
   }
   return TYPED;
@@ -171,8 +216,8 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
   const ui = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useTheirs<unknown>(null);
-  const using = useRef(ui.client);
-  using.current = ui.client;
+  const using = useRef(ui.who);
+  using.current = ui.who;
   const [refused, setRefused] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const chosen = useRef<File | null>(null);
@@ -207,7 +252,7 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       const sent = await ui.client.files.upload(upload.command, upload.input, file);
       chosen.current = null;
       // A file is the one's who uploaded it. Someone else who is signed in by now gets none.
-      if (using.current === ui.client) onChange(sent);
+      if (using.current === ui.who) onChange(sent);
     } catch (failure) {
       setError(failure ?? new Error("failed"));
     } finally {
@@ -282,7 +327,8 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
 function One(props: InputProps & { found: Choices }) {
   const { id, field, state, onChange, disabled, found } = props;
   const ui = useUi();
-  const canBeEmpty = field.optional || field.nullable || field.default !== undefined;
+  const canBeEmpty =
+    field.nullable === true || (field.optional === true && field.default === undefined);
   const shared = {
     id,
     disabled,
@@ -328,7 +374,8 @@ function One(props: InputProps & { found: Choices }) {
     );
   }
   if (field.type === "bool") {
-    if (!field.nullable) {
+    // A filter that nobody has answered is neither yes nor no.
+    if (!field.nullable && !props.restores) {
       const { "aria-required": _, ...rest } = shared;
       return <TickInput asSwitch shared={rest} checked={state === true} onChecked={onChange} />;
     }
@@ -343,7 +390,7 @@ function One(props: InputProps & { found: Choices }) {
         choices={answers}
         value={state === true ? "true" : state === false ? "false" : ""}
         onValue={(value) => onChange(value === "" ? null : value === "true")}
-        canBeEmpty
+        canBeEmpty={canBeEmpty}
       />
     );
   }
@@ -572,6 +619,8 @@ export interface FieldProps extends Omit<InputProps, "describedBy" | "labelledBy
   note?: string;
   /** The errors come while the user types, and are read out when they do. */
   announce?: boolean;
+  /** Whether a value is needed, when the field alone does not say it. */
+  needed?: boolean;
 }
 
 /** How much of the limit of a text is used before the field says how much. */
@@ -585,7 +634,8 @@ export function countOf(text: unknown, most: number | undefined) {
 }
 
 /** An input with its label, its help and its errors, tied together for a screen reader. */
-export function Field({ label, help, errors, note, announce, ...input }: FieldProps) {
+export function Field(props: FieldProps) {
+  const { label, help, errors, note, announce, needed, ...input } = props;
   const { field } = input;
   const typed = !field.array && !input.options && !field.choice_set;
   const text = typed && ["string", "email"].includes(field.type) ? input.state : undefined;
@@ -597,7 +647,7 @@ export function Field({ label, help, errors, note, announce, ...input }: FieldPr
       errors={errors}
       note={note}
       counted={countOf(text, field.constraints?.max_len)}
-      needed={needsValue(field)}
+      needed={needed ?? needsValue(field)}
       several={field.array}
       announce={announce}
     >

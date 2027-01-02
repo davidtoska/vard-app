@@ -193,6 +193,7 @@ class ScreenWriter {
     if (typeof filter === "string") return js(filter);
     const parts = [`param: ${js(filter.param)}`];
     if (filter.label !== undefined) parts.push(`label: ${js(filter.label)}`);
+    if (filter.help !== undefined) parts.push(`help: ${js(filter.help)}`);
     if (filter.options) parts.push(this.options(filter.options));
     if (filter.initial !== undefined) parts.push(`initial: ${valueExpr(filter.initial)}`);
     return `{ ${parts.join(", ")} }`;
@@ -492,7 +493,7 @@ export function App(props: AppProps) {
  * The screen then asks for the options of the set, and only the active ones are there.
  */
 function withoutOption(doc: Doc, service: Doc): string[] {
-  const { views } = clientMeta(service) as unknown as ServiceMeta;
+  const { views } = clientMeta(service, doc.client) as unknown as ServiceMeta;
   const found = new Set<string>();
   const look = (view: string, shown: Doc[], relation?: string) => {
     const meta = relation ? relationMeta(views[view], relation) : views[view];

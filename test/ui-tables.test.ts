@@ -36,7 +36,8 @@ import {
 const uuid = { type: "uuid" };
 const text = { type: "string" };
 const km = { type: "decimal", scale: 2 };
-const count = { type: "int" };
+const count = { type: "int", total: "count" } as const;
+const sumKm = { ...km, total: "sum" } as const;
 const tripFields = { id: uuid, title: text, team: { ...text, nullable: true }, km };
 const meta: ServiceMeta = {
   types: { Season: { values: ["summer", "winter"] } },
@@ -51,14 +52,17 @@ const meta: ServiceMeta = {
     "trip.by_team": {
       entity: "Trip",
       params: {},
-      fields: { team: { ...text, nullable: true }, season: { type: "Season" }, km, trips: count },
-      totals: ["km", "trips"],
+      fields: {
+        team: { ...text, nullable: true },
+        season: { type: "Season" },
+        km: sumKm,
+        trips: count,
+      },
     },
     "trip.total": {
       entity: "Trip",
       params: { team: { type: "string", optional: true } },
-      fields: { sum_km: km, trips: count },
-      totals: ["sum_km", "trips"],
+      fields: { sum_km: sumKm, trips: count },
     },
     "user.list": {
       entity: "User",
@@ -68,8 +72,8 @@ const meta: ServiceMeta = {
         hikes: {
           kind: "many",
           entity: "Hike",
-          fields: { count, km },
-          totals: ["count", "km"],
+          fields: { count, km: sumKm },
+          single: true,
         },
         friends: { kind: "many", entity: "User", fields: { name: text } },
       },

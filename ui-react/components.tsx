@@ -67,6 +67,7 @@ import {
   type Go,
   holdsNothing,
   inputErrors,
+  isNothing,
   LONG_TEXT,
   languageName,
   listRequest,
@@ -75,7 +76,6 @@ import {
   mistakeText,
   type NavEntry,
   navItems,
-  needsValue,
   nextSort,
   type Row,
   readableName,
@@ -91,6 +91,7 @@ import {
   toState,
   typeOver,
   type Uses,
+  under,
   unsaved,
   type ViewMeta,
   withOwnScreens,
@@ -110,6 +111,7 @@ import {
   Listed,
   RightsFailure,
   ScreenChecks,
+  useClock,
   useCommandRight,
   useHolds,
   useKeepsKeyboard,
@@ -361,7 +363,7 @@ function Shell(
   const ui = useUi();
   const { rights, open, home } = ui;
   const name = ui.here.screen;
-  const Component = Object.hasOwn(screens, name) ? screens[name]!.component : undefined;
+  const Component = under(screens, name)?.component;
   const place = address(ui.here);
   // Until the service has answered what the caller can use, no screen is shown.
   const known = rights.state === "none" || rights.answer !== null;
@@ -563,6 +565,10 @@ function FilterSaid(props: {
   return null;
 }
 
+/** Some names as they are said one after the other: "From and To". */
+const listed = (names: readonly string[], language: string) =>
+  new Intl.ListFormat(language, { type: "conjunction" }).format(names);
+
 function OpenList(props: ListProps) {
   const ui = useUi();
   const id = useId();
@@ -575,8 +581,9 @@ function OpenList(props: ListProps) {
       ),
     [given],
   );
-  // A filter with `initial` is set from the first request.
-  const [first] = useState(() => filterFirst(meta, filters));
+  // A filter with `initial` is set from the first request, and so is one with a default.
+  const { clock } = useClock();
+  const [first] = useState(() => filterFirst(meta, filters, clock));
   // When the user comes back to the screen, the list is as they left it. The rows themselves are
   // asked for again: only what the user had set is remembered, and how far they had come.
   const { name } = props;
@@ -588,7 +595,10 @@ function OpenList(props: ListProps) {
     () => Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
     (now) =>
       Object.fromEntries(
-        Object.entries(now).map(([param, state]) => [param, finished(state, first[param]?.state)]),
+        Object.entries(now).map(([param, state]) => [
+          param,
+          finished(state, under(first, param)?.state),
+        ]),
       ),
   );
   const applied = useLater(states, 250);
@@ -601,9 +611,13 @@ function OpenList(props: ListProps) {
     [chosen, JSON.stringify(props.sort)],
   );
   const asked = { params: props.params, filters, sort };
-  const { request, errors } = listRequest(meta, asked, applied, first);
-  // What the user typed is not a value, or a param the view needs is empty: the view is not asked.
-  const stopped = Object.keys(errors).length > 0;
+  const { request, errors, waits } = listRequest(meta, asked, applied, first);
+  // A value the screen gives is missing. No choice would help, so the list has no rows.
+  const lacks = blocked(meta?.params ?? {}, props.params);
+  // What the user typed is not a value, or the list waits for one: the view is not asked.
+  const stopped = lacks || waits.length > 0 || Object.keys(errors).length > 0;
+  // A list that waits from the start has its filters in the page on a narrow screen too.
+  const [inPage] = useState(() => waits.length > 0);
   const rows = useRows(props.view, request, stopped, before);
 
   const count = rows.rows.length;
@@ -614,7 +628,15 @@ function OpenList(props: ListProps) {
   const waiting = rows.state === "waiting" || rows.asking;
   // A filter that chooses among rows the caller cannot read is not shown. What it starts with
   // still applies. One that stops the list is shown, with why.
-  const shown = filters.filter((filter) => !isClosed(ui, filter.options) || errors[filter.param]);
+  const errorOf = (param: string) => under(errors, param);
+  const shown = filters.filter(
+    ({ param, options }) => !isClosed(ui, options) || errorOf(param) || waits.includes(param),
+  );
+  const labelOf = ({ param, label }: Filter) => (label ? ui.t(label) : readableName(param));
+  /** What the user must choose first, as far as it can be chosen. */
+  const toChoose = lacks
+    ? []
+    : filters.filter(({ param, options }) => waits.includes(param) && !isClosed(ui, options));
   // What the filters are set to, as the user reads it.
   const [said, setSaid] = useState<Record<string, string>>({});
   const say = useCallback(
@@ -632,31 +654,34 @@ function OpenList(props: ListProps) {
     <Titled id={`${id}--title`} title={props.title} className="vui-list" busy={!stopped && waiting}>
       {shown.length > 0 && (
         <FilterBar
-          set={shown.flatMap(({ param, label }) => {
-            const value = said[param];
-            if (!value || errors[param]) return [];
-            const name = label ? ui.t(label) : readableName(param);
-            return [{ key: param, label: name, value, onRemove: () => empty([param]) }];
+          inPage={inPage}
+          set={shown.flatMap((filter) => {
+            const { param } = filter;
+            const value = under(said, param);
+            if (!value || errorOf(param)) return [];
+            const onRemove = () => empty([param]);
+            return [{ key: param, label: labelOf(filter), value, onRemove }];
           })}
           onClear={() => empty(shown.map(({ param }) => param))}
-          wrong={shown.some(({ param }) => errors[param])}
+          wrong={shown.some(({ param }) => errorOf(param))}
         >
           {shown.map((filter) => {
-            const error = errors[filter.param];
+            const error = errorOf(filter.param);
+            const { field, needed } = filterField(meta, filter.param);
             return (
               <Field
                 key={filter.param}
                 id={`${id}-${filter.param}`}
-                label={filter.label ? ui.t(filter.label) : readableName(filter.param)}
-                field={filterField(meta, filter.param).field}
-                state={states[filter.param]}
+                label={labelOf(filter)}
+                help={filter.help === undefined ? undefined : ui.t(filter.help)}
+                field={field}
+                needed={needed}
+                state={under(states, filter.param)}
                 onChange={(state) => setStates((now) => ({ ...now, [filter.param]: state }))}
                 options={filter.options}
                 lines="one"
                 restores
-                errors={
-                  error ? [mistakeText(error, ui, filterField(meta, filter.param).field)] : []
-                }
+                errors={error ? [mistakeText(error, ui, field)] : []}
                 announce
               />
             );
@@ -668,10 +693,16 @@ function OpenList(props: ListProps) {
           key={filter.param}
           filter={filter}
           meta={meta}
-          state={applied[filter.param]}
+          state={under(applied, filter.param)}
           onSaid={say}
         />
       ))}
+      {toChoose.length > 0 && (
+        <p className="vui-empty" role="status">
+          {fill(ui.words.chooseToSee, { names: listed(toChoose.map(labelOf), ui.language) })}
+        </p>
+      )}
+      {lacks && <p className="vui-empty">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>}
       {!stopped && (
         <ViewRows
           rows={rows}
@@ -727,6 +758,7 @@ function RelatedRows({
   const id = useId();
   const found = at(row, table.relation);
   const rows = Array.isArray(found) ? (found as Row[]) : [];
+  const most = under(view?.include, table.relation)?.limit;
   return (
     <section className="vui-related" aria-labelledby={table.title ? id : undefined}>
       {table.title && <Heading id={id}>{ui.t(table.title)}</Heading>}
@@ -741,6 +773,11 @@ function RelatedRows({
           rows={rows}
           labelledBy={table.title ? id : undefined}
         />
+      )}
+      {most !== undefined && rows.length >= most && (
+        <p className="vui-muted">
+          {fill(ui.words.mayBeMore, { n: new Intl.NumberFormat(ui.language).format(rows.length) })}
+        </p>
       )}
     </section>
   );
@@ -765,7 +802,8 @@ function OpenDetail(props: DetailProps) {
   const scope = useId();
   const ui = useUi();
   const meta = useView(props.view);
-  const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 });
+  const lacks = blocked(meta?.params ?? {}, props.params);
+  const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 }, lacks);
   const row = rows.rows[0];
   const failed = rows.error !== null;
   const around = useAround(rows);
@@ -776,7 +814,7 @@ function OpenDetail(props: DetailProps) {
     if (round > 1) rights.again(scope);
   }, [rights, round, scope]);
   const box = { id: `${scope}--title`, title: props.title, className: "vui-detail" };
-  if (rows.state === "waiting") {
+  if (rows.state === "waiting" && !lacks) {
     return (
       <Titled {...box} busy>
         <Waiting quiet />
@@ -881,14 +919,13 @@ export const Form = /* @__PURE__ */ isPart(
     // have two hyphens, so that an input may be called "title" too.
     const id = useId();
     const folded = useContext(InRow);
-    const known = Object.hasOwn(ui.meta.commands, props.command);
-    const inputs = known ? ui.meta.commands[props.command]!.input : {};
-    const fieldOf = (name: string): FieldMeta =>
-      Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
+    const inputs = under(ui.meta.commands, props.command)?.input ?? {};
+    const fieldOf = (name: string): FieldMeta => under(inputs, name) ?? { type: "string" };
+    const { clock, again: startClock } = useClock();
     // Only what the user has changed is kept. Everything else is read from the row each time, so a
     // form shows, and sends, what the row is now, until the user types in that very field.
     const first: Record<string, First> = Object.fromEntries(
-      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
+      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field, clock)]),
     );
     const [typed, setTyped] = useState<Record<string, Typed>>({});
     const states = shownStates(first, typed);
@@ -912,6 +949,7 @@ export const Form = /* @__PURE__ */ isPart(
     const running = useCommand(props.command, { name, where }, props.after, (here) => {
       const kept = afterSave(typed, sent.current?.states ?? {}, first);
       setTyped(kept);
+      startClock();
       given.current = {};
       if (Object.keys(kept).length > 0 || !here) return;
       // The dialog closes, and gives the keyboard back to the button that opened it.
@@ -947,7 +985,9 @@ export const Form = /* @__PURE__ */ isPart(
     const fields = props.fields.filter((given) => {
       if (!isClosed(ui, given.options)) return true;
       const field = fieldOf(given.input);
-      return needsValue(field) || (first[given.input]!.hidden && field.default !== undefined);
+      const from = first[given.input]!;
+      if (field.default === undefined) return !field.optional;
+      return from.initial && (from.hidden || (from.value === null && !field.nullable));
     });
     const shownInputs = new Set(fields.map((f) => f.input));
     const others = invalid.filter((e) => !shownInputs.has(e.field));
@@ -963,10 +1003,23 @@ export const Form = /* @__PURE__ */ isPart(
         : invalid
             .filter((e) => e.field === input)
             .map((e) => fieldErrorText(e, fieldOf(input), ui));
-      const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
+      const mistake = under(mistakes, input);
       return mistake ? [...messages, mistakeText(mistake, ui, fieldOf(input))] : messages;
     };
     const stuck = blocked(inputs, props.values);
+    /** What is sent: the fields, and of those that are not shown only what the screen gave them. */
+    const bodyOf = () => {
+      const values = { ...props.values };
+      const held = { ...states };
+      for (const { input } of props.fields) {
+        if (shownInputs.has(input)) continue;
+        const { initial, hidden, value } = first[input]!;
+        if (initial && !hidden && value !== null) continue;
+        delete held[input];
+        if (initial && !hidden && fieldOf(input).nullable) values[input] = null;
+      }
+      return commandBody(inputs, values, held, first);
+    };
 
     // The keyboard is moved to the first field with an error: after a check here, and after the
     // answer of the service.
@@ -982,7 +1035,7 @@ export const Form = /* @__PURE__ */ isPart(
     const send = (agreed = false) => {
       // Nothing is sent while a file is on its way, or while the request before runs.
       if (running.busy || uploading > 0 || stuck) return;
-      const { body, errors } = commandBody(inputs, props.values, states, first);
+      const { body, errors } = bodyOf();
       setMistakes(errors);
       setChecked((n) => n + 1);
       if (Object.keys(errors).length > 0) return;
@@ -999,7 +1052,7 @@ export const Form = /* @__PURE__ */ isPart(
     // one way left, the button of the form, which sends what the fields say.
     const again = () => {
       if (running.error === null || uploading > 0 || !sent.current) return undefined;
-      const { body, errors } = commandBody(inputs, props.values, states, first);
+      const { body, errors } = bodyOf();
       if (Object.keys(errors).length > 0 || JSON.stringify(body) !== sent.current.body) {
         return undefined;
       }
@@ -1048,8 +1101,11 @@ export const Form = /* @__PURE__ */ isPart(
     const noteOf = (input: string) => {
       const from = first[input];
       if (from?.hidden && !Object.hasOwn(typed, input)) return ui.words.unseen;
-      if (!from || !changedUnder(typed[input], from)) return undefined;
       const field = fieldOf(input);
+      if (field.type === "file" && !field.optional && field.nullable && isNothing(states[input])) {
+        return ui.words.fileGoes;
+      }
+      if (!from || !changedUnder(under(typed, input), from)) return undefined;
       const options = props.fields.find((f) => f.input === input)?.options;
       // An id says nothing to the user.
       if (options || field.choice_set) return ui.words.changedToo;
@@ -1069,6 +1125,7 @@ export const Form = /* @__PURE__ */ isPart(
       <>
         <form
           className="vui-form"
+          data-guarded
           onSubmit={submit}
           noValidate
           aria-busy={running.busy || queued !== null || undefined}
@@ -1214,8 +1271,7 @@ export const Action = /* @__PURE__ */ isPart(
     const id = useId();
     const folded = useContext(InRow);
     const row = useContext(RowName);
-    const known = Object.hasOwn(ui.meta.commands, props.command);
-    const inputs = known ? ui.meta.commands[props.command]!.input : {};
+    const inputs = under(ui.meta.commands, props.command)?.input ?? {};
     const [asking, setAsking] = useTheirs(false);
     const main = useRef<HTMLButtonElement>(null);
     useKeepsKeyboard(main, offers);
