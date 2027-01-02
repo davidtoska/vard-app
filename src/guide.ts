@@ -70,7 +70,7 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
-In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A command that is not done within 30 seconds is rolled back, unless \`handlerTimeoutMs\` in \`src/main.ts\` says otherwise. Await everything a handler starts: \`ctx\` throws once the command has ended. Never call \`vard.system\` or \`vard.call\` from a handler or a port: they throw there. A file in an input is the id that the upload answered with.
+In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A command that is not done within 30 seconds is rolled back, unless \`handlerTimeoutMs\` in \`src/main.ts\` says otherwise. Await everything a handler starts: \`ctx\` throws once the command has ended, and the caller is not told. An error that nobody awaits would end the server for everyone, so \`src/main.ts\` catches it with \`process.on("unhandledRejection", ...)\` and writes \`unhandled_rejection\`: keep that, and add it to a \`src/main.ts\` that lacks it. Never call \`vard.system\` or \`vard.call\` from a handler or a port: they throw there. A file in an input is the id that the upload answered with.
 
 ## Signing in, and calling the service
 

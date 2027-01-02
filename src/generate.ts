@@ -1067,6 +1067,11 @@ const vard = createApp({
 
 ${setUp}
 
+// Work that a handler, a port or onEvent started without an await may fail when nobody waits for
+// it. Node.js would then end the server for everyone, so it is written here instead. Find the
+// await that is missing: nobody else is told that the work failed.
+process.on("unhandledRejection", (error) => console.error("[vard] unhandled_rejection", error));
+
 const server = new Hono();
 server.get("/health", (c) => c.json({ ok: true, service: "${id}" }));
 ${devHint}// Everything under /api is answered by the service, an address it does not have too.
