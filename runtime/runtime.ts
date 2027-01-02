@@ -2,8 +2,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
-import { type Caller, compile, createCtx } from "./conditions.ts";
+import { type Migrations, NO_MIGRATIONS } from "./changes.ts";
+import { brokenRules, type Caller } from "./conditions.ts";
 import { dates } from "./dates.ts";
+import { type LogEntry, outsideRequest, requestContext } from "./log.ts";
 import {
   explain,
   GONE_OR_IN_USE,
@@ -15,7 +17,8 @@ import {
   TAKEN,
   TAKEN_FIELD,
 } from "./messages.ts";
-import { busyTimeout, fromDb, prepareDatabase, q, toDb } from "./schema.ts";
+import { generationOf, migrateDatabase, migratedText } from "./migrate.ts";
+import { busyTimeout, databaseFile, fromDb, isBusy, productionSince, q, toDb } from "./schema.ts";
 import {
   type Doc,
   defaultOf,
@@ -24,27 +27,14 @@ import {
   fieldError,
   own,
   ownMethod,
-  type Problem,
+  Problem,
   RowProblem,
+  shown,
   UNKNOWN_TYPE,
   uuidv7,
 } from "./util.ts";
 
-export interface LogEntry {
-  level: "info" | "error";
-  /**
-   * `internal_error`, `not_found`, `event_delivery_failed`, `scheduled_run_failed`,
-   * `late_use` when a handler uses its `ctx` after the command has ended, and
-   * `unknown_caller` when what `authenticate` gave names no client, role or user of the service.
-   * `invariant_broken` and `row_refused` are information: a row broke a rule, and `reason` names
-   * the invariant or the fields. The caller is only told of the inputs they sent.
-   */
-  event: string;
-  operation?: string;
-  /** Why, for the developer. Never sent to the caller. */
-  reason?: string;
-  error?: unknown;
-}
+export type { LogEntry } from "./log.ts";
 
 export interface StoredEvent {
   seq: number;
@@ -84,6 +74,8 @@ export interface RuntimeOptions {
    * answered as an InternalError. Default: 30000. `Infinity` turns it off.
    */
   handlerTimeoutMs?: number;
+  /** What is in migrations/ of the app. `readMigrations` reads it. */
+  migrations?: Migrations;
 }
 
 /** How long to wait, in milliseconds, before an event that failed is delivered again. */
@@ -109,6 +101,15 @@ export interface Runtime extends RuntimeOptions {
    * Nothing may be stored before the write that has to wait: the work is done from its start again.
    */
   whenFree<T>(work: () => T, waitMs?: number): Promise<T>;
+  /**
+   * Runs the work in one transaction, which is rolled back when it throws: `write` holds the
+   * lock from the start, and `read` sees the database as it was when it started. Only inside
+   * `exclusive`. When somebody has changed the tables since the server started, nothing is run.
+   * `waitMs` is for the lock, as in `whenFree`.
+   */
+  transaction<T>(kind: "read" | "write", work: () => T | Promise<T>, waitMs?: number): Promise<T>;
+  /** Whether the tables are still those that the server started on. */
+  databaseFits(): boolean;
   /** Throws inside the work of `exclusive`, where waiting for more of it would never end. */
   refuseInside(): void;
   files: {
@@ -116,12 +117,27 @@ export interface Runtime extends RuntimeOptions {
     info(id: string | null): FileInfo | null;
   };
   options: { get(id: string): Row | undefined };
-  /** Delivers what is waiting, without waiting for it. Called when no command has unsaved changes. */
-  deliverEvents(): void;
+  /**
+   * Delivers what is waiting, in order. Done when it is delivered, or when one of them failed: that
+   * one is tried again later by itself. Inside `exclusive` it must not be waited for.
+   */
+  deliverEvents(): Promise<void>;
+  /**
+   * Adds work that goes on by itself, such as jobs at their times. `end` starts no more of it, and
+   * is done when what runs is.
+   */
+  addWork(end: () => Promise<void>): void;
+  /**
+   * Nothing more is begun by the service itself: no event is delivered and no job is run. Done
+   * when what runs is. For the one who stops a server.
+   */
+  endWork(): Promise<void>;
 }
 
-/** Another process is writing. The digits above the last byte say why. */
-export const isBusy = (err: any) => typeof err?.errcode === "number" && (err.errcode & 0xff) === 5;
+/** What is asked of a service whose tables are another version's now. */
+export const isChanged = (err: unknown): boolean =>
+  err instanceof Problem && err.code === "DatabaseChanged";
+
 /** How much longer than one handler a write waits, in milliseconds: others may be before it. */
 const EXTRA_WAIT = 10_000;
 const BETWEEN_TRIES = 5;
@@ -170,7 +186,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       );
     }
   }
-  prepareDatabase(db, doc);
+  const started = migrateDatabase(db, doc, { migrations: options.migrations ?? NO_MIGRATIONS });
   const timeout = busyTimeout(db);
   const prepared = preparer(db);
   // A port that is missing is found now, and not by the first caller of a command that uses it.
@@ -178,7 +194,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     for (const method of Object.keys(def.methods ?? {})) {
       if (!ownMethod(options.ports?.[port], method)) {
         throw new Error(
-          `The port ${port}.${method} is not set up. Give it to createApp: ports: { ${port}: { ${method}(input) { ... } } }.`,
+          `The port ${port}.${method} is not set up. Give it to the app in src/main.ts: ports: { ${port}: { ${method}(input) { ... } } }.`,
         );
       }
     }
@@ -187,9 +203,20 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   if (!(handlerTimeoutMs > 0)) {
     throw new Error("handlerTimeoutMs must be more than 0. Infinity turns the time limit off.");
   }
+  // Said once, so that a later start writes nothing, and waits for nobody who does.
+  if (process.env.NODE_ENV === "production" && databaseFile(db) && !productionSince(db)) {
+    db.prepare(`INSERT OR IGNORE INTO "_vard_meta" VALUES ('production_since', ?)`).run(
+      new Date().toISOString(),
+    );
+  }
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
-  let delivering = false;
+  /** The delivery that is going on, and whether something was stored since it looked. */
+  let delivery: Promise<void> | undefined;
+  let deliverAgain = false;
+  const ends: (() => Promise<void>)[] = [];
+  let ended: Promise<void> | undefined;
+  let changeSaid = false;
   /** The next attempt, while one is planned. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let wait = FIRST_WAIT;
@@ -202,12 +229,16 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     options.log ??
     ((entry: LogEntry) => {
       if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
+      else if (entry.event === "database_migrated") console.log(entry.reason);
     });
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
     // Nothing waits for the log, so it may use the service, also when a handler is running.
-    log: (entry) => turns.run(undefined, () => log(entry)),
+    log: (entry) => {
+      const request = requestContext()?.id;
+      turns.run(undefined, () => log(request === undefined ? entry : { ...entry, request }));
+    },
     handlerTimeoutMs,
     // Times are compared as texts, so a clock that gives another form would answer wrong.
     now: () => {
@@ -215,7 +246,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       const time = parseValue({ type: "timestamp" }, given);
       if (!time.ok) {
         throw new Error(
-          `The clock "now" gave ${JSON.stringify(given)}. It must give a time with a zone, such as "2027-03-01T09:00:00.000Z".`,
+          `The clock "now" gave ${shown(given)}. It must give a time with a zone, such as "2027-03-01T09:00:00.000Z".`,
         );
       }
       return time.value as string;
@@ -257,6 +288,23 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         await new Promise((done) => setTimeout(done, BETWEEN_TRIES));
       }
     },
+    async transaction(kind, work, waitMs) {
+      if (kind === "read") db.exec("BEGIN");
+      // IMMEDIATE takes the write lock now, so nothing can change before the end.
+      else await rt.whenFree(() => db.exec("BEGIN IMMEDIATE"), waitMs);
+      try {
+        // Compared inside the transaction, so that nothing can come between this and the work.
+        if (!rt.databaseFits()) throw databaseChanged();
+        const result = work();
+        const done = result instanceof Promise ? await result : result;
+        db.exec("COMMIT");
+        return done;
+      } catch (err) {
+        if (db.isOpen && db.isTransaction) db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+    databaseFits: () => generationOf(db) === started.generation,
     refuseInside() {
       if (!turns.getStore()?.running) return;
       throw new Error(
@@ -285,11 +333,22 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       },
     },
     deliverEvents() {
-      if (!rt.onEvent || delivering || !db.isOpen) return;
-      delivering = true;
+      if (!rt.onEvent || ended || !db.isOpen) return Promise.resolve();
       tried = true;
-      // onEvent is outside the turn of the command, so it may use the service.
-      void turns.run(undefined, deliver);
+      // One that is stored while the last one is delivered is not left behind.
+      deliverAgain = true;
+      // onEvent is outside the turn and the request that started this, so it may use the service.
+      delivery ??= turns.run(undefined, () => outsideRequest(deliver));
+      return delivery;
+    },
+    addWork(end) {
+      ends.push(end);
+      if (ended) void end();
+    },
+    endWork() {
+      clearTimeout(retry);
+      ended ??= Promise.all([delivery, ...ends.map((end) => end())]).then(() => {});
+      return ended;
     },
   };
 
@@ -298,35 +357,39 @@ export function createRuntime(options: RuntimeOptions): Runtime {
    * since the event of a running command may still be rolled back.
    */
   const undelivered = () => {
+    if (ended) return undefined;
     const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
-    const e = rt.get(sql);
-    // Said here, and not after an await: the next command may store an event before that.
-    if (!e) delivering = false;
-    return e;
+    return rt.get(sql);
   };
   async function deliver() {
     try {
-      let e = undelivered();
-      while (e) {
-        const { seq, name, payload, created_at } = e;
-        await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
-        clearTimeout(retry);
-        retry = undefined;
-        wait = FIRST_WAIT;
-        e = await rt.exclusive(async () => {
+      while (deliverAgain) {
+        deliverAgain = false;
+        let e = await rt.exclusive(() => rt.transaction("read", undelivered));
+        while (e) {
+          const { seq, name, payload, created_at } = e;
+          await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
+          clearTimeout(retry);
+          retry = undefined;
+          wait = FIRST_WAIT;
           const sql = `UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`;
-          await rt.whenFree(() => rt.run(sql, { at: new Date().toISOString(), seq }));
-          return undelivered();
-        });
+          const mark = () => {
+            rt.run(sql, { at: new Date().toISOString(), seq });
+            return undelivered();
+          };
+          e = await rt.exclusive(() => rt.transaction("write", mark));
+        }
       }
+      // Said here, and not after an await: a command may store an event before that.
+      delivery = undefined;
     } catch (error) {
-      delivering = false;
-      // The application has stopped. The event is delivered when it starts again.
-      if (!db.isOpen) return;
+      delivery = undefined;
+      // The application has stopped, or must. The event is delivered when it starts again.
+      if (!db.isOpen || isChanged(error)) return;
       rt.log({ level: "error", event: "event_delivery_failed", error });
       // A command that tried before the planned attempt does not move it, and the wait is not
       // longer for it: otherwise a busy second would put the next attempt minutes away.
-      if (retry) return;
+      if (retry || ended) return;
       deliverLater(wait);
       wait = Math.min(wait * 2, LONGEST_WAIT);
     }
@@ -334,17 +397,33 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   function deliverLater(ms: number) {
     retry = setTimeout(() => {
       retry = undefined;
-      void rt.exclusive(() => rt.deliverEvents());
+      void rt.deliverEvents();
     }, ms);
     // A process that is done does not stay for this.
     retry.unref();
   }
+  function databaseChanged(): Problem {
+    if (!changeSaid) {
+      changeSaid = true;
+      rt.log({
+        level: "error",
+        event: "database_changed",
+        reason:
+          "The tables were changed while this server was running, so it answers nothing more. Start it again.",
+      });
+    }
+    return new Problem(503, "DatabaseChanged", "The service is being changed. Try again soon.");
+  }
+  if (databaseFile(db) && (started.kind === "changed" || started.kind === "adopted")) {
+    rt.log({
+      level: "info",
+      event: "database_migrated",
+      reason: migratedText(databaseFile(db), started),
+    });
+  }
   // What an earlier run did not deliver. Not at once: onEvent may use the app that is being made.
   // When a command has come first, all that waits was tried after it, and this is not one more try.
-  if (rt.onEvent) {
-    const first = () => tried || rt.deliverEvents();
-    setTimeout(() => void rt.exclusive(first), 0).unref();
-  }
+  if (rt.onEvent) setTimeout(() => void (tried || rt.deliverEvents()), 0).unref();
   return rt;
 }
 
@@ -522,18 +601,12 @@ function looseReferences(rt: Runtime, entity: string, row: Row): string[] {
 }
 
 function checkInvariants(rt: Runtime, entity: string, id: string): void {
-  const invariants = Object.entries<any>(rt.doc.entities[entity].invariants ?? {});
-  if (invariants.length === 0) return;
-  const c = createCtx(rt.doc, { actor: { id: null, role: null, kind: "" }, client: "", now: "" });
-  const scope = { known: {}, rows: { row: { alias: "t0", entity } } };
-  const columns = invariants.map(([name, condition]) => {
-    const out = compile(c, condition, scope, "raw");
-    const broken = out.k === "sql" ? `(${out.sql} IS FALSE)` : out.v === false ? "1" : "0";
-    return `${broken} AS ${q(name)}`;
-  });
-  const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${c.binder.bind(id)}`;
-  const row = rt.get(sql, c.binder.params) ?? {};
-  for (const [name] of invariants) {
+  const { rules, binder } = brokenRules(rt.doc, entity);
+  if (rules.length === 0) return;
+  const columns = rules.map(({ name, sql }) => `${sql} AS ${q(name)}`);
+  const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${binder.bind(id)}`;
+  const row = rt.get(sql, binder.params) ?? {};
+  for (const { name } of rules) {
     if (!own(row, name)) continue;
     // The rule can be about a field that the caller cannot read, so only the developer gets its name.
     const reason = `The invariant ${name} of ${entity} does not hold.`;

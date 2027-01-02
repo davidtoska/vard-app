@@ -361,3 +361,20 @@ const isYes = (out: Out): boolean => {
   if (out.k === "sql") throw new Error("This can only be answered with the database.");
   return out.v === true;
 };
+
+/**
+ * The invariants of an entity as columns that are 1 for a row that breaks one. Unknown does not
+ * break it. The row has the alias `t0`.
+ */
+export function brokenRules(doc: Doc, entity: string, names?: string[]) {
+  const c = createCtx(doc, { actor: { id: null, role: null, kind: "" }, client: "", now: "" });
+  const scope = { known: {}, rows: { row: { alias: "t0", entity } } };
+  const rules = Object.entries<any>(doc.entities[entity].invariants ?? {})
+    .filter(([name]) => !names || names.includes(name))
+    .map(([name, condition]) => {
+      const out = compile(c, condition, scope, "raw");
+      const sql = out.k === "sql" ? `(${out.sql} IS FALSE)` : out.v === false ? "1" : "0";
+      return { name, sql };
+    });
+  return { rules, binder: c.binder };
+}

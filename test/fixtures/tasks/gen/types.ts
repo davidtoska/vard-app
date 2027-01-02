@@ -232,7 +232,7 @@ export interface ViewPage<V extends keyof Views> {
 // --- Events and ports -------------------------------------------------------
 
 export interface Events {}
-/** The outside services that commands call. Give them to createApp. A file in an input is an id, and `files.read` gives its content. */
+/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
 /** The ports as they are called: with the input only. */
 export type PortCalls = {
@@ -550,7 +550,8 @@ export type ErrorCode =
   | "UnsupportedMediaType"
   | "ValidationError"
   | "VersionConflict"
-  | "PayloadTooLarge";
+  | "PayloadTooLarge"
+  | "DatabaseChanged";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

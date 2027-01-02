@@ -37,6 +37,8 @@ export class Problem extends Error {
   code: string;
   detail: string;
   errors: FieldError[] | undefined;
+  /** Headers that the answer has besides its own, such as `Retry-After`. */
+  headers: Record<string, string> | undefined;
   /** `detail` is for the user, and `message` for the developer, when it says more. */
   constructor(
     status: number,
@@ -44,12 +46,14 @@ export class Problem extends Error {
     detail: string,
     errors?: FieldError[],
     message = detail,
+    headers?: Record<string, string>,
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.errors = errors;
+    this.headers = headers;
   }
 }
 
@@ -198,6 +202,17 @@ export function canonicalJson(v: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
 }
 
+/**
+ * A value in a message for the developer. In production the log must not have what people wrote,
+ * so it is only described there.
+ */
+export function shown(value: unknown): string {
+  if (process.env.NODE_ENV !== "production") return JSON.stringify(value) ?? "nothing";
+  if (typeof value === "string") return `a text of ${Array.from(value).length} characters`;
+  if (value === null || value === undefined) return "nothing";
+  return Array.isArray(value) ? "a list" : `a value of the type ${typeof value}`;
+}
+
 let lastMs = 0n;
 let counter = 0;
 
@@ -269,3 +284,7 @@ export function lowerCase(text: string): string {
   if (!/[\u03a3\u0130]/.test(text)) return text.toLowerCase();
   return text.replaceAll("\u03a3", "\u03c3").replaceAll("\u0130", "i").toLowerCase();
 }
+
+/** A client that people sign in through: not one for a service, an AI agent or for nobody. */
+export const isForPeople = (client: any): boolean =>
+  client?.auth !== "none" && client?.actor_kind === "user";

@@ -4,7 +4,7 @@ export const appGuide = (name: string) => `# ${name}
 
 An application made with [vard-app](https://github.com/davidtoska/vard-app): a Node.js server on SQLite, and screens in React. You write in four places, and a command makes everything else.
 
-The app starts as a small one that runs: notes that belong to the one who wrote them. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
+The app starts as a small one that runs: notes that belong to the one who wrote them, users with a role, and a real sign-in. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
 
 ## The commands
 
@@ -14,14 +14,22 @@ Every command is a script in \`package.json\`.
 |---|---|
 | \`npm run gen\` | Checks the service and the screens, and writes everything generated. Run it after a change in \`service.vard.ts\` or \`interface.vard-ui.ts\` |
 | \`npm run check\` | Fails when a generated file is not up to date, and runs the types and the tests. Run it before you say that something is done |
-| \`npm run approve\` | Shows what nobody has approved yet: who may see or do more than before. See the rules at the end |
+| \`npm run approve\` | Shows what nobody has approved yet: who may see or do more, and what becomes of stored rows. See "Before others use the app" |
 | \`npm test\` | Only the tests. \`npm run test:watch\` runs them again when a file changes |
 | \`npm run typecheck\` | Only the types. It names every place that does not fit, when \`gen\` says too little |
-| \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. It prints a line to paste into the sign-in |
+| \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. At the top of the page you choose who to be, without a password |
 | \`npm run dev:api\`, \`npm run dev:web\` | The two halves of \`dev\`, each alone |
 | \`npm run build\` | Builds the screens to \`dist/web\`, where the server serves them |
-| \`npm start\` | The server as it runs for real: it lets nobody in until \`src/auth.ts\` is written |
+| \`npm start\` | The server as it runs for real: people sign in with a password |
+| \`npm run user\` | Who can sign in: \`npm run user add ada@example.com role=admin name=Ada\` makes the first administrator, and prints a link where Ada chooses a password. Also \`invite\`, \`link\` for a forgotten password, \`close\`, \`sign-out\` and \`list\` |
 | \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
+| \`npm run production\` | Whether the app is ready for others to use: looks at the code, tries the app in production mode on an empty database, and names everything that is not ready |
+| \`npm run db:create\` | Where the app runs: makes its database, the first time |
+| \`npm run backup\`, \`npm run restore\` | A backup while the server runs, and putting one back: \`node gen/ops.ts restore <backup>\` says what would happen, and how to go on |
+| \`npm run release\` | Says that the service as it is now is the one in use. Run it when the app is first put into use, and for each version after that |
+| \`npm run migration\` | For a service in use, with a name after it: drafts what the stored rows become, after a change that could lose something or needs a value |
+| \`npm run db:try\` | Does that to a copy of the database, and says what happened. It changes nothing |
+| \`npm run db:migrate\` | Does it to the database, after a backup. Stop the server first |
 
 ## The files
 
@@ -32,16 +40,18 @@ test/                      4  tests of the commands and of who sees what
 interface.vard-ui.ts       5  the screens
 web/styles.css             8  the look
 
-src/auth.ts                   who is calling: signing in is yours to write
-src/main.ts                   the server: the port, the database, the first user, events
+src/auth.ts                   who may sign in, and who may invite others
+src/main.ts                   what the server is given: users to try with, events, addresses of your own
+src/config.ts                 what the app needs from outside, such as the key of a mail service
 src/ports.ts                  what the commands call outside the service, when the service has ports
+migrations/                   what the stored rows become when a service in use changes. Commit it
 src/lib/                      code that several handlers share. Make it when you need it
 web/App.tsx, web/main.tsx     the start of the screens
-web/dev-sign-in.tsx           the sign-in for development: choose who to be, at the top of the page
 
 vard.json, service.ts, vard-ui.json, gen/      generated. Never edit them
 vard-review.json                               what a person has approved, and what waits. Never edit it
 data/, dist/                                   the database for development, and the built screens
+Dockerfile, .github/workflows/ci.yml           how the app is run for real, and checked at each change
 \`\`\`
 
 The numbers are the steps you write, in the order you write them. \`npm run gen\` does the steps between. A file outside \`gen/\` that vard-app wrote is written once, and is yours from then on: the start files, and a draft of each new handler with a first test.
@@ -58,6 +68,7 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 ## Changing the small app into yours
 
 - Write your entities, views and commands in \`service.vard.ts\`, and \`npm run gen\`. Each new command gets a draft of its handler and a first test, marked \`todo\`.
+- Keep the \`User\` with its \`role\`, and \`user.create\` and \`user.setRole\`: signing in needs to know the role. A new role goes in \`UserRole\` and in \`roles\`.
 - Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
 - \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.
 
@@ -65,10 +76,9 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 
 - The service: \`node_modules/vard-spec/docs/guide.md\`.
 - A handler: the type of each is in \`gen/types.ts\`, and says what the command may read and write. \`ctx.fail("Code", "text")\` ends it with an error the service has declared for it.
-- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. Test each command, and for each rule of access both one who may and one who may not.
+- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. \`as\` says who is calling. A test of signing in gives \`createTestApp({ authenticate })\`, and uses \`account\` and \`visitor\`: see \`test/sign-in.test.ts\`. Test each command, and for each rule of access both one who may and one who may not.
 - The screens: \`node_modules/vard-ui-spec/docs/guide.md\`.
 - The look: the values at the top of \`gen/ui/lib/ui.css\`, which \`web/styles.css\` gives other values.
-- A service that is in use: \`node_modules/vard-app/docs/changing-a-service.md\`, before a change that touches rows that are stored.
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
@@ -100,7 +110,7 @@ An error with a \`when\` is right for a button that should not be there, such as
 
 In a test, \`await ada.can("invoice.send", { invoice_id })\` says whether the command would be let through to the handler, and \`ok(await ada.view("..."))\` gives the totals as this caller sees them.
 
-In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A command that is not done within 30 seconds is rolled back, unless \`handlerTimeoutMs\` in \`src/main.ts\` says otherwise. Await everything a handler starts: \`ctx\` throws once the command has ended, and the caller is not told. An error that nobody awaits would end the server for everyone, so \`src/main.ts\` catches it with \`process.on("unhandledRejection", ...)\` and writes \`unhandled_rejection\`: keep that, and add it to a \`src/main.ts\` that lacks it. Never call \`vard.system\`, \`vard.run\`, \`vard.schedule\` or \`vard.call\` from a handler or a port: they throw there. A file in an input is the id that the upload answered with.
+In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. Every call that gives a promise has \`await\` before it: \`ctx\` throws once the command has ended, the log has \`uncaught\`, and the caller is not told. A command that is not done within 30 seconds is rolled back, unless \`handlerTimeoutMs\` in \`src/main.ts\` says otherwise. Never call \`vard.system\`, \`vard.run\`, \`vard.schedule\` or \`vard.call\` from a handler or a port: they throw there. A file in an input is the id that the upload answered with.
 
 \`find\`, \`count\` and \`sum\` take the same question, and the database answers it. Never read every row to compare in the handler:
 
@@ -124,7 +134,7 @@ A command that calls a port holds its transaction open until the port answers. E
 3. A command with \`clients: []\` stores the answer, and another one that it was refused. The screens show the status.
 
 \`\`\`ts
-onEvent: async (event) => {
+onEvent: async (event, vard) => {
   if (event.name !== "InvoiceSending") return;
   const { invoice_id } = event.payload as Events["InvoiceSending"];
   const key = \`InvoiceSending:\${event.seq}\`;
@@ -136,6 +146,7 @@ onEvent: async (event) => {
 },
 \`\`\`
 
+- When the service gets its first port, \`gen\` writes \`src/ports.ts\`, and \`src/main.ts\` must be given it: \`import { ports } from "./ports.ts";\`, and \`ports,\` in \`startServer({ ... })\`. \`gen\` says so until it is done.
 - An event is given at least once. When \`onEvent\` throws it is given again after a second, and then after longer and longer, up to five minutes. When the server stopped before it was done, it is given again when one starts. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
 - Throw only for what may go well later, such as a service that is down: the events after this one wait for it. An answer that will never be yes is stored, as \`invoice.refused\` does. Let the port give it as a part of its output.
 - Give each call a time limit in \`src/ports.ts\`: \`fetch(url, { signal: AbortSignal.timeout(10_000) })\`.
@@ -143,29 +154,38 @@ onEvent: async (event) => {
 
 ### Work at a time
 
-What no user starts, such as a reminder each morning or a booking that expires, is a command of its own with \`clients: []\`. No request can run it, and \`gen\` says \`EMPTY_CLIENTS\` of it, which is what you want here. Its \`access\` is never asked, so write \`allow.authenticated()\`, and it has no \`ctx.actor.id\`. The application runs it, from \`src/main.ts\`:
+What no user starts, such as a reminder each morning or a booking that expires, is a command of its own with \`clients: []\`. No request can run it, and \`gen\` says \`EMPTY_CLIENTS\` of it, which is what you want here. Its \`access\` is never asked, so write \`allow.authenticated()\`, and it has no \`ctx.actor.id\`. The application runs it, from \`startServer\` in \`src/main.ts\`:
 
 \`\`\`ts
-vard.schedule([
-  { command: "booking.expire", everyMinutes: 15 },
-  { command: "reminder.send", at: "06:00", timeZone: "Europe/Oslo" },
-]);
+background: (vard) =>
+  vard.schedule([
+    { command: "booking.expire", everyMinutes: 15 },
+    { command: "reminder.send", at: "06:00", timeZone: "Europe/Oslo" },
+  ]).stop,
 \`\`\`
 
-- Each time is done once, also with two servers on one database. What was missed while no server ran is done once when one starts. A new job starts at its next time.
+- Each time is done once, also with two servers on one database. What was missed while no server ran is done once when one starts. A server that stops lets the job that runs be finished, and begins no other. A new job starts at its next time.
 - The command finds what is due itself, from \`ctx.now\`: \`ctx.tx.Booking.find({ status: "held", held_until: { lt: ctx.now } })\`. Never count on that it ran at the exact minute.
 - When it fails nothing is stored, \`scheduled_run_failed\` is logged, and it is tried again after a minute, and then after longer and longer, and always at its next time.
 - A test sets the clock with \`createTestApp({ now })\`, and runs the command with \`await t.app.run("booking.expire", {})\`, which gives its output. \`vard.run\` does the same in the application.
 - A command that people run too is refused. Share the code between the two in \`src/lib/\`.
 
+### The server
+
+\`src/main.ts\` gives \`startServer\` in \`gen/server.ts\` what is yours. The server has the request log, the limits, the safe headers, a stop that finishes what runs, and a backup every day.
+
+- Never write your own server, and never add a header or a limit in front of it that is there already.
+- What the app needs from outside goes in \`src/config.ts\`, and is used as \`config.NAME\`. Never read \`process.env\`, and never write a key in the code or in a test.
+- \`log("info", "mail_sent", { count: 3 })\` from \`gen/server.ts\` writes in the log. Never write there, or in the text of an error, what a person has written, a name or an email: an id of a row is enough. \`console.log\` has no id of the request, and is for trying things.
+- An address that is not a user of the app, such as a payment service that calls back, goes in \`routes\` in \`src/main.ts\`. Nothing there knows who is calling: check a signature first, and ask a person before you add one.
+
 ## Signing in, and calling the service
 
-- Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`. Call its enum \`UserRole\`: \`Role\` is taken.
-- \`npm run dev\` turns on the sign-in for development: a request says itself who it is from, in the header \`Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}\`. The server prints such a line when it starts, listens only on this machine, and the screens let you choose who to be at the top of the page.
-- \`src/main.ts\` makes the first user, since no command can. Give it the values of a real person, and the role that can make the others.
+- Signing in is made for you, in \`gen/\`: accounts with a password, sessions, invitations, limits on attempts and the screens for it. Never write your own. \`src/auth.ts\` says the few things that are yours: \`defineSignIn({ client, managers })\`. How it works, and how to add an identity provider or API keys: \`node_modules/vard-app/docs/signing-in.md\`.
+- The role of a user is \`User.role\` in the database, read on every request. It is never in the request, and never anywhere else. Only a command that the highest role alone may run writes it, and not on the caller. \`gen\` warns about a command that more roles may run.
+- A \`User\` and an account are two things: a command makes the \`User\`, and a manager then invites them in Accounts, at the top of the page. The manager gets a link to send. Nobody but the user ever knows the password: never put one in a field, a seed, a test of real data or the environment.
+- \`npm run dev\` also turns on the sign-in for development: choose a user at the top of the page, or "the one who signs in" for the real sign-in. \`src/main.ts\` makes one user for each role to try with. A request without the screens sends \`Vard-Dev-Actor: {"id":"<a User id>"}\`. It works only on this machine.
 - The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
-- When the service gets its first port, \`gen\` writes \`src/ports.ts\`, and \`src/main.ts\` must be given it: \`import { ports } from "./ports.ts";\`, and \`ports,\` in \`createApp({ ... })\`. \`gen\` says so until it is done.
-- \`PORT\`, \`HOST\` and \`DATABASE\` are read in \`src/main.ts\`.
 
 ## Easy to guess wrong
 
@@ -211,13 +231,38 @@ vard.schedule([
 
 The error codes there are, with what each means, are the type \`ErrorCode\` in \`gen/types.ts\`.
 
+## Before others use the app
+
+\`gen\` says nothing of what the first version lets people do, so that you can build in peace. Then, once:
+
+1. \`npm run approve\` shows who may see and do what. Give it to a person, and wait. When they say yes: \`npx vard-app approve --by "<name of the person>"\`.
+2. \`npm run build\`, and \`npm run release\`: this service is now the one in use. Commit, with \`vard-review.json\` and \`migrations/\`.
+3. \`npm run production\`, until nothing in it says \`FAIL\`. Then give a person the list at its end, and wait for the answer.
+
+Where it runs, \`NODE_ENV=production\` is set, and \`DATABASE\`, \`PUBLIC_URL\` and \`BACKUP_DIR\` too. The server says at the start what is missing or wrong. How it is put there, with a proxy in front, and what to do when something goes wrong: \`node_modules/vard-app/docs/production.md\`.
+
+## When the app is in use
+
+From the day someone has rows to keep, the database must follow the service. The server makes the changes that cannot lose anything by itself, after a backup, and refuses to start when something must be decided. For each change:
+
+1. Change \`service.vard.ts\`, and \`npm run gen\`. It says two things, each time until they are settled: \`review\`, someone may see or do more than a person has approved, and \`data\`, what must be decided about the stored rows.
+2. For \`data\`: \`npm run migration <name>\`. Answer each \`todo\` in \`migrations/\`, with what a person has decided, and finish the test of it in \`test/\`. Write rows, never tables.
+3. \`npm run check\`, and then \`npm run db:try\` with \`DATABASE\` set to the database in use, or to a copy of it.
+4. \`npm run approve\`, and a person, as the first time. It is the same list for \`review\` and \`data\`.
+5. \`npm run build\`, \`npm run release\`, and commit. A migration that is released is never changed: write a new one. Then \`npm run production\`.
+6. Where it runs: stop the server, \`node gen/migrate.ts\`, start the new one.
+
+Everything about it, with what to do when the server does not start: \`node_modules/vard-app/docs/changing-a-service.md\`.
+
 ## Rules
 
 - Never edit \`gen/\`, \`vard.json\`, \`service.ts\`, \`vard-ui.json\` or \`vard-review.json\` by hand. Never remove the last one: then nothing counts as approved any more.
 - Who may see and do what is said in the service, and nowhere else. A screen that hides something protects nothing.
 - A screen shows only what a view returns, and runs only a command the service has. When a screen lacks something, add it to the service.
-- Before anyone else uses the app, a person approves its first version: \`npm run approve\` shows what it lets people do. Until then \`gen\` says nothing of it, so that you can build in peace.
-- After that, ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than what was approved. It is kept in \`vard-review.json\` and said each time, until it is approved with \`npx vard-app approve --by "<name of the person>"\`. Never run that without a yes from the person it names.
-- Ask a person before anyone but you can reach the server: \`npm run dev\` lets a request say itself who it is from.
+- A person approves who may see and do what: the first version before anyone else uses the app, and then each change that \`npm run gen\` reports. Never run \`npx vard-app approve --by\` without a yes from the person it names.
+- Ask a person before a migration that has a \`drop\`, since the values are gone for good, and before anything is run on a database that people use. Never make up what an old row gets: ask.
+- Never change the tables of a database by hand, never copy a database file into place, and never remove a backup. Ask a person before you put a backup back: what was stored since is then gone from the app.
+- Ask a person before anyone but you can reach the server, after \`npm run production\` has found nothing, and never with \`npm run dev\`: it lets a request say itself who it is from.
+- Ask a person before you add a role to \`managers\` in \`src/auth.ts\`, before you turn \`role\` there into something else, and before \`npm run user\` on a database that people use. A manager can become any user.
 - When a library is in the way, report it as an issue in its repository, and do not work around it. See "Reporting what was in the way" in \`node_modules/vard-ui-spec/docs/guide.md\`.
 `;

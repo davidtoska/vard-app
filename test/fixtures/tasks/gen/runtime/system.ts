@@ -5,7 +5,8 @@ import { commandInput } from "vard-format";
 import { checkKey, runCommand } from "./commands.ts";
 import type { Caller } from "./conditions.ts";
 import { dates } from "./dates.ts";
-import { isBusy, type Runtime } from "./runtime.ts";
+import { isChanged, type Runtime } from "./runtime.ts";
+import { isBusy } from "./schema.ts";
 import { type Input, own, Problem, parseInput } from "./util.ts";
 
 /**
@@ -82,17 +83,9 @@ export interface Job {
 export interface Schedule {
   /** Runs what is due now, and gives the names of the jobs that ran. For a test with a clock. */
   runDue(): Promise<string[]>;
-  /** Starts no more jobs. One that is running ends by itself. */
-  stop(): void;
+  /** Starts no more jobs. Done when the one that is running is. A server that stops does this. */
+  stop(): Promise<void>;
 }
-
-// The last time that each job has run for. It is set in the transaction of the command, so that a
-// time is done by one process, once, and not at all when the command fails.
-const TABLE = `CREATE TABLE IF NOT EXISTS "_vard_schedule" (
-  "name" TEXT PRIMARY KEY,
-  "plan" TEXT NOT NULL,
-  "slot" TEXT NOT NULL
-) STRICT;`;
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -192,7 +185,6 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
 
   const register = () => {
     const work = () => {
-      rt.db.exec(TABLE);
       for (const { name, plan, last } of all) {
         rt.run(
           `INSERT INTO "_vard_schedule" ("name", "plan", "slot") VALUES (:name, :plan, :slot)
@@ -202,7 +194,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       }
       registered = true;
     };
-    return rt.exclusive(() => rt.whenFree(work, 0));
+    return rt.exclusive(() => rt.transaction("write", work, 0));
   };
 
   /** Whether the time is still to be done. */
@@ -217,7 +209,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
     const { name, command } = job;
     const slot = new Date(job.last(time())).toISOString();
     const waits = job.slot === slot && job.again > time();
-    if (waits || !(await rt.exclusive(() => isOpen(name, slot)))) return false;
+    if (waits || !(await rt.exclusive(() => isOpen(name, slot))) || stopped) return false;
     // The time is taken inside the transaction of the command: both are stored, or neither. That
     // is what makes it run once, so it has no key, also when callers of the command need one.
     const handler = own(rt.handlers, command);
@@ -231,7 +223,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       ...rt,
       handlers: { ...rt.handlers, [command]: claim },
       // While another process is writing, the job is left for the next pass.
-      whenFree: (work) => rt.whenFree(work, 0),
+      transaction: (kind, work) => rt.transaction(kind, work, 0),
     };
     try {
       const caller = systemCaller(now());
@@ -241,7 +233,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       return true;
     } catch (error) {
       if (error === TAKEN) return false;
-      if (isBusy(error) || stopped || !rt.db.isOpen) throw error;
+      if (isBusy(error) || isChanged(error) || !rt.db.isOpen) throw error;
       const wait = Math.min(2 ** job.failed * MINUTE, LONGEST_WAIT);
       Object.assign(job, { failed: job.failed + 1, slot, again: time() + wait });
       const reason = `The job ${name} failed, and nothing of it is stored. It is tried again in ${wait / MINUTE} minute(s), or at its next time when that is sooner.`;
@@ -253,6 +245,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
   /** True in `busy` when another process was writing, and the rest is to be tried again soon. */
   async function pass(): Promise<{ ran: string[]; busy: boolean }> {
     const ran: string[] = [];
+    if (stopped) return { ran, busy: false };
     try {
       if (!registered) await register();
       for (const job of all) {
@@ -278,8 +271,8 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       try {
         ({ busy } = await once());
       } catch (error) {
-        // The application was closed, and there is nothing left to run.
-        if (!rt.db.isOpen) return;
+        // The application was closed, or must be: then the log has said it, and a new start runs it.
+        if (!rt.db.isOpen || isChanged(error)) return;
         rt.log({ level: "error", event: "scheduled_run_failed", error });
       }
       if (stopped || !rt.db.isOpen) return;
@@ -292,15 +285,19 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
   }
   sleep(0);
 
+  const stop = async () => {
+    stopped = true;
+    clearTimeout(timer);
+    // What went wrong in it is said by the one who asked for it, or in the log.
+    await running.catch(() => {});
+  };
+  rt.addWork(stop);
   return {
     async runDue() {
       // A pass waits for the one before it, and that one may be waiting for who asks here.
       rt.refuseInside();
       return (await once()).ran;
     },
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-    },
+    stop,
   };
 }

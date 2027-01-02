@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -163,7 +163,6 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   assert.deepEqual(web(withUi).sort(), [
     "vite.config.ts",
     "web/App.tsx",
-    "web/dev-sign-in.tsx",
     "web/env.d.ts",
     "web/index.html",
     "web/main.tsx",
@@ -741,7 +740,7 @@ test("the arrow keys, Home and End move between tabs", () => {
 });
 
 test("the components import only from React, and never give React a text as HTML", () => {
-  for (const file of ["components.tsx", "context.tsx", "inputs.tsx", "core.ts", "icons.ts"]) {
+  for (const file of readdirSync(join(root, "ui-react")).filter((f) => /\.tsx?$/.test(f))) {
     const text = readFileSync(join(root, "ui-react", file), "utf8");
     for (const [, from] of text.matchAll(/from "([^"]+)"/g)) {
       assert.ok(from === "react" || from!.startsWith("./"), `${file} imports ${from}`);
@@ -752,10 +751,12 @@ test("the components import only from React, and never give React a text as HTML
       file,
     );
     // What a view returned is only in the memory of the screen that asked for it. The one thing
-    // that is kept is the language the user chose.
+    // that is kept is the language the user chose, and with the sign-in for development, which
+    // user it is.
     const kept = text
       .split("\n")
       .filter((line) => !(file === "context.tsx" && line.includes("(LANGUAGE_KEY")))
+      .filter((line) => !(file === "sign-in.tsx" && line.includes("(DEVELOPER_KEY")))
       .join("\n");
     assert.doesNotMatch(kept, /localStorage|sessionStorage|indexedDB|\.cookie\b/, file);
   }

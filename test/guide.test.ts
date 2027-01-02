@@ -1,6 +1,7 @@
 // What the AGENTS.md of an app says in "Easy to guess wrong" is what the runtime does. Each of
 // these fails without an error when it is guessed wrong, so the guide must stay true.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { validate } from "vard-format";
@@ -283,4 +284,59 @@ test("the guide says what a guess about totals, days and conditions gets wrong",
     ["NAME_COLLISION"],
   );
   says("A total can have the name of the field it sums", "NAME_COLLISION");
+});
+
+test("the guide has what an author needs in the order it is needed, and says it once", () => {
+  const guide = appGuide("x");
+  const headings = [...guide.matchAll(/^## (.*)$/gm)].map(([, heading]) => heading);
+  assert.deepEqual(headings, [
+    "The commands",
+    "The files",
+    "The order",
+    "Changing the small app into yours",
+    "How to write",
+    "Signing in, and calling the service",
+    "Easy to guess wrong",
+    "Before others use the app",
+    "When the app is in use",
+    "Rules",
+  ]);
+  const sentences = guide
+    .split("\n")
+    .flatMap((line) => line.split(/(?<=[.:|]) /))
+    .map((sentence) => sentence.replace(/^[-\d.|\s]+/, ""))
+    .filter((sentence) => sentence.length > 50);
+  const twice = sentences.filter((sentence, i) => sentences.indexOf(sentence) !== i);
+  assert.deepEqual(twice, []);
+  // What is gone from the code is gone from what people read.
+  const docs = new URL("../docs/", import.meta.url);
+  const read = (path: URL) => readFileSync(path, "utf8");
+  for (const [name, text] of [
+    ["AGENTS.md of an app", guide],
+    ["README.md", read(new URL("../README.md", import.meta.url))],
+    ...readdirSync(docs)
+      .filter((name) => !/lessons|roadmap/.test(name))
+      .map((name) => [name, read(new URL(name, docs))]),
+  ] as [string, string][]) {
+    assert.doesNotMatch(text, /commandTimeout|unhandled_rejection|prepareDatabase/, name);
+  }
+});
+
+test("every event that the page on running an app names is one that the log has", () => {
+  const page = readFileSync(new URL("../docs/production.md", import.meta.url), "utf8");
+  const table = page.slice(page.indexOf("| Event | What it means"));
+  const rows = table.slice(0, table.indexOf("\n\n")).split("\n").slice(2);
+  const named = rows.flatMap((row) =>
+    [...row.split("|")[1]!.matchAll(/`(\w+)`/g)].map(([, name]) => name!),
+  );
+  assert.ok(named.length > 10);
+  const code = ["../runtime/", "../src/"]
+    .flatMap((folder) =>
+      readdirSync(new URL(folder, import.meta.url)).map((name) =>
+        readFileSync(new URL(folder + name, import.meta.url), "utf8"),
+      ),
+    )
+    .join("\n")
+    .replace(/^\s*(\*|\/\/).*$/gm, "");
+  for (const name of named) assert.ok(code.includes(`"${name}"`), name);
 });

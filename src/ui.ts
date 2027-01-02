@@ -373,6 +373,20 @@ export function App({ client, onSignIn, language, onLanguage }: AppProps) {
 `;
 }
 
+/** gen/ui/sign-in.tsx: the sign-in, with the name and the languages of the interface. */
+function signInFile(ui: Doc): string {
+  return `${HEADER}import { SignIn as Screens, type SignInProps } from "./lib/sign-in.tsx";
+import "./lib/ui.css";
+
+const languages: string[] = ${js(ui.languages)};
+
+/** Shows what is inside to the one who is signed in, and the sign-in to everybody else. */
+export function SignIn<C>(props: Omit<SignInProps<C>, "name" | "languages">) {
+  return <Screens<C> name={${js(ui.interface.name)}} languages={languages} {...props} />;
+}
+`;
+}
+
 /** The files of gen/ui for an interface of a service. Both documents are checked first. */
 export function generateUi(
   ui: unknown,
@@ -382,7 +396,10 @@ export function generateUi(
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
   const doc = ui as Doc;
-  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc) };
+  const gen: Record<string, string> = {
+    "gen/ui/app.tsx": appFile(doc),
+    "gen/ui/sign-in.tsx": signInFile(doc),
+  };
   for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
     gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, screen);
   }

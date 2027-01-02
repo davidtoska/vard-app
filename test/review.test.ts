@@ -66,13 +66,12 @@ const ROLE: [string, string] = [
 ];
 /** An enum of this name, used by a field. */
 const enumOf = (name: string): [string, string][] => [
-  ["import { allow, command,", "import { enumType, allow, command,"],
   ["const Note =", `const Kind = enumType("${name}", ["a"]);\nconst Note =`],
   [
     "done: f.bool().default(false),",
     "done: f.bool().default(false),\n    kind: f.enum(Kind).nullable(),",
   ],
-  ["  entities: [Note],", "  types: [Kind],\n  entities: [Note],"],
+  ["  types: [UserRole],", "  types: [UserRole, Kind],"],
 ];
 const waiting = (text: string) => JSON.parse(text).waiting.map((c: { code: string }) => c.code);
 
@@ -210,7 +209,7 @@ test("a name that is taken is refused before anything is written", async () => {
       before,
     );
     // With another name, the run that goes well has all there is to approve.
-    service(WIDER, ...enumOf("UserRole"));
+    service(WIDER, ...enumOf("NoteKind"));
     const then = await run("gen");
     assert.equal(then.status, 0);
     assert.match(then.said, /ACCESS_WIDENED/);

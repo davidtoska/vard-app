@@ -33,6 +33,7 @@ import {
   Problem,
   parseFields,
   RowProblem,
+  shown,
   todayOf,
 } from "./util.ts";
 
@@ -58,6 +59,14 @@ export interface Reply {
   replayed: boolean;
 }
 
+/** A handler that took longer than it may. Its command did nothing. */
+export class CommandTimeout extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CommandTimeout";
+  }
+}
+
 /** Steps 4 to 11. The caller, the key and the input are already checked. */
 export async function runCommand(
   rt: Runtime,
@@ -72,9 +81,7 @@ export async function runCommand(
   const remember = key !== undefined && command.idempotency !== "none";
   const slot = JSON.stringify([caller.client, caller.actor.id, name, key]);
   const hash = createHash("sha256").update(canonicalJson(given.same)).digest("hex");
-  // IMMEDIATE takes the write lock now, so the target cannot change before the end.
-  await rt.whenFree(() => rt.db.exec("BEGIN IMMEDIATE"));
-  try {
+  const work = async (): Promise<Reply> => {
     // Asked when the lock is taken: another process may have been running the same request.
     const sql = `SELECT "hash", "reply" FROM "_vard_replies" WHERE "slot" = :slot`;
     const earlier = remember ? rt.get(sql, { slot }) : undefined;
@@ -82,7 +89,6 @@ export async function runCommand(
       if (earlier.hash !== hash) {
         throw new Problem(422, "IdempotencyKeyReused", "This key was used with other input.");
       }
-      rt.db.exec("COMMIT");
       return { json: JSON.parse(earlier.reply), replayed: true };
     }
 
@@ -120,11 +126,14 @@ export async function runCommand(
       const oldest = new Date(at.getTime() - REPLY_DAYS * 86_400_000).toISOString();
       rt.run(`DELETE FROM "_vard_replies" WHERE "created_at" < :oldest`, { oldest });
     }
-    rt.db.exec("COMMIT");
-    rt.deliverEvents();
     return { json, replayed: false };
+  };
+  try {
+    // The write lock is taken first, so the target cannot change before the end.
+    const reply = await rt.transaction("write", work);
+    if (!reply.replayed) void rt.deliverEvents();
+    return reply;
   } catch (err) {
-    if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
     const problem = storageProblem(err) ?? err;
     if (!(problem instanceof RowProblem)) throw problem;
     if (problem.code !== "InvariantViolation") {
@@ -273,9 +282,7 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
       const plain = { ...def, nullable: false, constraints: undefined };
       const parsed = parseValue(plain, value, rt.doc.types);
       if (!parsed.ok) {
-        throw new Error(
-          `A find on ${entity} got ${JSON.stringify(value)} for ${field}. ${parsed.message}`,
-        );
+        throw new Error(`A find on ${entity} got ${shown(value)} for ${field}. ${parsed.message}`);
       }
       given = parsed.value;
     }
@@ -417,8 +424,8 @@ export async function settle<T>(rt: Runtime, life: Life, work: () => T | Promise
     const stop = () => {
       const ports = [...life.waiting].join(", ");
       reject(
-        new Error(
-          `${life.who} did not finish within ${limit} ms${ports ? `. It was waiting for the port ${ports}` : ""}. Nothing was stored. Give what it waits for a shorter time limit of its own, or set handlerTimeoutMs in createApp.`,
+        new CommandTimeout(
+          `${life.who} did not finish within ${limit} ms${ports ? `. It was waiting for the port ${ports}` : ""}. Nothing was stored. Give what it waits for a shorter time limit of its own, or set handlerTimeoutMs in src/main.ts.`,
         ),
       );
     };

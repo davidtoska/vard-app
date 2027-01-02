@@ -185,7 +185,7 @@ test("a database from before this version moves to it by itself, with its rows",
   assert.equal(db.prepare("SELECT total_changes() AS n").get()!.n, changes);
 });
 
-test("a database that cannot be moved without losing something is left as it is, and it is said", () => {
+test("a database that cannot be moved without losing something is left as it is, and it is said", async () => {
   // The runtime's own table lacks a column that every row must have a value in.
   const db = new DatabaseSync(":memory:");
   db.exec(OLD_TABLES.replace(`"hash" TEXT NOT NULL, `, ""));
@@ -197,7 +197,8 @@ test("a database that cannot be moved without losing something is left as it is,
   );
   assert.deepEqual(tables(), before);
 
-  // A field with one value has become a list, and the other way around. Both are a TEXT column.
+  // A field with one value has become a list, and the other way around. Both are a TEXT column, and
+  // what the values become is for a migration to say.
   for (const array of [true, false]) {
     const [old, next] = [planner(), planner()];
     for (const [doc, is] of [
@@ -209,11 +210,18 @@ test("a database that cannot be moved without losing something is left as it is,
       doc.commands = {};
     }
     const own = new DatabaseSync(":memory:");
-    start(old, own);
+    const { seed } = start(old, own);
+    const filled = await seed((rows) => {
+      if (!array) for (const row of rows.rows.Task) row.title = [row.title];
+    });
+    assert.equal(filled.status, 204, JSON.stringify(filled.json));
     const says = array
       ? "one value in the database, and a list"
       : "a list in the database, and one value";
-    assert.throws(() => start(next, own), new RegExp(`Task\\.title is ${says} in the document`));
+    assert.throws(
+      () => start(next, own),
+      new RegExp(`Task\\.title is ${says} in the service\\. \\d+ rows have a value in it`),
+    );
   }
 });
 
@@ -231,7 +239,7 @@ test("a value that is gone from its enum stops the start, also inside a list", a
     () => start(doc, db),
     (err: Error) =>
       /Task\.status is "open" in \d+ row/.test(err.message) &&
-      /Task\.stages is "open" in 2 row/.test(err.message),
+      /Task\.stages is "open" in 1 row/.test(err.message),
   );
 });
 

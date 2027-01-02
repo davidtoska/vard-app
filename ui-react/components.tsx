@@ -48,6 +48,7 @@ import {
   formatValue,
   type Go,
   isNothing,
+  languageName,
   listRequest,
   type Mistake,
   mistakeText,
@@ -106,14 +107,6 @@ function Below({ titled, children }: { titled: boolean; children: ReactNode }) {
 }
 
 // --- The application ----------------------------------------------------------------------------
-
-function languageName(tag: string): string {
-  try {
-    return new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
-}
 
 function Shell({ screens }: Pick<ProviderProps, "screens">) {
   const ui = useUi();

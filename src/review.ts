@@ -284,6 +284,11 @@ export function withService(review: Review, diff: Diff, now: Doc): Review {
 export const firstVersion = (diff: Diff, now: Doc): Change[] =>
   compare(diff, nothingOf(now), now).filter((change) => change.level === "review");
 
+/** Who approved the service of an app, and how much still waits. Null: there is no such file. */
+export function approvalOf(dir: string): Pick<Review, "approved" | "waiting" | "lost"> | null {
+  return read(dir);
+}
+
 /** Writes the file, when it is not already so. */
 export function keepReview(dir: string, review: Review): void {
   if (!isKept(dir, review)) writeFileSync(join(dir, REVIEW_FILE), text(review));
@@ -295,8 +300,18 @@ export function isKept(dir: string, review: Review): boolean {
   return existsSync(file) && readFileSync(file, "utf8").replaceAll("\r\n", "\n") === text(review);
 }
 
+/** What to do about stored rows when nothing is released yet. */
+export const IN_USE =
+  'Nobody uses the app yet: "npm run db:reset" makes the database for development again. It is in use: "npx vard-app release --from <the vard.json in use>", and then "npx vard-app migration <name>".';
+/** What is said of stored rows when the migration decides everything. */
+export const DECIDED =
+  "data: the migration in migrations/ decides what becomes of stored rows. A person approves it with what it is for:";
+
 /** What waits, for people: first who may see or do more, then what stored rows need. */
-export function waitingText(waiting: Change[]): string[] {
+export function waitingText(
+  waiting: Change[],
+  rows = "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
+): string[] {
   const said = (level: string) =>
     waiting
       .filter((c) => c.level === level)
@@ -310,12 +325,7 @@ export function waitingText(waiting: Change[]): string[] {
           ...review,
         ]
       : []),
-    ...(data.length
-      ? [
-          "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
-          ...data,
-        ]
-      : []),
+    ...(data.length ? [rows, ...data] : []),
   ];
 }
 

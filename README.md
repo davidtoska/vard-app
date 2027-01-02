@@ -42,16 +42,21 @@ Every command of an app is a script in its `package.json`:
 |---|---|
 | `npm run gen` | Checks the service and the screens, and writes everything generated |
 | `npm run check` | Fails when a generated file is not up to date, and runs the types and the tests |
-| `npm run approve` | Shows what nobody has approved yet: who may see or do more than before |
+| `npm run approve` | Shows what nobody has approved yet: who may see or do more than before, and what becomes of stored rows |
 | `npm test`, `npm run test:watch` | Only the tests, once or each time a file changes |
 | `npm run typecheck` | Only the types |
-| `npm run dev` | The server on port 3000 and the screens on port 5173, with a sign-in for development |
+| `npm run dev` | The server on port 3000 and the screens on port 5173, where you choose who to be |
+| `npm run user` | Who can sign in: makes the first administrator, and a new link for a forgotten password |
 | `npm run dev:api`, `npm run dev:web` | The two halves of `dev`, each alone |
 | `npm run build` | Builds the screens to `dist/web`, where the server serves them |
 | `npm start` | The server as it runs for real |
 | `npm run db:reset` | Removes the database for development |
+| `npm run production` | Whether the app is ready for others to use, and what is not |
+| `npm run db:create`, `npm run backup`, `npm run restore` | The database where the app runs: made the first time, backed up while the server runs, and put back |
+| `npm run release`, `npm run migration <name>` | For a service that is in use: what is released, and what the stored rows become when it changes |
+| `npm run db:try`, `npm run db:migrate` | Applies that, on a copy and for real |
 
-The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md).
+The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md). Who can sign in, and how, is in [signing in](docs/signing-in.md). How an app is run where others use it, with its log, limits, backups and Docker image, is in [running an app for real](docs/production.md).
 
 ## The command
 
@@ -67,6 +72,11 @@ vard-app approve [folder] Shows what nobody has approved yet: who may see or do 
 vard-app dev [folder]     Runs the server and the screens for development: a request says
                           itself who it is from. --api: only the server.
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.
+vard-app production [folder]
+                          Whether the app is ready for others. --url <address>: also a server
+                          that runs. --files: the Dockerfile, the CI and the scripts it lacks.
+vard-app release          Says that the service as it is now is the one in use. --check, --from <vard.json>.
+vard-app migration <name> Drafts what the stored rows become after a change that could lose something.
 ```
 
 ## What it builds on
@@ -86,16 +96,16 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 
 | Files | Written | Content |
 |---|---|---|
-| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` (Hono), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
+| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` and `server.ts` (Hono), `ops.ts` (the database where the app runs), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
 | `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
-| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
-| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, and `web/dev-sign-in.tsx`: the sign-in for development. Left out with `--no-scaffold` |
+| `src/auth.ts`, `src/main.ts`, `src/config.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | What the server in `gen/server.ts` is given. Left out with `--no-scaffold` |
+| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, behind the sign-in. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
-A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; the Hono router lives in `gen/app.ts`.
+A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; Hono is only in `gen/app.ts` and `gen/server.ts`.
 
 ## Handlers
 
@@ -136,8 +146,8 @@ A command with `clients: []` can be reached by no request, and the application i
 | | |
 |---|---|
 | `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer. A command with `idempotency: "none"` refuses a key |
-| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
-| `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }` |
+| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`, which gets `vard` as its second argument in `src/main.ts`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
+| `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }`, and `stop` is done when the job that runs is. In an app it belongs in `background` in `src/main.ts` |
 
 ## React client & hooks
 
@@ -199,11 +209,11 @@ The six apps that were here until 1 January 2027 are in the history: `git show 6
 The tests do not cover everything, and neither does this generator:
 
 - **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside. A handler that is not done within 30 seconds, with the ports it waits for, is rolled back and answered as an `InternalError`: `handlerTimeoutMs` in `createApp` sets another limit. Since the service would wait for itself, `vard.system`, `vard.run`, `vard.schedule` and `vard.call` throw inside a handler or a port: use `ctx.tx`, or do it in `onEvent`. Several processes can have the same database file on one machine. Only one of them writes at a time, and the others wait for it 10 seconds longer than `handlerTimeoutMs`, so give them all the same limit.
-- **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table of the service that exists. The tables of the runtime itself get the columns that a new version of vard-app needs, when the server starts. A database whose tables differ from the document is refused at startup, with a list of what differs. What to do then is in [changing a service that is in use](docs/changing-a-service.md).
-- **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
-- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. When it throws, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts.
+- **Tables follow the service, and never by a guess.** The server makes the changes that cannot lose anything, in one transaction after a backup. Everything else waits for a migration that someone wrote, and is applied with `node gen/migrate.ts`. A database that does not fit is refused at startup, unchanged, with what differs. See [changing a service that is in use](docs/changing-a-service.md).
+- **Signing in** is made for each app: accounts with a password, sessions, invitations, limits on attempts, and the screens for it. `npm run user add ada@example.com role=admin name=Ada` makes the first administrator. `src/auth.ts` only says through which client people sign in, and which roles may invite others. The role is always that of the stored `User`. [docs/signing-in.md](docs/signing-in.md) says how it works, and how to add API keys or an identity provider.
+- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. When it throws, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts. A server that stops lets what runs be finished, and begins nothing new.
 - **An `Idempotency-Key`** is remembered for 30 days, with the answer it got. Older ones are removed when a new one is stored.
-- **Uploads** are read when the caller is known and may use the command. So `authenticate` gets the headers of an upload, and no `body`. The whole file is then held in memory, up to its `max_bytes`, for each upload that is under way.
+- **Uploads** are read when the caller is known and may use the command. So `authenticate` gets the headers of an upload, and no `body`: it can ask for it with `request.read`. The whole file is then held in memory, up to its `max_bytes`, for each upload that is under way.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails, also when the time limit ends it.
 - **Only SQLite.** Decimals are compared and sorted by functions written in JavaScript, so an index cannot be used for them.
 

@@ -188,6 +188,38 @@ These were guessed wrong more than once, by people and by AI. The guides should 
 - **A release is two repositories in a fixed order.** The test that the versions agree fails until the format is tagged, and a tag is never moved.
 - **Ask once.** Questions that were not answered are listed below instead of being asked again.
 
+## Migrations
+
+What was tried on SQLite before the tool for migrations was written, and would have failed in use:
+
+- A migration that imports the command that is loading it never finishes: Node exits with 13. So `gen/migration.ts` and `gen/migrate.ts` are two files.
+- A table cannot be made again under its old name when an SQL view, or a trigger on another table, names it. `PRAGMA legacy_alter_table` is on meanwhile.
+- A backup beside a change that is not stored needs the database to be in WAL mode. Two processes that turn that on at once can both be told that the database is locked, with a timeout too.
+- `UPDATE OR REPLACE` deletes rows, `WITH ... DELETE` passes as a read, and a value that is not given becomes null. None of them say so.
+- A crash just after a backup, and a new try in the same second, met its own file. Only the test that stops a process at each point found it.
+
+## Signing in
+
+What was found while the sign-in was made:
+
+- **Vite hides where a request comes from.** A proxy written as only an address sets `Host` to 127.0.0.1, and the server sees a caller on its own machine. The sign-in for development of every app before this was open to the network with `vite --host`. `changeOrigin: false` and `xfwd: true` show both.
+- **All tabs of a browser share one cookie.** When Bo signs in in a second tab, Ada's open page would store things as Bo. So a page says which user it is for.
+- **`Referrer-Policy: no-referrer` makes a browser send `Origin: null`** from the page of the app itself.
+- **The screens had no colours after `npm run build`**, in every app before this, and nobody had looked: Vite writes `light-dark()` in another way for older browsers, which does not work with a `color-scheme` that is a value. `cssTarget` in a new app stops it, and the style sheet in `gen/` has the colours once more for a `vite.config.ts` from before. A look at the built app, and not only at `npm run dev`, finds such things.
+- **npm takes `--role=admin` for itself**, and says nothing. So `npm run user` has no options: `role=admin` always arrives.
+- **SQLite deletes every account without a word** when the table of the users is made again with `foreign_keys` on. A migration turns it off before it begins, and a test holds it there.
+
+## Running for real
+
+What was found while the server and the backups were made:
+
+- **A backup put in the place of a database gives back the old rows** when the old `-wal` is still beside it, and `integrity_check` says `ok`. So `restore` moves everything away first, and no server starts meanwhile.
+- **A query does not show that the database is there.** SQLite answered from memory after its file was written over. The server compares the file with the one it opened.
+- **A handler that forgot an `await` wrote into the command of somebody else**, and the row was gone when that one was rolled back. What a handler was given now ends with its command.
+- **A refused upload and the next request on the same connection**: what nobody read of a body is taken for a request, or the connection is closed under it. An answer before the whole body has come says `Connection: close`.
+- **A folder in an image hides that nothing is mounted there**, and every backup is gone with the container. The image has none, and the server asks.
+- **`process.exit` right after a `fetch` ends Node with an assertion on Windows**, and another exit code. Set `process.exitCode`.
+
 ## The releases of 1 January 2027
 
 What the sessions up to then had found was put into the four libraries, and released the same day.
@@ -205,6 +237,8 @@ What the releases did not settle:
 - The issues in the four repositories are left open, for a person to close.
 
 ## Waiting for a person
+
+- A review of the sign-in by somebody who did not write it: `runtime/auth.ts`, `runtime/password.ts` and `ui-react/sign-in.tsx`.
 
 - The apps `vetclinic`, `library` and `helpdesk` are new, so everything in them is `review`. In `vetclinic`: public rows in `Clinic` and `Slot`, open to the client `booking` without sign-in. In `library`: `Branch`, `Book` and `Copy` are public, the client `catalogue` reads them without sign-in, and the kiosk reads every member and loan and lends to any card number. In `helpdesk`: nothing is public, and the AI client `assistant` reads internal notes and scores, downloads attachments, and sets the score.
 - The names of three codes, before a freeze: `CLIENT_ALWAYS_DENIED` in vard-format, `RELATION_TWICE` in vard-ui-format, and `NOT_COMPILED` in vard-ui-spec.

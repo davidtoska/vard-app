@@ -624,13 +624,15 @@ test("an upload is refused before its body is read", async () => {
       return { client: "web", id: A, role: "member" };
     },
   });
-  const reply = await t.app.call(
-    { method: "POST", path: UPLOAD, headers: { "vard-filename": "a.txt" } },
-    async (limit) => {
+  const reply = await t.app.call({
+    method: "POST",
+    path: UPLOAD,
+    headers: { "vard-filename": "a.txt" },
+    read: async (limit) => {
       order.push(`body ${limit}`);
       return { body: Buffer.from("text"), truncated: false };
     },
-  );
+  });
   assert.equal(reply.status, 201);
   assert.deepEqual(order, ["authenticate undefined", "body 60000000"]);
 });
@@ -773,14 +775,6 @@ test("a deletion finds the rows that refer to it with an index, also for a file"
 });
 
 test("a cursor is good for rows from before a limit became stricter", async () => {
-  const first = setup();
-  await first.app.system((tx) => {
-    tx.Team.create({ name: "aaaaa", amount: "1.11" });
-    tx.Team.create({ name: "bbbbb", amount: "2.22" });
-    tx.Team.create({ name: "ccccc", amount: "3.33" });
-    tx.Team.create({ name: "ddddd", amount: "1234567890123456.78" });
-    tx.Team.create({ name: "eeeee", amount: "1234567890123457.00" });
-  });
   const stricter = entity("Team", {
     fields: {
       name: f.string().length(1, 3),
@@ -789,7 +783,22 @@ test("a cursor is good for rows from before a limit became stricter", async () =
     },
     visibility: { ...open, open: ["name", "n", "amount"] },
   });
-  const s = setup({ db: first.db, doc: service(stricter) });
+  const s = setup({ doc: service(stricter) });
+  const at = "2026-01-01T00:00:00.000Z";
+  // A migration takes care of such rows. Somebody can still have written them by hand.
+  for (const [i, [name, amount]] of [
+    ["aaaaa", "1.11"],
+    ["bbbbb", "2.22"],
+    ["ccccc", "3.33"],
+    ["ddddd", "1234567890123456.78"],
+    ["eeeee", "1234567890123457.00"],
+  ].entries()) {
+    s.db
+      .prepare(
+        `INSERT INTO "Team" ("id", "created_at", "updated_at", "version", "name", "n", "amount") VALUES (?, ?, ?, 1, ?, 1, ?)`,
+      )
+      .run(`00000000-0000-7000-8000-00000000010${i}`, at, at, name!, amount!);
+  }
   for (const field of ["name", "amount"]) {
     const names: string[] = [];
     let cursor: string | undefined;

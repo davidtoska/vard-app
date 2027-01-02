@@ -330,7 +330,7 @@ export interface Events {
     salary: string;
   };
 }
-/** The outside services that commands call. Give them to createApp. A file in an input is an id, and `files.read` gives its content. */
+/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
 /** The ports as they are called: with the input only. */
 export type PortCalls = {
@@ -932,6 +932,7 @@ export type ErrorCode =
   | "ValidationError"
   | "VersionConflict"
   | "PayloadTooLarge"
+  | "DatabaseChanged"
   | "HiredTooEarly"
   | "Stopped";
 export type ViewName = keyof Views;

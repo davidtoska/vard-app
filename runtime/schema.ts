@@ -1,4 +1,5 @@
 // How a vard/1 document is stored in SQLite: the tables, and values on their way in and out.
+import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { compareDecimals, entityFields } from "vard-format";
 import { type Doc, decimalSortKey, type FieldDef, lowerCase, uuidv7 } from "./util.ts";
@@ -8,7 +9,11 @@ export const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const SQL_TYPES: Record<string, string> = { int: "INTEGER", bool: "INTEGER", float: "REAL" };
 /** A list is stored as JSON, whatever its values are. */
 export const sqlType = (def: FieldDef) => (def.array ? "TEXT" : (SQL_TYPES[def.type] ?? "TEXT"));
-const EMPTY_LIST = "'[]'";
+/**
+ * What a list is when nothing is said. It is also how a table says that a column is a list: one
+ * value and a list of them are both a text.
+ */
+export const EMPTY_LIST = "'[]'";
 
 const SYSTEM_TABLES = `CREATE TABLE IF NOT EXISTS "_vard_options" (
   "id" TEXT PRIMARY KEY,
@@ -51,6 +56,67 @@ CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "created_at" TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "_vard_replies_created_at" ON "_vard_replies" ("created_at");
+
+-- The last time that each job has run for: see system.ts. It is set in the transaction of the
+-- command, so that a time is done by one process, once, and not at all when the command fails.
+CREATE TABLE IF NOT EXISTS "_vard_schedule" (
+  "name" TEXT PRIMARY KEY,
+  "plan" TEXT NOT NULL,
+  "slot" TEXT NOT NULL
+) STRICT;
+
+-- What the tables were made from. Rows are only added: the last one is the database as it is.
+CREATE TABLE IF NOT EXISTS "_vard_schema" (
+  "generation" INTEGER PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "release" INTEGER NOT NULL,
+  "service" TEXT NOT NULL,
+  "migrations" TEXT NOT NULL,
+  "steps" TEXT NOT NULL,
+  "backup" TEXT,
+  "made_by" TEXT NOT NULL,
+  "applied_at" TEXT NOT NULL
+) STRICT;
+
+-- What is known about the database file itself, such as that it has been used in production.
+CREATE TABLE IF NOT EXISTS "_vard_meta" (
+  "key" TEXT PRIMARY KEY,
+  "value" TEXT NOT NULL
+) STRICT;
+
+-- Signing in: see docs/signing-in.md of vard-app. No view, command or handler can reach these.
+-- A password, a session and a link are only here as hashes.
+CREATE TABLE IF NOT EXISTS "_vard_auth_accounts" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "login" TEXT NOT NULL UNIQUE,
+  "password" TEXT,
+  "closed_at" TEXT,
+  "created_at" TEXT NOT NULL,
+  "password_changed_at" TEXT
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_sessions" (
+  "token_hash" TEXT PRIMARY KEY,
+  "user_id" TEXT NOT NULL REFERENCES "User" ("id") ON DELETE CASCADE,
+  "provider" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "seen_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_auth_sessions_user" ON "_vard_auth_sessions" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_links" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "token_hash" TEXT NOT NULL UNIQUE,
+  "created_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_attempts" (
+  "key" TEXT PRIMARY KEY,
+  "count" INTEGER NOT NULL,
+  "until" TEXT NOT NULL
+) STRICT;
 `;
 
 /** The whole schema as SQL. It only creates what is missing, and never changes a table. */
@@ -92,61 +158,46 @@ export function schemaSql(doc: Doc): string {
 }
 
 /**
- * How the tables that are already in the database differ from the document: columns, their types
- * and whether they can be empty. A table that is not there yet is no difference: it is made.
+ * Values in the rows that their enum does not have. Views would return them, so the server does
+ * not start on them.
  */
-export function schemaDrift(db: DatabaseSync, doc: Doc): string[] {
+export function unknownValues(db: DatabaseSync, doc: Doc): string[] {
   const out: string[] = [];
   for (const entity of Object.keys(doc.entities)) {
-    const stored = db.prepare(`PRAGMA table_info(${q(entity)})`).all() as Record<string, any>[];
-    if (stored.length === 0) continue;
-    const fields = entityFields(doc, entity) as Record<string, any>;
-    for (const [name, field] of Object.entries(fields)) {
-      const column = stored.find((c) => c.name === name);
-      if (!column) {
-        out.push(`${entity}.${name} is not in the database.`);
-        continue;
-      }
-      const type = sqlType(field);
-      if (column.type !== type) {
-        out.push(
-          `${entity}.${name} is ${column.type} in the database, and ${type} in the document.`,
-        );
-      }
-      if (name !== "id" && Boolean(column.notnull) === Boolean(field.nullable)) {
-        const [is, says] = field.nullable ? ["cannot", "can"] : ["can", "cannot"];
-        out.push(`${entity}.${name} ${is} be empty in the database, and ${says} in the document.`);
-      }
-      // One value and a list of them are both a text, and only the default tells them apart.
-      const isList = column.dflt_value === EMPTY_LIST;
-      if (type === "TEXT" && column.type === "TEXT" && isList !== Boolean(field.array)) {
-        const [is, says] = isList ? ["a list", "one value"] : ["one value", "a list"];
-        out.push(`${entity}.${name} is ${is} in the database, and ${says} in the document.`);
-        continue;
-      }
-      // A value that was removed from an enum must not stay in the rows: views would return it.
+    for (const [name, field] of Object.entries<any>(entityFields(doc, entity))) {
       const values: string[] | undefined = doc.types?.[field.type]?.values;
-      if (values && column.type === "TEXT") {
-        const known = values.map((_, i) => `:v${i}`).join(", ");
-        const [value, from] = field.array
-          ? [`je.value`, `${q(entity)} AS t0, json_each(t0.${q(name)}) AS je`]
-          : [`t0.${q(name)}`, `${q(entity)} AS t0`];
-        const sql = `SELECT ${value} AS "value", COUNT(*) AS "n" FROM ${from} WHERE ${value} IS NOT NULL AND ${value} NOT IN (${known}) GROUP BY ${value}`;
-        const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
-        for (const row of db.prepare(sql).all(params) as Record<string, any>[]) {
-          out.push(
-            `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${field.type} has no such value. Give the rows another value.`,
-          );
-        }
-      }
-    }
-    for (const column of stored) {
-      if (!Object.hasOwn(fields, column.name)) {
-        out.push(`${entity}.${column.name} is in the database, and not in the document.`);
-      }
+      if (values) out.push(...outsideEnum(db, entity, name, name, field, values));
     }
   }
   return out;
+}
+
+/**
+ * The values of one column that an enum does not have, with the number of rows of each. In a list,
+ * each of its values is looked at.
+ */
+export function outsideEnum(
+  db: DatabaseSync,
+  entity: string,
+  name: string,
+  column: string,
+  def: FieldDef,
+  values: string[],
+): string[] {
+  const known = values.map((_, i) => `:v${i}`).join(", ");
+  const [value, from] = def.array
+    ? [
+        "je.value",
+        // A text that is no list is for the one who reads the value to refuse.
+        `${q(entity)} AS t0, json_each(CASE WHEN json_valid(t0.${q(column)}) THEN t0.${q(column)} END) AS je`,
+      ]
+    : [`t0.${q(column)}`, `${q(entity)} AS t0`];
+  const sql = `SELECT ${value} AS "value", COUNT(DISTINCT t0."id") AS "n" FROM ${from} WHERE ${value} IS NOT NULL AND ${value} NOT IN (${known}) GROUP BY ${value}`;
+  const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
+  return (db.prepare(sql).all(params) as Record<string, any>[]).map(
+    (row) =>
+      `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${def.type} has no such value. Give the rows another value.`,
+  );
 }
 
 /** Where the database is, when it is a file. */
@@ -158,17 +209,66 @@ export function databaseFile(db: DatabaseSync): string | null {
   }
 }
 
-/** What to tell the one who starts a service on a database of an earlier document. */
-export function driftMessage(db: DatabaseSync, drift: string[]): string {
-  const file = databaseFile(db);
-  return [
-    `The database${file ? ` ${file}` : ""} was made from another version of the document:`,
-    ...drift.map((d) => `  ${d}`),
-    "The runtime makes the tables that are missing, and never changes one.",
-    "- A database for development: remove the file, and it is made again when the server starts.",
-    "- A database with rows to keep: take a copy of the file, and change the tables to match.",
-    "  How, and what to think of, is in node_modules/vard-app/docs/changing-a-service.md.",
-  ].join("\n");
+/**
+ * Makes sure that a database file is in WAL mode, where one can read while another writes. Two
+ * servers that start on a new database at once can be told that it is locked here, whatever
+ * timeout they have, so it is tried again for a while.
+ */
+export function useWal(db: DatabaseSync, patience = 5000): void {
+  const until = Date.now() + patience;
+  while (true) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      return;
+    } catch (err: any) {
+      if (!isBusy(err) || Date.now() > until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
+/** When the database was first used in production, or null when it never was. */
+export function productionSince(db: DatabaseSync): string | null {
+  const there = db
+    .prepare(`SELECT 1 FROM main.sqlite_master WHERE "type" = 'table' AND "name" = '_vard_meta'`)
+    .get();
+  if (!there) return null;
+  const sql = `SELECT "value" FROM "_vard_meta" WHERE "key" = 'production_since'`;
+  return ((db.prepare(sql).get() as { value: string } | undefined)?.value ?? null) as string | null;
+}
+
+/** For what must never be done to a database that people use. Throws, and says what it was. */
+export function refuseInProduction(db: DatabaseSync, what: string): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `NODE_ENV is production, and ${what} is only for development. Nothing was done.`,
+    );
+  }
+  const since = productionSince(db);
+  if (since === null) return;
+  throw new Error(
+    `The database has been used in production since ${since.slice(0, 10)}, and ${what} is only for development. Nothing was done.`,
+  );
+}
+
+/** While this file is there, a restore is running or was stopped halfway. */
+export const restoringFile = (database: string) => `${database}.restoring`;
+
+/** The database is being put back. The one who starts a server reads only what to do. */
+export class Restoring extends Error {
+  constructor(message: string) {
+    super(message);
+    this.stack = message;
+  }
+}
+
+/** Refuses a database that is being put back: what is at its path now is not what it will be. */
+export function refuseRestoring(database: string): void {
+  const file = restoringFile(database);
+  if (!existsSync(file)) return;
+  throw new Restoring(
+    `${file} is there: a restore is running, or was stopped halfway. Run the restore again: node gen/ops.ts restore <backup>`,
+  );
 }
 
 /** The columns of each table of the runtime itself, as `SYSTEM_TABLES` writes them. */
@@ -186,7 +286,7 @@ const SYSTEM_COLUMNS = [
  * The columns that the tables of the runtime lack, in a database from an earlier version of it. A
  * column that can be empty, or has a default, is added with no harm to the rows that are there.
  */
-function missingColumns(db: DatabaseSync): { add: string[]; cannot: string[] } {
+export function missingColumns(db: DatabaseSync): { add: string[]; cannot: string[] } {
   const add: string[] = [];
   const cannot: string[] = [];
   for (const { table, columns } of SYSTEM_COLUMNS) {
@@ -202,7 +302,7 @@ function missingColumns(db: DatabaseSync): { add: string[]; cannot: string[] } {
 }
 
 /** The options that the choice sets start with, and that are not there. */
-function missingOptions(db: DatabaseSync, doc: Doc) {
+export function missingOptions(db: DatabaseSync, doc: Doc) {
   const there = db.prepare(`SELECT 1 FROM "_vard_options" WHERE "set_name" = ? AND "key" = ?`);
   return Object.entries<any>(doc.choice_sets ?? {}).flatMap(([set, def]) =>
     ((def.options ?? []) as any[])
@@ -214,91 +314,27 @@ function missingOptions(db: DatabaseSync, doc: Doc) {
 /**
  * Adds the options that the choice sets start with. One that is there is never changed, also when
  * it is renamed or archived. Another process may add the same one first, and then that one stays.
+ * Gives the names of those it added.
  */
-export function addStartOptions(db: DatabaseSync, doc: Doc): void {
-  for (const { set, place, key, label, color } of missingOptions(db, doc)) {
+export function addStartOptions(db: DatabaseSync, doc: Doc): string[] {
+  const missing = missingOptions(db, doc);
+  for (const { set, place, key, label, color } of missing) {
     db.prepare(
       `INSERT INTO "_vard_options" ("id", "set_name", "key", "label", "color", "sort_order") VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT ("set_name", "key") DO NOTHING`,
     ).run(uuidv7(), set, key, label, color ?? null, place);
   }
+  return missing.map(({ set, key }) => `${set}.${key}`);
 }
-
-/** Whether the database has everything, so that a start writes nothing and waits for nobody. */
-function isReady(db: DatabaseSync, doc: Doc): boolean {
-  const there = new Set(
-    (db.prepare(`SELECT "name" FROM "sqlite_master"`).all() as { name: string }[]).map(
-      ({ name }) => name,
-    ),
-  );
-  const wanted = schemaSql(doc).matchAll(
-    /^CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS "(\w+)"/gm,
-  );
-  return (
-    [...wanted].every(([, name]) => there.has(name!)) &&
-    missingColumns(db).add.length === 0 &&
-    missingOptions(db, doc).length === 0
-  );
-}
-
-/**
- * Makes what is missing, in one transaction: the tables and indexes of the document, the options
- * its choice sets start with, and what a newer version of this runtime has added to its own
- * tables. Everything is made or nothing, also when several processes start at once.
- */
-function makeReady(db: DatabaseSync, doc: Doc): void {
-  const { cannot } = missingColumns(db);
-  if (cannot.length) {
-    const file = databaseFile(db);
-    throw new Error(
-      `The database${file ? ` ${file}` : ""} was not made by a version of vard-app that this one can go on from. These columns are missing, and no value for the rows that are there can be worked out: ${cannot.join(", ")}. Nothing was changed. Start the version of the app that last used the database, or begin with a new one.`,
-    );
-  }
-  if (isReady(db, doc)) return;
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    for (const sql of missingColumns(db).add) db.exec(sql);
-    try {
-      db.exec(schemaSql(doc));
-    } catch (err: any) {
-      if (err?.errcode !== 2067) throw err;
-      const columns = /failed: (.+)$/.exec(String(err.message))?.[1] ?? "its fields";
-      throw new Error(
-        `The document has a new unique index on ${columns}, and two rows or more have the same values there. Nothing was changed. Make the rows different first: see node_modules/vard-app/docs/changing-a-service.md.`,
-      );
-    }
-    addStartOptions(db, doc);
-    db.exec("COMMIT");
-  } catch (err) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw err;
-  }
-}
-
-/** How long a start waits, in milliseconds, for another process that is writing. */
-const START_WAIT = 10_000;
 
 /** How long SQLite itself waits for a lock on this connection, in milliseconds. */
 export const busyTimeout = (db: DatabaseSync): number =>
   Number(Object.values(db.prepare("PRAGMA busy_timeout").get() ?? {})[0] ?? 0);
 
-/** Makes the database ready for the document, and adds the functions that the SQL uses. */
-export function prepareDatabase(db: DatabaseSync, doc: Doc): void {
-  db.exec("PRAGMA foreign_keys = ON;");
-  const before = busyTimeout(db);
-  db.exec(`PRAGMA busy_timeout = ${Math.max(before, START_WAIT)};`);
-  try {
-    // A table that exists is never changed, so one from an earlier document must be found here.
-    const drift = schemaDrift(db, doc);
-    if (drift.length) throw new Error(driftMessage(db, drift));
-    makeReady(db, doc);
-  } finally {
-    db.exec(`PRAGMA busy_timeout = ${before};`);
-  }
-  addFunctions(db);
-}
+/** Another process is writing. The digits above the last byte say why. */
+export const isBusy = (err: any) => typeof err?.errcode === "number" && (err.errcode & 0xff) === 5;
 
 /** Functions that the generated SQL uses for what SQLite cannot do the way the standard says. */
-function addFunctions(db: DatabaseSync): void {
+export function addFunctions(db: DatabaseSync): void {
   const fn = (name: string, f: (...args: any[]) => unknown) =>
     db.function(name, { deterministic: true }, f as never);
   // A filter asks with the same text for every row, so the last one is kept in lower case.
