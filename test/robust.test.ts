@@ -323,6 +323,39 @@ test("a handler or a port that never answers is ended by the time limit", async 
   assert.throws(() => setup({ handlerTimeoutMs: 0 }), /handlerTimeoutMs must be more than 0/);
 });
 
+test("a port that fails is not silent when the handler forgot to await it", async () => {
+  const unhandled: string[] = [];
+  // The test runner has a listener of its own, that would end the test.
+  const others = process.listeners("unhandledRejection");
+  process.removeAllListeners("unhandledRejection");
+  process.on("unhandledRejection", (err: any) => unhandled.push(err.message));
+  try {
+    const s = setup();
+    s.hooks.send = async () => {
+      await sleep(5);
+      throw new Error("mail server said no");
+    };
+    const forgot = await s.run(({ ports }) => {
+      ports.Mail.send({});
+    });
+    assert.equal(forgot.status, 200);
+    await sleep(30);
+    assert.deepEqual(unhandled, ["mail server said no"]);
+
+    // One that is awaited is the error of the command, or of the handler that catches it.
+    assert.equal((await s.run(({ ports }) => ports.Mail.send({}))).status, 500);
+    const caught = await s.run(async ({ ports }) => {
+      await assert.rejects(ports.Mail.send({}), /mail server said no/);
+    });
+    assert.equal(caught.status, 200);
+    await sleep(30);
+    assert.equal(unhandled.length, 1);
+  } finally {
+    process.removeAllListeners("unhandledRejection");
+    for (const other of others) process.on("unhandledRejection", other);
+  }
+});
+
 test("read in authenticate has the same time limit", async () => {
   const s = setup({
     handlerTimeoutMs: 40,
@@ -521,6 +554,25 @@ test("what was not delivered when the service stopped is delivered when it start
   });
   await until(() => again.rows(WAITING).length === 0, 1000);
   assert.deepEqual([delivered, again.rows(WAITING)], [[7, 0], []]);
+});
+
+test("the next event is found without reading the ones that are delivered", async () => {
+  const s = setup({ onEvent: () => {} });
+  const searches = new Set<string>();
+  const prepare = s.db.prepare.bind(s.db);
+  s.db.prepare = (sql) => {
+    if (/^SELECT.*"delivered_at" IS NULL/.test(sql)) searches.add(sql);
+    return prepare(sql);
+  };
+  await s.run(emitting(1));
+  await until(() => s.rows(WAITING).length === 0);
+  searches.delete(WAITING);
+  assert.ok(searches.size > 0);
+  for (const sql of searches) {
+    const plan = s.rows(`EXPLAIN QUERY PLAN ${sql}`).map((step: any) => step.detail);
+    assert.equal(plan.length, 1);
+    assert.match(plan[0], /USING INDEX _vard_events_waiting/);
+  }
 });
 
 test("a database that is closed while an event is delivered is no error", async () => {

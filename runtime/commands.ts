@@ -448,9 +448,9 @@ function handlerContext(
     const call = (method: string) => (input: any) => {
       const answer = given[method]!(input);
       if (answer instanceof Promise) {
-        const done = () => void life.waiting.delete(`${port}.${method}`);
         life.waiting.add(`${port}.${method}`);
-        answer.then(done, done);
+        // The handler gets this one, so that an error it forgot to await is still unhandled.
+        return answer.finally(() => void life.waiting.delete(`${port}.${method}`));
       }
       return answer;
     };
