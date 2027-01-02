@@ -4,10 +4,10 @@ import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import { routePath } from "hono/route";
+import { matchedRoutes } from "hono/route";
 import { type App, createApp, doc, migrations, type Options, openDatabase } from "./app.ts";
 import { SignIn } from "./runtime/auth.ts";
 import { openToRead } from "./runtime/backup.ts";
@@ -73,6 +73,8 @@ export interface RunningServer {
   stop(reason?: string): Promise<void>;
 }
 
+// A command has 30 seconds too: see handlerTimeoutMs.
+const EVENT_TIMEOUT = 30_000;
 const UPLOADS = 10;
 const OWN_LIMIT = 1_048_576;
 const SERVICE: string = doc.service.id;
@@ -216,6 +218,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
     );
   }
   const app: App = createApp({
+    eventTimeout: EVENT_TIMEOUT,
     ...rest,
     // In a trial nothing may reach anybody outside.
     onEvent: onEvent && !trial ? (event) => onEvent(event, app) : undefined,
@@ -244,7 +247,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
     background: background && !trial ? () => background(app) : undefined,
     ops: trial ? null : fileURLToPath(new URL("./ops.ts", import.meta.url)),
     // The one who develops starts it again all the time.
-    limits: mode === "production" ? {} : { stop: 2000 },
+    limits: mode === "production" ? {} : { stop: 2000, stopBody: 500, stopAnswer: 1000 },
   });
   isReady = server.ready;
   endWithProcess(server, entryLog);
@@ -339,6 +342,17 @@ const named = (name: string) => {
   if (context) context.route = name;
 };
 
+/**
+ * The address of your own that answers, as it is written in `routes`. The screens answer every
+ * address, so the last one that fits is seldom the right one.
+ */
+function ownAddress(c: Context): string | undefined {
+  const paths = matchedRoutes(c)
+    .map(({ path }) => path)
+    .filter((path) => path !== "*" && path !== "/*");
+  return paths.find((path) => !path.endsWith("*")) ?? paths.at(-1);
+}
+
 function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"]): Hono {
   const server = new Hono();
 
@@ -369,9 +383,8 @@ function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"
 
   server.use("*", async (c, next) => {
     await next();
-    const path = routePath(c, -1);
     const context = requestContext();
-    if (context && path !== "*" && path !== "/*") context.route ??= path;
+    if (context) context.route ??= ownAddress(c);
   });
   if (routes) {
     const before = server.routes.length;
@@ -421,8 +434,7 @@ function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"
   server.onError((err, c) => {
     if (err instanceof Problem) return problem(err);
     if (err instanceof HTTPException) return err.getResponse();
-    const path = routePath(c, -1);
-    named(path === "*" ? "unknown" : path);
+    named(requestContext()?.route ?? ownAddress(c) ?? "unknown");
     entryLog({
       level: "error",
       event: "internal_error",

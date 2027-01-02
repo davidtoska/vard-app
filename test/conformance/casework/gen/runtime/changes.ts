@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareDecimals, entityFields } from "vard-format";
-import { canonicalJson, type Doc, type FieldDef } from "./util.ts";
+import { canonicalJson, type Doc, type FieldDef, onlyOwn } from "./util.ts";
 
 const FIELD_KEYS = [
   "type",
@@ -115,6 +115,10 @@ export interface Need {
   example?: string;
 }
 
+/** The fields of an entity by name, and nothing for a name that is not one of them. */
+export const fieldsOf = (doc: Doc, entity: string) =>
+  onlyOwn<FieldDef>(doc.entities[entity] ? entityFields(doc, entity) : {});
+
 const enumOf = (doc: Doc, def: FieldDef): string[] | undefined => doc.types?.[def.type]?.values;
 
 /**
@@ -188,8 +192,8 @@ export function needs(before: Doc, after: Doc): Need[] {
   for (const [entity, now] of Object.entries<any>(after.entities)) {
     const old = before.entities[entity];
     if (!old) continue;
-    const was = entityFields(before, entity) as Record<string, FieldDef>;
-    const is = entityFields(after, entity) as Record<string, FieldDef>;
+    const was = fieldsOf(before, entity);
+    const is = fieldsOf(after, entity);
     for (const field of Object.keys(was)) {
       if (is[field]) continue;
       add({
@@ -300,7 +304,7 @@ export function needs(before: Doc, after: Doc): Need[] {
       });
     }
     for (const [rule, condition] of Object.entries<any>(now.invariants ?? {})) {
-      const earlier = old.invariants?.[rule];
+      const earlier = onlyOwn<any>(old.invariants ?? {})[rule];
       if (earlier && canonicalJson(earlier) === canonicalJson(condition)) continue;
       add({
         id: `hold ${entity}.${rule}`,
@@ -341,7 +345,7 @@ export function undecided(before: Doc, after: Doc, decides: string[]) {
   const has = (doc: Doc, name: string) => {
     const [entity, field] = name.split(".") as [string, string?];
     if (!doc.entities[entity]) return false;
-    return field === undefined || field in entityFields(doc, entity);
+    return field === undefined || field in fieldsOf(doc, entity);
   };
   const extra = (id: string) => {
     if (!id.startsWith("drop ")) return false;

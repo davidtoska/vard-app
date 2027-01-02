@@ -89,6 +89,29 @@ export const invalid = (errors: FieldError[]) =>
 /** The type of a file that came without one. */
 export const UNKNOWN_TYPE = "application/octet-stream";
 
+/**
+ * An option that npm kept for itself, or null. `npm run restore <backup> --try` runs the script
+ * without `--try`, and only the environment tells. `given` is what did arrive.
+ */
+export function lostToNpm(options: string[], given: Record<string, unknown>): string | null {
+  const kept = (name: string) => process.env[`npm_config_${name.replaceAll("-", "_")}`];
+  return (
+    options.find(
+      (name) =>
+        given[name] === undefined &&
+        // npm takes --to for the beginning of an option of its own.
+        (kept(name) || (name === "to" && kept("token-description"))),
+    ) ?? null
+  );
+}
+
+/**
+ * The same values, in an object where only they are found. Of a plain one every object would have
+ * a field named `constructor`, which the format lets a field be called.
+ */
+export const onlyOwn = <T>(values: Record<string, T>): Record<string, T> =>
+  Object.assign(Object.create(null), values);
+
 export const isObject = (v: unknown): v is Record<string, any> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -144,15 +167,15 @@ export function parseFields(
   const errors: FieldError[] = Object.keys(given)
     .filter((k) => !Object.hasOwn(fields, k))
     .map((k) => ({ field: prefix + k, message: "Is not known.", rule: "unknown" }));
-  const values: Record<string, any> = {};
+  // An object as any other, since it is what a handler gets as `ctx.input`. Only where a field that
+  // can be left out has the name of something that every object has, such as `constructor`, is it
+  // one without: a handler that asks for the field must not find that instead.
+  const hidden = Object.entries(fields).some(([name, def]) => def.optional && name in {});
+  const values: Record<string, any> = hidden ? onlyOwn({}) : {};
   for (const [name, def] of Object.entries(fields)) {
     let v = own(given, name);
     if (v === undefined) v = defaultOf(doc, def, now);
-    if (v === undefined && def.optional) {
-      // A handler that reads it must find nothing, and not what every object has by that name.
-      if (name in values) values[name] = undefined;
-      continue;
-    }
+    if (v === undefined && def.optional) continue;
     const r = parseValue(def, v, doc.types);
     if (r.ok) values[name] = r.value;
     else errors.push(fieldError(prefix + name, r, explain(def, v, r.message, true)));

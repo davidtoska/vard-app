@@ -159,6 +159,26 @@ test("a service in use is changed: released, drafted, decided, checked, tried an
       done.replace("import { migration", 'import { sep } from "node:path";\nimport { migration'),
     );
     no(a.vard("check"), /imports node:path\. It may only import \.\.\/gen\/migration\.ts/);
+    // SQL is not code, however it is written, and code inside a text is not one.
+    const body = (text: string) => done.replace("    // No todo(...) is left.\n", text);
+    for (const fair of [
+      'for (const row of db.all(`select id from "Note"`)) void row;',
+      "for (const row of db.all('select id from \"Note\"')) void row;",
+      'void Array.from("abc");',
+      `void ["a"].map((a) => \`\${a} \${[1].map((n) => \`\${n} from "Note"\`)}\`);`,
+      '// import "node:fs"',
+    ]) {
+      a.write(file, body(`    ${fair}\n`));
+      fine(a.vard("check"));
+    }
+    for (const foreign of [
+      'void import("node:fs");',
+      `void \`\${import("node:fs")}\`;`,
+      "void import(/* x */ `node:fs`);",
+    ]) {
+      a.write(file, body(`    ${foreign}\n`));
+      no(a.vard("check"), /imports node:fs\. It may only import/);
+    }
     a.write(file, done.replace('"Note" SET', '"Nota" SET'));
     no(a.vard("check"), /does not run on an empty database/, /Nota is no table/);
     a.write(file, done);

@@ -159,7 +159,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 
 ## How it works
 
-- **Tables.** Four tables beside those of the service: `_vard_auth_accounts`, `_vard_auth_sessions`, `_vard_auth_links` and `_vard_auth_attempts`. No view, command, handler or file reaches them. When a `User` is deleted, its account, sessions and link go with it.
+- **Tables.** Four tables beside those of the service: `_vard_auth_accounts`, `_vard_auth_sessions`, `_vard_auth_links` and `_vard_auth_attempts`. No view, command, handler or file reaches them. When a `User` is deleted, its account, sessions and link go with it, also when a migration deletes it.
 - **Passwords** are hashed with scrypt (N 32768, r 8, p 3), with a salt for each, and the parameters are stored with the hash. When they are raised in a later version, a password is hashed again the next time it is used. At least 12 characters, and not one of the common ones. There are no rules about digits and signs.
 - **Sessions.** The cookie has 32 random bytes, and only their hash is stored. It is `HttpOnly`, `SameSite=Strict`, and `Secure` with the prefix `__Host-` when the app is on https. A new sign-in and a new password give a new one. A new password ends every session of the user.
 - **Requests from other sites.** A request that is let in by the cookie, and every `POST` under `/auth`, must come from the page of the app itself: `Origin` and `Sec-Fetch-Site` are checked.

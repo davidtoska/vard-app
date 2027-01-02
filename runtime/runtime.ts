@@ -64,6 +64,12 @@ export interface RuntimeOptions {
    */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
   /**
+   * How many milliseconds `onEvent` may take for one event. One that takes longer is logged as
+   * `event_delivery_failed` and sent again later, so that a service that never answers does not
+   * stop every event after it. Default: as long as it wants. `startServer` gives 30 s.
+   */
+  eventTimeout?: number;
+  /**
    * The time of a request, as a timestamp with a time zone: `2027-03-01T09:00:00.000Z`. Default:
    * the clock. What it gives is checked, and stored in UTC with milliseconds.
    */
@@ -132,6 +138,10 @@ export interface Runtime extends RuntimeOptions {
    * when what runs is. For the one who stops a server.
    */
   endWork(): Promise<void>;
+  /** The delivery that runs now, or one that is done. It starts none. */
+  delivery(): Promise<void>;
+  /** The name of the event that is given to `onEvent` now, or null. */
+  sending(): string | null;
 }
 
 /** What is asked of a service whose tables are another version's now. */
@@ -168,6 +178,9 @@ function preparer(db: DatabaseSync) {
     return found;
   };
 }
+
+/** How many calls of `onEvent` may be left without an answer, before no more are made. */
+const MOST_HUNG = 5;
 
 /** Only the values that the SQL names, since SQLite rejects the ones it does not know. */
 const used = (names: string[], params: Params): Params =>
@@ -231,6 +244,10 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
       else if (entry.event === "database_migrated") console.log(entry.reason);
     });
+  /** The event that `onEvent` has now, and how many calls of it have not ended in time. */
+  let sending: string | null = null;
+  let hung = 0;
+  let hungSaid = Number.NEGATIVE_INFINITY;
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
@@ -350,7 +367,63 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       ended ??= Promise.all([delivery, ...ends.map((end) => end())]).then(() => {});
       return ended;
     },
+    delivery: () => delivery ?? Promise.resolve(),
+    sending: () => sending,
   };
+
+  // A command may be waiting for a port with its transaction open on this connection.
+  // The mark must not become a part of it, and be lost when that command fails. Gives the next one.
+  const delivered = (seq: number) =>
+    rt.exclusive(() =>
+      rt.transaction("write", () => {
+        rt.run(
+          `UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq AND "delivered_at" IS NULL`,
+          { at: new Date().toISOString(), seq },
+        );
+        return undelivered();
+      }),
+    );
+  const wentWell = () => {
+    clearTimeout(retry);
+    retry = undefined;
+    wait = FIRST_WAIT;
+  };
+  /** Gives one event to `onEvent`, and throws when it has not ended in time. */
+  async function send(event: StoredEvent): Promise<void> {
+    const limit = options.eventTimeout;
+    const work = (async () => rt.onEvent?.(event))();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((done) => {
+      if (limit !== undefined && Number.isFinite(limit)) {
+        timer = setTimeout(() => done("late"), limit);
+      }
+    });
+    sending = event.name;
+    try {
+      if ((await Promise.race([work, late])) !== "late") return;
+    } finally {
+      clearTimeout(timer);
+      sending = null;
+    }
+    // It may still end. When it does it was only slow, and the event is not sent once more.
+    hung += 1;
+    void work
+      .finally(() => {
+        hung -= 1;
+      })
+      .then(async () => {
+        if (!rt.db.isOpen) return;
+        await delivered(event.seq);
+        wentWell();
+        void rt.deliverEvents();
+      })
+      .catch((error) => {
+        if (rt.db.isOpen) rt.log({ level: "error", event: "event_delivery_failed", error });
+      });
+    throw new Error(
+      `onEvent did not end in ${limit! / 1000} seconds for ${event.name}, number ${event.seq}. It is sent again later, and those after it wait. Give what onEvent calls a limit of its own, such as: fetch(url, { signal: AbortSignal.timeout(10_000) })`,
+    );
+  }
 
   /**
    * The oldest event that is not delivered. It is only read and marked when no command is running,
@@ -367,17 +440,20 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         deliverAgain = false;
         let e = await rt.exclusive(() => rt.transaction("read", undelivered));
         while (e) {
+          // Each call that hangs can hold a connection, and the server needs some itself.
+          if (hung >= MOST_HUNG) {
+            delivery = undefined;
+            if (performance.now() - hungSaid >= 55_000) {
+              hungSaid = performance.now();
+              const reason = `${hung} calls of onEvent have not ended, so no event is sent until one of them does, or the server is started again. Give what onEvent calls a limit of its own.`;
+              rt.log({ level: "error", event: "event_delivery_failed", reason });
+            }
+            return tryLater();
+          }
           const { seq, name, payload, created_at } = e;
-          await rt.onEvent!({ seq, name, payload: JSON.parse(payload), created_at });
-          clearTimeout(retry);
-          retry = undefined;
-          wait = FIRST_WAIT;
-          const sql = `UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`;
-          const mark = () => {
-            rt.run(sql, { at: new Date().toISOString(), seq });
-            return undelivered();
-          };
-          e = await rt.exclusive(() => rt.transaction("write", mark));
+          await send({ seq, name, payload: JSON.parse(payload), created_at });
+          wentWell();
+          e = await delivered(seq);
         }
       }
       // Said here, and not after an await: a command may store an event before that.
@@ -387,18 +463,18 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       // The application has stopped, or must. The event is delivered when it starts again.
       if (!db.isOpen || isChanged(error)) return;
       rt.log({ level: "error", event: "event_delivery_failed", error });
-      // A command that tried before the planned attempt does not move it, and the wait is not
-      // longer for it: otherwise a busy second would put the next attempt minutes away.
-      if (retry || ended) return;
-      deliverLater(wait);
-      wait = Math.min(wait * 2, LONGEST_WAIT);
+      tryLater();
     }
   }
-  function deliverLater(ms: number) {
+  function tryLater() {
+    // A command that tried before the planned attempt does not move it, and the wait is not
+    // longer for it: otherwise a busy second would put the next attempt minutes away.
+    if (retry || ended) return;
     retry = setTimeout(() => {
       retry = undefined;
       void rt.deliverEvents();
-    }, ms);
+    }, wait);
+    wait = Math.min(wait * 2, LONGEST_WAIT);
     // A process that is done does not stay for this.
     retry.unref();
   }

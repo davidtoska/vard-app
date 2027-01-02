@@ -171,6 +171,29 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
+/**
+ * Reads a body and throws it away. False when it was not read to its end: there was more than the
+ * limit, nothing came for a moment, or it took too long. A caller who sends slowly, or never ends,
+ * must not be able to hold the answer back.
+ */
+async function discard(body: ReadableStream<Uint8Array>, limit: number): Promise<boolean> {
+  const reader = body.getReader();
+  const end = Date.now() + 5000;
+  for (let size = 0; size <= limit; ) {
+    let timer: NodeJS.Timeout | undefined;
+    const quiet = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), Math.min(300, end - Date.now()));
+    });
+    // When it fails the caller has left, and reads no answer either.
+    const part = await Promise.race([reader.read().catch(() => ({ value: undefined })), quiet]);
+    clearTimeout(timer);
+    if (part === null) return false;
+    if (part.value === undefined) return true;
+    size += part.value.byteLength;
+  }
+  return false;
+}
+
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
@@ -213,6 +236,12 @@ export function createApp(options: Options): App {
       },
       remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
+    // startServer lets the caller read an answer that came before the whole body was sent. In a
+    // server of the app itself, the connection could close first and take the answer with it.
+    if (caller === undefined && raw.body && !raw.bodyUsed) {
+      const limit = answerAuth ? null : core.bodyLimit(method, path);
+      if (limit !== null) cut = !(await discard(raw.body, limit));
+    }
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
     if (cut) response.headers.set("Connection", "close");

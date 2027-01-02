@@ -25,7 +25,7 @@ Every command is a script in \`package.json\`.
 | \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
 | \`npm run production\` | Whether the app is ready for others to use: looks at the code, tries the app in production mode on an empty database, and names everything that is not ready |
 | \`npm run db:create\` | Where the app runs: makes its database, the first time |
-| \`npm run backup\`, \`npm run restore\` | A backup while the server runs, and putting one back: \`node gen/ops.ts restore <backup>\` says what would happen, and how to go on |
+| \`npm run backup\`, \`npm run restore\` | A backup while the server runs, and putting one back: \`node gen/ops.ts restore <backup>\` says what would happen, and how to go on. Write options after \`node gen/ops.ts\`, never after \`npm run\`: npm keeps them for itself |
 | \`npm run release\` | Says that the service as it is now is the one in use. Run it when the app is first put into use, and for each version after that |
 | \`npm run migration\` | For a service in use, with a name after it: drafts what the stored rows become, after a change that could lose something or needs a value |
 | \`npm run db:try\` | Does that to a copy of the database, and says what happened. It changes nothing |
@@ -147,7 +147,7 @@ onEvent: async (event, vard) => {
 \`\`\`
 
 - When the service gets its first port, \`gen\` writes \`src/ports.ts\`, and \`src/main.ts\` must be given it: \`import { ports } from "./ports.ts";\`, and \`ports,\` in \`startServer({ ... })\`. \`gen\` says so until it is done.
-- An event is given at least once. When \`onEvent\` throws it is given again after a second, and then after longer and longer, up to five minutes. When the server stopped before it was done, it is given again when one starts. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
+- An event is given at least once. When \`onEvent\` throws, or does not end within 30 seconds, it is given again after a second, and then after longer and longer, up to five minutes. When the server stopped before it was done, it is given again when one starts. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
 - Throw only for what may go well later, such as a service that is down: the events after this one wait for it. An answer that will never be yes is stored, as \`invoice.refused\` does. Let the port give it as a part of its output.
 - Give each call a time limit in \`src/ports.ts\`: \`fetch(url, { signal: AbortSignal.timeout(10_000) })\`.
 - A port that is quick, and whose answer the user must have now, can be called in the handler: declare it in \`uses_ports\`. Do every check first, call it last, and after it only store the answer. When it throws, the user is told \`InternalError\`: catch it, and \`return ctx.fail(...)\` with an error the command declares.

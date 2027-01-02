@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { lostToNpm } from "../runtime/util.ts";
 import { DEPLOY_FILES } from "./deploy.ts";
 import { declared } from "./drafts.ts";
 import {
@@ -695,6 +696,7 @@ async function approve(args: string[]): Promise<number> {
     console.error(`${err.message}\n\n${USAGE}`);
     return 2;
   }
+  if (lostOption(["by"], { by }, "approve")) return 1;
   if (rest.length > 1 || by === "") {
     console.error(USAGE);
     return 2;
@@ -799,6 +801,16 @@ function currentService(dir: string): Record<string, any> | null {
   return null;
 }
 
+/** Says so when npm kept an option for itself. */
+function lostOption(options: string[], given: Record<string, unknown>, command: string): boolean {
+  const lost = lostToNpm(options, given);
+  if (!lost) return false;
+  console.error(
+    `npm kept --${lost} for itself, so it did not get here. Nothing was done. Write it without "npm run": npx vard-app ${command} --${lost}`,
+  );
+  return true;
+}
+
 function releaseApp(args: string[]): number {
   let values: { from?: string; check?: boolean };
   try {
@@ -808,6 +820,8 @@ function releaseApp(args: string[]): number {
     console.error(USAGE);
     return 2;
   }
+  // "npm run release --check" must not become the release itself.
+  if (lostOption(["from", "check"], values, "release")) return 1;
   if (values.from !== undefined && values.check) {
     console.error(USAGE);
     return 2;
@@ -1023,6 +1037,7 @@ async function productionOf(args: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
+  if (lostOption(["files", "url"], values, "production")) return 1;
   if (positionals.length > 1 || (values.files && values.url !== undefined)) {
     console.error(USAGE);
     return 2;
