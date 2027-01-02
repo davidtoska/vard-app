@@ -26,6 +26,7 @@ import {
   releaseFrom,
   waitingFor,
 } from "./migration.ts";
+import { ROLE_DRAFT } from "./sign-in.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -172,6 +173,15 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
   return notes;
 }
 
+/** What src/auth.ts lacks, as long as it has the draft of who has which role. */
+export function signInNotes(out: string): string[] {
+  const path = join(out, "src/auth.ts");
+  if (!existsSync(path) || !readFileSync(path, "utf8").includes(ROLE_DRAFT)) return [];
+  return [
+    "Nobody can sign in: src/auth.ts does not say which role a user has. Add role to User in service.vard.ts, an enum with the roles of the service, and remove role from src/auth.ts. Or write it there.",
+  ];
+}
+
 /** Test files that are named after a command the document does not have. */
 export function testsWithoutCommand(out: string, commands: string[]): string[] {
   const used = new Set(commands.map(testPath));
@@ -242,6 +252,7 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
+    for (const note of signInNotes(out)) console.error(`warning: ${note}`);
   }
   // Screens that were written from an interface are there, and this run did not get one.
   const screensLeft =
@@ -630,8 +641,8 @@ async function init(args: string[]): Promise<number> {
 }
 
 /**
- * The app for development: the server with the switch for development on, as src/auth.ts
- * describes it, and the screens with Vite when the app has screens. The same on every system: a
+ * The app for development: the server with the sign-in for development on, where a
+ * request from this machine says itself who it is from, and the screens with Vite when the app has screens. The same on every system: a
  * script cannot set a variable before its command on Windows.
  */
 function dev(args: string[]): number | Promise<number> {

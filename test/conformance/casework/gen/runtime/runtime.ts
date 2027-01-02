@@ -15,12 +15,23 @@ export interface LogEntry {
    * when what `authenticate` gave names no client, role or user of the service.
    * `database_migrated` when the server changed the tables as it started, and `database_changed`
    * when somebody else changed them under a server that is running: it must be started again.
+   *
+   * From sign-in, with `user_id` and `address`: `signed_in`, `sign_in_failed`, `sign_in_limited`,
+   * `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`.
+   * `unknown_address` and `wrong_public_url` are mistakes in how the app is set up. An entry
+   * never has a password, a session or a link.
    */
   event: string;
   operation?: string;
   /** Why, for the developer. Never sent to the caller. */
   reason?: string;
   error?: unknown;
+  /** The user that the entry is about. */
+  user_id?: string;
+  /** The manager who did it, when it is about another user. */
+  by?: string;
+  /** The address of the caller, when it is known. */
+  address?: string | null;
 }
 
 export interface StoredEvent {

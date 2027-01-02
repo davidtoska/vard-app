@@ -44,7 +44,8 @@ Every command of an app is a script in its `package.json`:
 | `npm run check` | Fails when a generated file is not up to date, and runs the types and the tests |
 | `npm test`, `npm run test:watch` | Only the tests, once or each time a file changes |
 | `npm run typecheck` | Only the types |
-| `npm run dev` | The server on port 3000 and the screens on port 5173, with a sign-in for development |
+| `npm run dev` | The server on port 3000 and the screens on port 5173, where you choose who to be |
+| `npm run user` | Who can sign in: makes the first administrator, and a new link for a forgotten password |
 | `npm run dev:api`, `npm run dev:web` | The two halves of `dev`, each alone |
 | `npm run build` | Builds the screens to `dist/web`, where the server serves them |
 | `npm start` | The server as it runs for real |
@@ -91,8 +92,8 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 | `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
-| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
-| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, and `web/dev-sign-in.tsx`: the sign-in for development. Left out with `--no-scaffold` |
+| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
+| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, behind the sign-in. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
@@ -186,7 +187,7 @@ The tests do not cover everything, and neither does this generator:
 
 - **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside.
 - **Tables follow the service, and never by a guess.** The server makes the changes that cannot lose anything, in one transaction after a backup. Everything else waits for a migration that someone wrote, and is applied with `node gen/migrate.ts`. A database that does not fit is refused at startup, unchanged, with what differs. See [changing a service that is in use](docs/changing-a-service.md).
-- **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
+- **Signing in** is made for each app: accounts with a password, sessions, invitations, limits on attempts, and the screens for it. `npm run user add ada@example.com role=admin name=Ada` makes the first administrator. `src/auth.ts` only says through which client people sign in, and which roles may invite others. The role is always that of the stored `User`. [docs/signing-in.md](docs/signing-in.md) says how it works, and how to add API keys or an identity provider.
 - **Events** are stored with the changes and given to `onEvent` afterwards, again after a restart only when another command runs.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails.
 - **Only SQLite.** Decimals are compared and sorted by functions written in JavaScript, so an index cannot be used for them.

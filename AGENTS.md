@@ -12,11 +12,11 @@ The types are a railing, not a cage. Judge a change by whether it makes the righ
 
 ## Where things are
 
-- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `dev`, `reset`, `release` and `migration`. `migration.ts` writes the files in `migrations/` of an app. `guide.ts` is the `AGENTS.md` a new app starts with.
+- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `dev`, `reset`, `release` and `migration`. `migration.ts` writes the files in `migrations/` of an app. `guide.ts` is the `AGENTS.md` a new app starts with. `sign-in.ts` finds where a service stores the role of a user, and writes `gen/auth.ts`.
 - `template/`: the small app that `vard-app new` starts an app with: a service, its handlers, tests and a screen. It must stay whole: a test starts an app from it, and runs its `gen`, its types and its tests. Every command of an app is a script in the `package.json` that `startFiles` writes, and `guide.ts` names each of them.
 - `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
-- `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js. `changes.ts` says what a change to a service needs, and `migrate.ts` does it to a database.
+- `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js. `changes.ts` says what a change to a service needs, and `migrate.ts` does it to a database. `auth.ts` is signing in, `password.ts` how a password is stored, and `user-cli.ts` is `npm run user`.
 - `test/fixtures`: two small services for the tests of the generator. `pnpm gen` keeps them up to date. They are not apps to copy.
 - `test/conformance`: the two apps of the standard, and the run of its HTTP tests.
 
@@ -42,7 +42,7 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 - A mistake in one of the four libraries is reported as an issue in its repository on GitHub, not worked around here.
 - What using the four teaches us is reported the same way, whenever there is something to report: a message that misleads, something the format or the language cannot say, a hole in the docs. The issues are left to gather, and solved together when there are enough of them.
 - How an issue is written is in "Reporting what was in the way" in `node_modules/vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-app`.
-- The steps of building an app, the files of an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command, a script or a generated file changes. `docs/changing-a-service.md` says what happens to a database when a service changes: keep it true when the runtime checks or changes a table differently.
+- The steps of building an app, the files of an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command, a script or a generated file changes. `docs/changing-a-service.md` says what happens to a database when a service changes: keep it true when the runtime checks or changes a table differently. `docs/signing-in.md` says how people sign in, and what it does not protect against: keep it true when `runtime/auth.ts` or `ui-react/sign-in.tsx` changes.
 - A new system table goes in `SYSTEM_TABLES`, and an existing one only ever gets new columns that may be null: old databases get them when they start.
 - The steps go one way: a step reads only what an earlier step has written, and knows nothing of the steps after it. A change to a command, a script or a generated file must keep that true.
 
@@ -51,6 +51,6 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 - Putting a rule in `gen/meta.ts`: visibility, access, invariants, `where`, or a field that no view returns. The file is sent to browsers.
 - Editing anything under a `gen/` folder, or a `vard.json`, by hand.
 - A change that `vard diff` reports as `review`, in any app.
-- Making a check on the caller, the client or a policy weaker in `runtime/`.
+- Making a check on the caller, the client or a policy weaker in `runtime/`, or anything in `runtime/auth.ts` and `runtime/password.ts`: who may sign in, how long, how often, and from where.
 - Letting the server or a command lose a stored value, or make one up, without a migration that says so.
 - Turning on `conformance: true` outside tests. It opens the whole database.

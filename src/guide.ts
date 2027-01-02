@@ -4,7 +4,7 @@ export const appGuide = (name: string) => `# ${name}
 
 An application made with [vard-app](https://github.com/davidtoska/vard-app): a Node.js server on SQLite, and screens in React. You write in four places, and a command makes everything else.
 
-The app starts as a small one that runs: notes that belong to the one who wrote them. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
+The app starts as a small one that runs: notes that belong to the one who wrote them, users with a role, and a real sign-in. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
 
 ## The commands
 
@@ -16,10 +16,11 @@ Every command is a script in \`package.json\`.
 | \`npm run check\` | Fails when a generated file is not up to date, and runs the types and the tests. Run it before you say that something is done |
 | \`npm test\` | Only the tests. \`npm run test:watch\` runs them again when a file changes |
 | \`npm run typecheck\` | Only the types. It names every place that does not fit, when \`gen\` says too little |
-| \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. It prints a line to paste into the sign-in |
+| \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. At the top of the page you choose who to be, without a password |
 | \`npm run dev:api\`, \`npm run dev:web\` | The two halves of \`dev\`, each alone |
 | \`npm run build\` | Builds the screens to \`dist/web\`, where the server serves them |
-| \`npm start\` | The server as it runs for real: it lets nobody in until \`src/auth.ts\` is written |
+| \`npm start\` | The server as it runs for real: people sign in with a password |
+| \`npm run user\` | Who can sign in: \`npm run user add ada@example.com role=admin name=Ada\` makes the first administrator, and prints a link where Ada chooses a password. Also \`invite\`, \`link\` for a forgotten password, \`close\`, \`sign-out\` and \`list\` |
 | \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
 | \`npm run release\` | Says that the service as it is now is the one in use. Run it when the app is first put into use, and for each version after that |
 | \`npm run migration\` | For a service in use, with a name after it: drafts what the stored rows become, after a change that could lose something or needs a value |
@@ -35,13 +36,12 @@ test/                      4  tests of the commands and of who sees what
 interface.vard-ui.ts       5  the screens
 web/styles.css             8  the look
 
-src/auth.ts                   who is calling: signing in is yours to write
-src/main.ts                   the server: the port, the database, the first user, events
+src/auth.ts                   who may sign in, and who may invite others
+src/main.ts                   the server: the port, the database, users to try with, events
 src/ports.ts                  what the commands call outside the service, when the service has ports
 migrations/                   what the stored rows become when a service in use changes. Commit it
 src/lib/                      code that several handlers share. Make it when you need it
 web/App.tsx, web/main.tsx     the start of the screens
-web/dev-sign-in.tsx           the sign-in for development: choose who to be, at the top of the page
 
 vard.json, service.ts, vard-ui.json, gen/      generated. Never edit them
 data/, dist/                                   the database for development, and the built screens
@@ -61,6 +61,7 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 ## Changing the small app into yours
 
 - Write your entities, views and commands in \`service.vard.ts\`, and \`npm run gen\`. Each new command gets a draft of its handler and a first test, marked \`todo\`.
+- Keep the \`User\` with its \`role\`, and \`user.create\` and \`user.setRole\`: signing in needs to know the role. A new role goes in \`UserRole\` and in \`roles\`.
 - Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
 - \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.
 
@@ -80,7 +81,7 @@ Everything about it, with what to do when the server does not start: \`node_modu
 
 - The service: \`node_modules/vard-spec/docs/guide.md\`.
 - A handler: the type of each is in \`gen/types.ts\`, and says what the command may read and write. \`ctx.fail("Code", "text")\` ends it with an error the service has declared for it.
-- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. Test each command, and for each rule of access both one who may and one who may not.
+- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. \`as\` says who is calling. A test of signing in gives \`createTestApp({ authenticate })\`, and uses \`account\` and \`visitor\`: see \`test/sign-in.test.ts\`. Test each command, and for each rule of access both one who may and one who may not.
 - The screens: \`node_modules/vard-ui-spec/docs/guide.md\`.
 - The look: the values at the top of \`gen/ui/lib/ui.css\`, which \`web/styles.css\` gives other values.
 - A migration: \`node_modules/vard-app/docs/changing-a-service.md\`.
@@ -91,11 +92,13 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 
 ## Signing in, and calling the service
 
-- Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`.
-- \`npm run dev\` turns on the sign-in for development: a request says itself who it is from, in the header \`Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}\`. The server prints such a line when it starts, listens only on this machine, and the screens let you choose who to be at the top of the page.
-- \`src/main.ts\` makes the first user, since no command can. Give it the values of a real person, and the role that can make the others.
+- Signing in is made for you, in \`gen/\`: accounts with a password, sessions, invitations, limits on attempts and the screens for it. Never write your own. \`src/auth.ts\` says the few things that are yours: \`defineSignIn({ client, managers })\`. How it works, and how to add an identity provider or API keys: \`node_modules/vard-app/docs/signing-in.md\`.
+- The role of a user is \`User.role\` in the database, read on every request. It is never in the request, and never anywhere else. Only a command that the highest role alone may run writes it, and not on the caller. \`gen\` warns about a command that more roles may run.
+- A \`User\` and an account are two things: a command makes the \`User\`, and a manager then invites them in Accounts, at the top of the page. The manager gets a link to send. Nobody but the user ever knows the password: never put one in a field, a seed, a test of real data or the environment.
+- \`npm run dev\` also turns on the sign-in for development: choose a user at the top of the page, or "the one who signs in" for the real sign-in. \`src/main.ts\` makes one user for each role to try with. A request without the screens sends \`Vard-Dev-Actor: {"id":"<a User id>"}\`. It works only on this machine.
+- Where others use the app, \`PUBLIC_URL\` is the address they use, and begins with \`https://\`. Set \`NODE_ENV=production\` there too. In \`src/main.ts\`, \`vard.fetch\` gets \`c.env\`: without it, attempts to sign in are not counted for each address.
 - The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
-- \`PORT\`, \`HOST\` and \`DATABASE\` are read in \`src/main.ts\`.
+- \`PORT\`, \`HOST\`, \`DATABASE\` and \`PUBLIC_URL\` are read in \`src/main.ts\`.
 
 ## Easy to guess wrong
 
@@ -124,6 +127,7 @@ The error codes there are, with what each means, are the type \`ErrorCode\` in \
 - Ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than before.
 - Ask a person before a migration that has a \`drop\`, since the values are gone for good, and before anything is run on a database that people use. Never make up what an old row gets: ask.
 - Never change the tables of a database by hand, and never remove a backup.
-- Ask a person before anyone but you can reach the server: \`npm run dev\` lets a request say itself who it is from.
+- Ask a person before anyone but you can reach the server, and never with \`npm run dev\`: it lets a request say itself who it is from.
+- Ask a person before you add a role to \`managers\` in \`src/auth.ts\`, before you turn \`role\` there into something else, and before \`npm run user\` on a database that people use. A manager can become any user.
 - When a library is in the way, report it as an issue in its repository, and do not work around it. See "Reporting what was in the way" in \`node_modules/vard-ui-spec/docs/guide.md\`.
 `;

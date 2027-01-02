@@ -141,6 +141,12 @@ A server that is running when its database is changed answers `503` with `Databa
 
 If a migration is stopped in the middle, by a crash or a lost connection, the database is as it was before. Run the command again. Two that run at once do no harm: the second waits, and then finds nothing to do. A stop can leave a half written backup that ends in `.partial`, or a copy from `--try`: `--status` names them, and they can be removed.
 
+## The accounts of the users
+
+Who can sign in is stored beside the tables of the service, in `_vard_auth_*`, and a migration cannot reach it. When `User` changes, its table may be made again, and everybody can still sign in afterwards. Never do that by hand: with `foreign_keys` on, `DROP TABLE "User"` deletes every account and says nothing.
+
+A new role on a `User` that people have needs a value for the rows that are there. Give them the role that may do the least, and let a person say who gets more.
+
 ## Backups
 
 A backup is made before a change is stored, beside the database: `data/tasks.db.before-3-20270102T100000Z.db`. It is a whole database, with everyone's data and files in it, and the same rules for who may read the file. Nothing removes it, and `npm run db:reset` leaves it. Decide how long they are kept: what is removed from the service is still in them.
@@ -197,7 +203,7 @@ npx vard diff old.json vard.json
 npm run db:reset
 ```
 
-It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. `src/main.ts` then makes the first user again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names.
+It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. With `npm run dev`, `src/main.ts` then makes the users to try with again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names.
 
 To keep the rows there instead, apply the migration you are writing with `node gen/migrate.ts --unreleased`. If you then change the file, that database must be made again.
 

@@ -16,12 +16,21 @@ export class Problem extends Error {
   code: string;
   detail: string;
   errors: FieldError[] | undefined;
-  constructor(status: number, code: string, detail: string, errors?: FieldError[]) {
+  /** Headers that the answer has besides its own, such as `Retry-After`. */
+  headers: Record<string, string> | undefined;
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    errors?: FieldError[],
+    headers?: Record<string, string>,
+  ) {
     super(detail);
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.errors = errors;
+    this.headers = headers;
   }
 }
 
@@ -118,3 +127,7 @@ export function decimalSortKey(value: string): string {
   if (!negative) return `1${digits}`;
   return `0${Array.from(digits, (d) => 9 - Number(d)).join("")}`;
 }
+
+/** A client that people sign in through: not one for a service, an AI agent or for nobody. */
+export const isForPeople = (client: any): boolean =>
+  client?.auth !== "none" && client?.actor_kind === "user";

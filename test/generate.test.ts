@@ -329,7 +329,9 @@ test("the drafts of a new app compile, and its first tests do not fail the run",
       { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
     );
     assert.equal(run.status, 0, run.stdout);
-    assert.match(run.stdout, new RegExp(`^# todo ${Object.keys(taskhub.commands).length}$`, "m"));
+    // Two are of signing in: nothing in this service says which role a user has.
+    const todo = Object.keys(taskhub.commands).length + 2;
+    assert.match(run.stdout, new RegExp(`^# todo ${todo}$`, "m"));
     // A command that only stores its input is done: the draft of its test passes as it is.
     assert.match(run.stdout, /^ok \d+ - task\.create # TODO/m);
   } finally {
@@ -440,7 +442,12 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     // The handlers came with the app, so no draft of a test was written, and none is todo.
     assert.match(run.stdout, /^# todo 0$/m);
     assert.match(run.stdout, /^# fail 0$/m);
-    assert.deepEqual(readdirSync(join(out, "test")).sort(), ["app.test.ts", "note.test.ts"]);
+    assert.deepEqual(readdirSync(join(out, "test")).sort(), [
+      "app.test.ts",
+      "note.test.ts",
+      "sign-in.test.ts",
+      "user.test.ts",
+    ]);
 
     // Every command of an app is a script, and each names something that is there.
     const scripts = JSON.parse(readFileSync(join(out, "package.json"), "utf8")).scripts;
@@ -456,6 +463,7 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
       "build",
       "start",
       "db:reset",
+      "user",
       "release",
       "migration",
       "db:migrate",

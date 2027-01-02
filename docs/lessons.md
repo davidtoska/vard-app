@@ -174,6 +174,16 @@ What was tried on SQLite before the tool for migrations was written, and would h
 - `UPDATE OR REPLACE` deletes rows, `WITH ... DELETE` passes as a read, and a value that is not given becomes null. None of them say so.
 - A crash just after a backup, and a new try in the same second, met its own file. Only the test that stops a process at each point found it.
 
+## Signing in
+
+What was found while the sign-in was made:
+
+- **Vite hides where a request comes from.** A proxy written as only an address sets `Host` to 127.0.0.1, and the server sees a caller on its own machine. The sign-in for development of every app before this was open to the network with `vite --host`. `changeOrigin: false` and `xfwd: true` show both.
+- **All tabs of a browser share one cookie.** When Bo signs in in a second tab, Ada's open page would store things as Bo. So a page says which user it is for.
+- **`Referrer-Policy: no-referrer` makes a browser send `Origin: null`** from the page of the app itself.
+- **npm takes `--role=admin` for itself**, and says nothing. So `npm run user` has no options: `role=admin` always arrives.
+- **SQLite deletes every account without a word** when the table of the users is made again with `foreign_keys` on. A migration turns it off before it begins, and a test holds it there.
+
 ## The releases of 1 January 2027
 
 What the sessions up to then had found was put into the four libraries, and released the same day.
@@ -191,6 +201,8 @@ What the releases did not settle:
 - The issues in the four repositories are left open, for a person to close.
 
 ## Waiting for a person
+
+- A review of the sign-in by somebody who did not write it: `runtime/auth.ts`, `runtime/password.ts` and `ui-react/sign-in.tsx`.
 
 - The apps `vetclinic`, `library` and `helpdesk` are new, so everything in them is `review`. In `vetclinic`: public rows in `Clinic` and `Slot`, open to the client `booking` without sign-in. In `library`: `Branch`, `Book` and `Copy` are public, the client `catalogue` reads them without sign-in, and the kiosk reads every member and loan and lends to any card number. In `helpdesk`: nothing is public, and the AI client `assistant` reads internal notes and scores, downloads attachments, and sets the score.
 - The names of three codes, before a freeze: `CLIENT_ALWAYS_DENIED` in vard-format, `RELATION_TWICE` in vard-ui-format, and `NOT_COMPILED` in vard-ui-spec.

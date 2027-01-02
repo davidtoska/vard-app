@@ -875,6 +875,33 @@ test("what people made by hand is still there after a table was made again", () 
   );
 });
 
+test("everybody can still sign in after the table of the users was made again", () => {
+  const before = service({ a: text });
+  const after = structuredClone(before);
+  // A new rule on a column makes SQLite make the table again, which drops the old one.
+  after.entities.User.fields.name = maybe(text);
+  after.entities.User.fields.role = { type: "string" };
+  const db = fresh(before);
+  put(db, "User", { id: id(1), name: "Ada" });
+  db.exec(`INSERT INTO "_vard_auth_accounts" VALUES ('${id(1)}', 'ada', 'a hash', NULL, '${AT}', '${AT}');
+    INSERT INTO "_vard_auth_sessions" VALUES ('s', '${id(1)}', 'password', '${AT}', '${AT}', '${AT}');
+    INSERT INTO "_vard_auth_links" VALUES ('${id(1)}', 'l', '${AT}', '${AT}')`);
+  const auth = () =>
+    ["accounts", "sessions", "links"].map((t) => all(db, `SELECT * FROM "_vard_auth_${t}"`));
+  const was = auth();
+  change(
+    db,
+    before,
+    after,
+    decide(before, after, (m) => void m.run(`UPDATE "User" SET "role" = 'member'`)),
+  );
+  assert.deepEqual(all(db, `SELECT "name", "role" FROM "User"`), [{ name: "Ada", role: "member" }]);
+  assert.deepEqual(auth(), was);
+  // And an account still goes with its user.
+  db.exec(`DELETE FROM "User"`);
+  assert.deepEqual(auth(), [[], [], []]);
+});
+
 // --- Several releases ---------------------------------------------------------------------------
 
 test("a database that skips releases ends as a new one, and a field that was dropped comes back empty", () => {
@@ -1551,10 +1578,12 @@ test("a database made by vard-app 0.1.2 starts as it is, and is left alone when 
     );
     before.close();
     const { rows, logged } = start();
-    const own = ([name]: unknown[]) => !String(name).startsWith("_vard_schema");
+    // What the runtime has for itself is added, and is empty.
+    const added = (name: unknown) => /^(sqlite_autoindex_)?_vard_(schema|auth_)/.test(String(name));
+    const own = ([name]: unknown[]) => !added(name);
     assert.deepEqual(rows.rows.filter(own), was.rows);
     assert.deepEqual(
-      rows.sql.filter((item) => item.name !== "_vard_schema"),
+      rows.sql.filter((item) => !added(item.name)),
       was.sql,
     );
     assert.deepEqual(logged, ["database_migrated"]);

@@ -2,6 +2,7 @@
 // The HTTP protocol of vard/1: chapter 4 of the standard.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { commandInput, entityFields, entityRelations, parseValue } from "vard-format";
+import { AUTH_LIMIT, type Auth, type OpenSignIn, openSignIn, SignIn } from "./auth.ts";
 import { checkKey, runCommand, storedRows } from "./commands.ts";
 import {
   type Caller,
@@ -25,6 +26,12 @@ export interface Request {
   body?: Uint8Array;
   /** True when the body was cut off because it was larger than the operation accepts. */
   truncated?: boolean;
+  /**
+   * The address of the caller, as the connection has it. Sign-in counts attempts for it. A server
+   * that finds the address in `X-Forwarded-For`, because it knows its proxy, gives that one here
+   * and takes the header away.
+   */
+  remote?: string;
 }
 
 export interface Response {
@@ -56,11 +63,18 @@ export interface AppOptions extends RuntimeOptions {
    * Finds out who is calling. Return `null` when the request has no credentials, and throw
    * `new Problem(401, "Unauthorized", ...)` when they are not valid. `read` gives the stored
    * rows, for a session, a key or the role of a user that is kept there.
+   *
+   * A `SignIn` does all of it, and answers the addresses under `/auth`: see auth.ts.
    */
-  authenticate: (
-    request: Request,
-    read: ReadStored,
-  ) => Credentials | null | Promise<Credentials | null>;
+  authenticate:
+    | ((request: Request, read: ReadStored) => Credentials | null | Promise<Credentials | null>)
+    | SignIn;
+  /** With a `SignIn`: where people reach the app. Default: http://localhost:3000. */
+  publicUrl?: string;
+  /**
+   * FOR DEVELOPMENT ONLY, with a `SignIn`: a request from this machine says itself who it is from.
+   */
+  developmentSignIn?: boolean;
   /** Comes before every address, for example `/api`. */
   prefix?: string;
   /**
@@ -69,6 +83,11 @@ export interface AppOptions extends RuntimeOptions {
    */
   conformance?: boolean;
 }
+
+type Authenticate = (
+  request: Request,
+  read: ReadStored,
+) => Credentials | null | Promise<Credentials | null>;
 
 export interface App {
   /** Answers one request, without a network. */
@@ -89,6 +108,13 @@ export interface App {
    * answered 503, and only a new start helps: let the health check fail.
    */
   databaseFits(): boolean;
+  /**
+   * Answers a request under `/auth`, with its whole path. Null without a `SignIn`: then the
+   * addresses there are the application's own.
+   */
+  answerAuth: ((request: Request) => Promise<Response>) | null;
+  /** What the application can do with sign-in. Null without a `SignIn`. */
+  auth: Auth | null;
   runtime: Runtime;
 }
 
@@ -114,6 +140,21 @@ export function createApp(options: AppOptions): App {
   const { doc } = rt;
   const prefix = (options.prefix ?? "").replace(/\/$/, "");
   let fixedNow: string | null = null;
+  const signIn = options.authenticate instanceof SignIn ? options.authenticate : null;
+  const ownAuthenticate = signIn ? null : (options.authenticate as Authenticate);
+  if (signIn && options.conformance) {
+    throw new Error(
+      "conformance: true lets a request say who it is from, so it cannot be used with defineSignIn.",
+    );
+  }
+  if (signIn && `${prefix}/`.startsWith("/auth/")) {
+    throw new Error(`The prefix ${prefix} is where sign-in answers. Give the service another one.`);
+  }
+  if (!signIn && options.developmentSignIn) {
+    throw new Error(
+      "developmentSignIn needs a sign-in made by defineSignIn. A function of your own decides itself who is calling.",
+    );
+  }
 
   // --- Callers ----------------------------------------------------------------------------------
 
@@ -127,6 +168,9 @@ export function createApp(options: AppOptions): App {
       const tx = storedRows(rt, caller, "authenticate", () => ({ read: true }));
       return rt.transaction("read", () => work(tx));
     });
+
+  const opened: OpenSignIn | null = signIn && openSignIn(rt, signIn, options, read);
+  const identify = opened?.authenticate ?? ((req: Request) => ownAuthenticate!(req, read));
 
   function system<T>(work: (tx: any) => T): Promise<T> {
     return rt.exclusive(async () => {
@@ -161,7 +205,7 @@ export function createApp(options: AppOptions): App {
       } catch {
         throw new Problem(401, "Unauthorized", "Unknown caller.");
       }
-    } else credentials = await options.authenticate(req, read);
+    } else credentials = await identify(req);
     // What authenticate gives is checked like everything else from outside.
     if (credentials !== null && !isObject(credentials)) {
       throw unknownCaller("error", "authenticate must return null or { client, id, role }.");
@@ -565,10 +609,14 @@ export function createApp(options: AppOptions): App {
       rt.log({ level: "error", event: "internal_error", operation, error: err });
       problem = new Problem(500, "InternalError", "Something went wrong.");
     }
-    const { status, code, detail, errors } = problem as Problem;
+    const { status, code, detail, errors, headers } = problem as Problem;
     return {
       status,
-      headers: { "Content-Type": "application/problem+json", "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": "application/problem+json",
+        "Cache-Control": "no-store",
+        ...headers,
+      },
       json: { type: "about:blank", title: code, status, code, detail, errors },
     };
   }
@@ -581,6 +629,16 @@ export function createApp(options: AppOptions): App {
     }
   }
 
+  const answerAuth =
+    opened &&
+    (async (req: Request): Promise<Response> => {
+      try {
+        return await opened.answer(req);
+      } catch (err) {
+        return failure(err, `${req.method} ${req.path}`);
+      }
+    });
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     void (async () => {
       const url = (req.url ?? "/").split("?")[0]!;
@@ -591,11 +649,12 @@ export function createApp(options: AppOptions): App {
       }
       let reply: Response;
       try {
-        if (prefix && !url.startsWith(`${prefix}/`)) {
+        const auth = answerAuth && url.startsWith("/auth/") ? answerAuth : null;
+        if (!auth && prefix && !url.startsWith(`${prefix}/`)) {
           throw new Problem(404, "UnknownOperation", "There is nothing at this address.");
         }
-        const path = url.slice(prefix.length);
-        const operation = route(method, path);
+        const path = auth ? url : url.slice(prefix.length);
+        const operation = auth ? { limit: AUTH_LIMIT, run: auth } : route(method, path);
         // Read at most one byte more than the operation accepts, to know that there was more.
         const chunks: Buffer[] = [];
         let size = 0;
@@ -613,6 +672,7 @@ export function createApp(options: AppOptions): App {
           headers,
           body: Buffer.concat(chunks),
           truncated,
+          remote: req.socket.remoteAddress,
         });
       } catch (err) {
         req.resume();
@@ -632,7 +692,16 @@ export function createApp(options: AppOptions): App {
     }
   }
 
-  return { call, handle, bodyLimit, system, databaseFits: rt.databaseFits, runtime: rt };
+  return {
+    call,
+    handle,
+    bodyLimit,
+    system,
+    databaseFits: rt.databaseFits,
+    answerAuth,
+    auth: opened?.auth ?? null,
+    runtime: rt,
+  };
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };

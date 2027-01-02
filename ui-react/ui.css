@@ -907,6 +907,93 @@ ul.vui-error {
   }
 }
 
+/* Signing in: the line with the one who is signed in, and what is in front of the screens. */
+.vui-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 0.35rem var(--vui-space);
+  border-bottom: 1px solid var(--vui-border);
+  background: var(--vui-header-bg);
+  color: var(--vui-header-text);
+  font-size: 0.9em;
+}
+.vui-who-name {
+  margin-right: auto;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vui-developer {
+  margin-right: auto;
+}
+.vui-developer select {
+  max-width: 100%;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--vui-space) * 0.75);
+  width: 100%;
+  max-width: calc(var(--vui-field-width) + 2 * var(--vui-space));
+  margin: 0 auto var(--vui-space);
+}
+.vui-sign-in > :is(p, h1) {
+  margin: 0;
+}
+.vui-link-made {
+  padding: var(--vui-space);
+  border: 1px solid var(--vui-primary);
+  border-radius: var(--vui-radius);
+}
+.vui-link-made p {
+  margin-top: 0;
+}
+.vui-link-made input {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--vui-border);
+  border-radius: var(--vui-radius);
+  background: var(--vui-surface);
+  color: var(--vui-text);
+  font: inherit;
+}
+.vui-accounts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vui-accounts > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem var(--vui-space);
+  padding: var(--vui-row) 0;
+  border-bottom: 1px solid var(--vui-border);
+}
+.vui-account {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vui-asked {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1 1 16rem;
+}
+.vui-asked > p {
+  margin: 0;
+}
+
 /* Where the user points with a finger, what can be pressed is large enough to hit. */
 @media (pointer: coarse) {
   .vui-button,
@@ -956,6 +1043,7 @@ ul.vui-error {
 /* On paper there is what the screen says, and nothing to press. */
 @media print {
   .vui-header,
+  .vui-who,
   .vui-skip,
   .vui-toasts,
   .vui-paging,

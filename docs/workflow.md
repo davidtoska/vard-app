@@ -48,7 +48,7 @@ An app uses npm, which comes with Node.js. npm builds a package from GitHub with
 4. Write the screens in `interface.vard-ui.ts`, with the names in `service.ts`. This is step 5.
 5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`: steps 6 and 7.
 6. Change the look in `web/styles.css`. This is step 8.
-7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, signed in as the first user.
+7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md).
 
 `vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
 
@@ -62,15 +62,14 @@ my-app/
   src/
     handlers/<group>/     4  what each command does: task.create is in handlers/task/create.ts
     lib/                     code that several handlers share, when there is any
-    auth.ts                  who is calling: signing in
-    main.ts                  the server: the port, the database, the first user, events
+    auth.ts                  who may sign in, and who may invite others
+    main.ts                  the server: the port, the database, users to try with, events
     ports.ts                 what the commands call outside the service, when it has ports
   test/                   4  tests of the commands, and of who sees what
   interface.vard-ui.ts    5  the screens
   web/
     styles.css            8  the look
     App.tsx, main.tsx        the start of the screens
-    dev-sign-in.tsx          the sign-in for development
     index.html
   vite.config.ts, tsconfig.json
   migrations/                what the stored rows become when a service in use changes
@@ -152,8 +151,8 @@ So the loop is short:
 | By | Written every time | Written once, then yours |
 |---|---|---|
 | `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
-| `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts` |
-| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens, `web/dev-sign-in.tsx` and `web/styles.css` for step 8 |
+| `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
+| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
 | `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |
 | `vard-app migration` | | `migrations/<number>-<name>.ts` with its `.json`, and `test/migration.<number>-<name>.test.ts` |
 

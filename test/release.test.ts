@@ -83,7 +83,7 @@ test("a service in use is changed: released, drafted, decided, checked, tried an
     fine(a.vard("release", "--check"));
     fine(a.migrate("--create"), /is now generation 1, release 1/);
     const first = db();
-    first.exec(`INSERT INTO "User" ("id", "created_at", "updated_at", "version", "name", "email") VALUES ('00000000-0000-7000-8000-000000000001', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 'Ada', 'ada@example.com');
+    first.exec(`INSERT INTO "User" ("id", "created_at", "updated_at", "version", "name", "email", "role") VALUES ('00000000-0000-7000-8000-000000000001', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 'Ada', 'ada@example.com', 'admin');
       INSERT INTO "Note" ("id", "created_at", "updated_at", "version", "title", "text", "done") VALUES ('00000000-0000-7000-8000-000000000002', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 'Buy milk', 'two', 0)`);
     first.close();
     fine(a.migrate("--status"), /The server starts with nothing to do/);

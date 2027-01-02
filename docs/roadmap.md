@@ -12,6 +12,7 @@
 
 - **PostgreSQL**, with the same tests. Decimals become `numeric` there, and several requests can run at once.
 - ~~**Migrations.**~~ Done: the server makes what cannot lose anything, and a file decides the rest. See [changing a service that is in use](changing-a-service.md).
+- ~~**Signing in.**~~ Done: accounts with a password, sessions and invitations, in every new app. See [signing in](signing-in.md). Not built: a second factor, and sending email.
 - **Several requests at once** on SQLite: a connection of its own for views, so that they do not wait for commands.
 - **Checked ports:** validate what goes in and out against the document.
 - **Contracts:** OpenAPI, and tools for AI agents named `task_create`, since some do not accept a dot.

@@ -317,8 +317,15 @@ export function installDom(): Dom {
   const listeners = new Set<Listener>();
   const window: any = {
     document,
-    location: { hash: "" },
-    history: { back() {} },
+    location: { hash: "", pathname: "/", search: "" },
+    history: {
+      back() {},
+      // As in a browser: the address is another one, and nobody is told.
+      replaceState(_state: unknown, _title: string, url: string) {
+        const at = url.indexOf("#");
+        window.location.hash = at < 0 ? "" : url.slice(at);
+      },
+    },
     navigator: { languages: ["en"] },
     // What a browser keeps between two visits.
     localStorage: {

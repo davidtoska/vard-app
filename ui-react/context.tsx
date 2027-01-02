@@ -124,7 +124,7 @@ const wanted = (): readonly string[] =>
 const LANGUAGE_KEY = "vui-language";
 
 /** The language the user chose before. A browser may refuse the store: then there is none. */
-function keptLanguage(): string | null {
+export function keptLanguage(): string | null {
   try {
     return window.localStorage?.getItem(LANGUAGE_KEY) ?? null;
   } catch {
@@ -132,10 +132,18 @@ function keptLanguage(): string | null {
   }
 }
 
-function keepLanguage(language: string): void {
+export function keepLanguage(language: string): void {
   try {
     window.localStorage?.setItem(LANGUAGE_KEY, language);
   } catch {}
+  for (const listener of [...languageListeners]) listener();
+}
+
+/** The sign-in is outside the screens, and follows the language that is chosen in them. */
+const languageListeners = new Set<() => void>();
+export function onKeptLanguage(listener: () => void): () => void {
+  languageListeners.add(listener);
+  return () => void languageListeners.delete(listener);
 }
 
 /** How long the user is told that something went well. */
@@ -525,6 +533,10 @@ export function useCommand(
       shown.current = false;
     };
   }, []);
+  // With a new client the user has signed in again: that they must is no longer true.
+  useEffect(() => {
+    setError((now: unknown) => (errorCode(now) === "Unauthorized" ? null : now));
+  }, [client]);
   const then = useRef({ after, onStay, done });
   then.current = { after, onStay, done };
 

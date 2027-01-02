@@ -53,6 +53,40 @@ CREATE TABLE IF NOT EXISTS "_vard_schema" (
   "applied_at" TEXT NOT NULL
 ) STRICT;
 
+-- Signing in: see docs/signing-in.md of vard-app. No view, command or handler can reach these.
+-- A password, a session and a link are only here as hashes.
+CREATE TABLE IF NOT EXISTS "_vard_auth_accounts" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "login" TEXT NOT NULL UNIQUE,
+  "password" TEXT,
+  "closed_at" TEXT,
+  "created_at" TEXT NOT NULL,
+  "password_changed_at" TEXT
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_sessions" (
+  "token_hash" TEXT PRIMARY KEY,
+  "user_id" TEXT NOT NULL REFERENCES "User" ("id") ON DELETE CASCADE,
+  "provider" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "seen_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_auth_sessions_user" ON "_vard_auth_sessions" ("user_id");
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_links" (
+  "user_id" TEXT PRIMARY KEY REFERENCES "User" ("id") ON DELETE CASCADE,
+  "token_hash" TEXT NOT NULL UNIQUE,
+  "created_at" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS "_vard_auth_attempts" (
+  "key" TEXT PRIMARY KEY,
+  "count" INTEGER NOT NULL,
+  "until" TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS "User" (
   "id" TEXT PRIMARY KEY,
   "created_at" TEXT NOT NULL,

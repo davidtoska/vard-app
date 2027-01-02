@@ -11,6 +11,7 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
+import { AUTH_LIMIT, type Auth, type SignIn } from "./runtime/auth.ts";
 import { readMigrations } from "./runtime/changes.ts";
 import { useWal } from "./runtime/schema.ts";
 import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
@@ -21,11 +22,19 @@ export { Problem } from "./runtime/app.ts";
 export { DatabaseRefused } from "./runtime/migrate.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 
-export interface App extends Omit<RuntimeApp, "system"> {
+export interface App extends Omit<RuntimeApp, "system" | "answerAuth"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
-  /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
+  /**
+   * Web Standard fetch handler for @hono/node-server and tests. Give it `c.env` too: sign-in
+   * counts attempts by the address of the caller, which is found there.
+   */
   fetch: Hono["fetch"];
+  /**
+   * What the application can do with sign-in: make a link, and open a session for somebody that an
+   * external identity provider has signed in. Null when `authenticate` is a function of your own.
+   */
+  auth: Auth | null;
   /**
    * Reads and writes stored rows as the application itself: without a caller, without policies
    * and outside a command. It is for what no command can do, such as making the first user when
@@ -72,10 +81,16 @@ export type Authenticate = (
 
 export interface Options
   extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate" | "migrations"> {
-  authenticate: Authenticate;
+  /** Made by `defineSignIn` in gen/auth.ts, or a function of your own. */
+  authenticate: Authenticate | SignIn;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
   ports?: Ports;
+}
+
+/** What @hono/node-server gives with a request: the connection it came on. */
+interface NodeEnv {
+  incoming?: { socket?: { remoteAddress?: string } };
 }
 
 function problemResponse(status: number, code: string, detail: string): globalThis.Response {
@@ -146,28 +161,31 @@ export function createApp(options: Options): App {
   });
   const prefix = (options.prefix ?? "").replace(/\/$/, "");
 
-  const dispatch = async (raw: globalThis.Request): Promise<globalThis.Response> => {
+  const dispatch = async (raw: globalThis.Request, env: unknown): Promise<globalThis.Response> => {
     const method = raw.method;
     const pathname = new URL(raw.url).pathname;
-    if (prefix && !pathname.startsWith(`${prefix}/`)) {
+    // Signing in is beside the service, and not under its prefix.
+    const answerAuth = pathname.startsWith("/auth/") ? core.answerAuth : null;
+    if (!answerAuth && prefix && !pathname.startsWith(`${prefix}/`)) {
       return problemResponse(404, "UnknownOperation", "There is nothing at this address.");
     }
-    const path = pathname.slice(prefix.length);
+    const path = answerAuth ? pathname : pathname.slice(prefix.length);
     const headers: Record<string, string | undefined> = {};
     raw.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    const limit = core.bodyLimit(method, path);
+    const limit = answerAuth ? AUTH_LIMIT : core.bodyLimit(method, path);
     const hasBody = method !== "GET" && method !== "HEAD" && limit !== null;
     const payload = hasBody
       ? await readBounded(raw.body, limit)
       : { body: new Uint8Array(), truncated: false };
-    const reply = await core.call({
+    const reply = await (answerAuth ?? core.call)({
       method,
       path,
       headers,
       body: payload.body,
       truncated: payload.truncated,
+      remote: (env as NodeEnv | undefined)?.incoming?.socket?.remoteAddress,
     });
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
@@ -176,21 +194,22 @@ export function createApp(options: Options): App {
   };
 
   const api = new Hono();
-  api.all("/views/:name", (c) => dispatch(c.req.raw));
-  api.all("/commands/:name", (c) => dispatch(c.req.raw));
-  api.all("/options/:set", (c) => dispatch(c.req.raw));
-  api.all("/options/:set/:action", (c) => dispatch(c.req.raw));
-  api.all("/files/:command/:input", (c) => dispatch(c.req.raw));
-  api.all("/files/:entity/:id/:field", (c) => dispatch(c.req.raw));
+  api.all("/views/:name", (c) => dispatch(c.req.raw, c.env));
+  api.all("/commands/:name", (c) => dispatch(c.req.raw, c.env));
+  api.all("/options/:set", (c) => dispatch(c.req.raw, c.env));
+  api.all("/options/:set/:action", (c) => dispatch(c.req.raw, c.env));
+  api.all("/files/:command/:input", (c) => dispatch(c.req.raw, c.env));
+  api.all("/files/:entity/:id/:field", (c) => dispatch(c.req.raw, c.env));
   if (options.conformance) {
-    api.all("/_conformance/:action", (c) => dispatch(c.req.raw));
+    api.all("/_conformance/:action", (c) => dispatch(c.req.raw, c.env));
   }
 
   let hono = new Hono();
   if (prefix) hono.route(prefix, api);
   else hono = api;
+  if (core.answerAuth) hono.all("/auth/*", (c) => dispatch(c.req.raw, c.env));
 
-  hono.notFound((c) => dispatch(c.req.raw));
+  hono.notFound((c) => dispatch(c.req.raw, c.env));
   hono.onError((err, c) => {
     core.runtime.log({
       level: "error",
@@ -240,6 +259,7 @@ export function createApp(options: Options): App {
     bodyLimit: core.bodyLimit,
     system: core.system,
     databaseFits: core.databaseFits,
+    auth: core.auth,
     runtime: core.runtime,
   };
 }
