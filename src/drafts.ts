@@ -3,6 +3,7 @@
 // Both are written once and then belong to the person who makes the app. A draft must compile as
 // it is. What cannot be worked out from the document is left as a line in a comment, never guessed.
 import { commandInput, entityFields, parseValue } from "vard-format";
+import { own } from "../runtime/util.ts";
 import { NOW, neededBySystem, neededFor, type Setting, TODAY } from "./rules.ts";
 import { pascal } from "./types.ts";
 
@@ -95,7 +96,7 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
       const values: string[] = [];
       for (const f of w.create as string[]) {
         const def = fields[f];
-        const given = input[f];
+        const given = own(input, f);
         // A list that is left out is empty.
         const must = !def.nullable && def.default === undefined && !def.array;
         // An input that may be missing or null cannot fill a field that must have a value.
@@ -206,11 +207,11 @@ function valueFor(
     sources.push({ expr: "ctx.target.id", def: id });
   }
   for (const [entity, row] of Object.entries(rows)) {
-    const def = (entityFields(doc, entity) as Record<string, Field>)[field];
+    const def = own<Field>(entityFields(doc, entity), field);
     if (def) sources.push({ expr: `${row}.${field}`, def });
   }
   if (target) {
-    const def = (entityFields(doc, target.entity) as Record<string, Field>)[field];
+    const def = own<Field>(entityFields(doc, target.entity), field);
     if (def) sources.push({ expr: `ctx.target.${field}`, def });
   }
   return sources.find((source) => fits(source, wanted))?.expr ?? null;
@@ -631,7 +632,7 @@ export function testDraft(doc: Doc, name: string): string {
   const refersTo = (field: string): string | null => {
     const written = [...Object.keys(command.writes ?? {}), ...(target ? [target.entity] : [])];
     for (const entity of written) {
-      const references = doc.entities[entity]?.fields?.[field]?.references;
+      const references = own<Field>(doc.entities[entity]?.fields, field)?.references;
       if (references) return references;
     }
     const byName = pascal(field.slice(0, -"_id".length));

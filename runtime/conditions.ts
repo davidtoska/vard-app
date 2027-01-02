@@ -5,7 +5,7 @@
 // stored rows becomes SQL, where NULL is the unknown. A filter whose param is missing therefore
 // disappears from the query, and indexes can be used.
 import { entityFields, entityRelations } from "vard-format";
-import { q } from "./schema.ts";
+import { amongSql, q } from "./schema.ts";
 import {
   compareValues,
   type Doc,
@@ -13,6 +13,7 @@ import {
   type FieldDef,
   isObject,
   lowerCase,
+  own,
   todayOf,
 } from "./util.ts";
 
@@ -106,7 +107,7 @@ type Operand = { value: any; def?: FieldDef } | { sql: string; def?: FieldDef };
 export function fieldReadable(c: Ctx, entity: string, alias: string, field: string): Out {
   const visibility = c.doc.entities[entity].visibility;
   if (field === "id" || (visibility.open ?? []).includes(field)) return TRUE;
-  const policy = visibility.fields?.[field];
+  const policy = own<any>(visibility.fields, field);
   if (!policy) return C(false);
   return policySql(c, policy, { known: c.base, rows: { row: { alias, entity } } });
 }
@@ -127,13 +128,13 @@ export function readableColumn(
 function operand(c: Ctx, node: any, scope: Scope, mode: Mode): Operand {
   if (Object.hasOwn(node, "lit")) return { value: node.lit };
   const [root, name] = node.var.split(".") as [string, string];
-  const known = scope.known[root];
+  const known = own(scope.known, root);
   if (node.var === "request.today" && known) {
     const day = todayOf(c.doc, known.value.now, node.days);
     return { value: day, def: REQUEST_FIELDS.today };
   }
-  if (known) return { value: known.value[name] ?? null, def: known.fields[name] };
-  const row = scope.rows[root];
+  if (known) return { value: own(known.value, name) ?? null, def: own(known.fields, name) };
+  const row = own(scope.rows, root);
   if (!row) throw new Error(`The condition uses ${node.var}, which is not available here.`);
   const def = entityFields(c.doc, row.entity)[name] as FieldDef;
   if (mode === "raw") return { sql: `${row.alias}.${q(name)}`, def };
@@ -198,10 +199,7 @@ function comparison(c: Ctx, node: any, scope: Scope, mode: Mode): Out {
     }
     const list = right.value as unknown[];
     if (list.length === 0) return S(`(CASE WHEN ${l} IS NULL THEN NULL ELSE 0 END)`);
-    if (type === "decimal") {
-      return S(`(${list.map((v) => `vard_dcmp(${l}, ${bind(v)}) = 0`).join(" OR ")})`);
-    }
-    return S(`(${l} IN (${list.map(bind).join(", ")}))`);
+    return S(`(${amongSql(type, l, list, bind)})`);
   }
   const r = rightKnown ? bind(right.value) : right.sql;
   if (node.op === "contains") return S(`vard_contains(${l}, ${r})`);
@@ -211,7 +209,7 @@ function comparison(c: Ctx, node: any, scope: Scope, mode: Mode): Out {
 }
 
 function exists(c: Ctx, node: any, scope: Scope, mode: Mode): Out {
-  let from = scope.rows[node.root];
+  let from = own(scope.rows, node.root);
   if (!from) throw new Error(`exists starts at ${node.root}, which is not available here.`);
   const tables: string[] = [];
   const conditions: string[] = [];
@@ -293,7 +291,7 @@ function readsUnknown(node: any, scope: Scope, bound: string[] = []): boolean {
   if (Object.hasOwn(node, "lit")) return false;
   if (node.var) {
     const [root, name] = node.var.split(".") as [string, string];
-    return !there(root) || (!bound.includes(root) && !!scope.known[root]?.unsent?.has(name));
+    return !there(root) || (!bound.includes(root) && !!own(scope.known, root)?.unsent?.has(name));
   }
   if (node.args) return node.args.some((a: any) => readsUnknown(a, scope, bound));
   if (node.arg) return readsUnknown(node.arg, scope, bound);

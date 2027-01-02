@@ -23,12 +23,13 @@ import {
   storageProblem,
   updateRow,
 } from "./runtime.ts";
-import { presentOption, q, sortKey, toDb } from "./schema.ts";
+import { amongSql, presentOption, q, sortKey, toDb } from "./schema.ts";
 import {
   canonicalJson,
   errorStatus,
   type Input,
   isObject,
+  own,
   Problem,
   parseFields,
   RowProblem,
@@ -94,7 +95,7 @@ export async function runCommand(
     checkOptions(rt, command.input ?? {}, input);
     checkFiles(rt, caller, name, command.input ?? {}, input);
 
-    const handler = rt.handlers[name];
+    const handler = own(rt.handlers, name);
     if (!handler) throw new Error(`There is no handler for ${name}.`);
     const life = startLife(name, true);
     const ctx = handlerContext(rt, caller, name, input, target, life);
@@ -102,8 +103,9 @@ export async function runCommand(
 
     const data: Record<string, any> = {};
     for (const [field, def] of Object.entries<any>(command.output ?? {})) {
-      if (result[field] === undefined && def.optional) continue;
-      const parsed = parseValue(def, result[field], doc.types);
+      const given = own(result, field);
+      if (given === undefined && def.optional) continue;
+      const parsed = parseValue(def, given, doc.types);
       if (!parsed.ok) throw new Error(`Output ${field} of ${name}: ${parsed.message}`);
       data[field] = parsed.value;
     }
@@ -264,8 +266,8 @@ const ORDERED = ["int", "float", "decimal", "date", "timestamp", "string", "emai
 function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, match: any) {
   const params: Record<string, any> = {};
   const parts: string[] = [];
-  const bind = (field: string, def: any, value: unknown) => {
-    let stored = value;
+  const stored = (field: string, def: any, value: unknown) => {
+    let given = value;
     if (def.type !== "json" && def.type !== "file") {
       // Only the form is checked: a value outside the limits of the field matches no row.
       const plain = { ...def, nullable: false, constraints: undefined };
@@ -275,15 +277,19 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
           `A find on ${entity} got ${JSON.stringify(value)} for ${field}. ${parsed.message}`,
         );
       }
-      stored = parsed.value;
+      given = parsed.value;
     }
+    return toDb(def, given);
+  };
+  const add = (value: unknown) => {
     const key = `m${Object.keys(params).length}`;
-    params[key] = toDb(def, stored);
+    params[key] = value;
     return `:${key}`;
   };
+  const bind = (field: string, def: any, value: unknown) => add(stored(field, def, value));
   if (!isObject(match)) throw new Error(`A find on ${entity} must get an object of fields.`);
   for (const [field, value] of Object.entries(match)) {
-    const def = fields[field];
+    const def = own(fields, field);
     if (!def) throw new Error(`${entity} has no field ${field}.`);
     const column = q(field);
     if (value === undefined) throw new Error(`A find on ${entity} got undefined for ${field}.`);
@@ -316,32 +322,33 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
         throw new Error(`A find on ${entity} got nothing to compare ${field} with: ${what}.`);
       }
       for (const [op, operand] of Object.entries<any>(value)) {
+        const compare = own(COMPARE, op);
         if (operand === undefined) {
           throw new Error(`A find on ${entity} got undefined for ${field}.${op}.`);
         }
         if (op === "in") {
           if (!Array.isArray(operand)) throw new Error(`${field}.in must be a list.`);
-          const list = operand.map((v) => bind(field, def, v)).join(", ");
-          parts.push(operand.length ? `${column} IN (${list})` : "0");
+          const list = operand.map((v) => stored(field, def, v));
+          parts.push(amongSql(def.type, column, list, add));
         } else if (op === "not" && Array.isArray(operand)) {
-          const list = operand.map((v) => bind(field, def, v)).join(", ");
+          const list = operand.map((v) => stored(field, def, v));
           // A row without a value has none of them.
-          if (operand.length) parts.push(`(${column} IS NULL OR ${column} NOT IN (${list}))`);
+          parts.push(`(${column} IS NULL OR NOT ${amongSql(def.type, column, list, add)})`);
         } else if (op === "not" || op === "ne") {
           parts.push(
             operand === null
               ? `${column} IS NOT NULL`
               : `${column} IS NOT ${bind(field, def, operand)}`,
           );
-        } else if (COMPARE[op] && !ORDERED.includes(def.type)) {
+        } else if (compare && !ORDERED.includes(def.type)) {
           throw new Error(
             `${entity}.${field} is ${def.type}, which has no order to compare by. Name the values: { in: [...] }.`,
           );
-        } else if (COMPARE[op] && operand !== null) {
+        } else if (compare && operand !== null) {
           parts.push(
             def.type === "decimal"
-              ? `vard_dcmp(${column}, ${bind(field, def, operand)}) ${COMPARE[op]} 0`
-              : `${column} ${COMPARE[op]} ${bind(field, def, operand)}`,
+              ? `vard_dcmp(${column}, ${bind(field, def, operand)}) ${compare} 0`
+              : `${column} ${compare} ${bind(field, def, operand)}`,
           );
         } else throw new Error(`A find on ${entity} cannot compare ${field} with ${op}.`);
       }
@@ -482,7 +489,7 @@ export function storedRows(
         mustRead();
         const { where, params } = matchSql(rt, entity, fields, match);
         const order = (options.sort_by ?? []).flatMap(({ field, dir }) => {
-          const def = fields[field];
+          const def = own(fields, field);
           if (!def) throw new Error(`${entity} has no field ${field}.`);
           if (def.array || def.type === "json" || def.type === "file") {
             throw new Error(`${entity}.${field} has no order, so rows cannot be sorted by it.`);
@@ -508,7 +515,7 @@ export function storedRows(
       },
       sum(field: string, match: Record<string, any> = {}) {
         mustRead();
-        const def = fields[field];
+        const def = own(fields, field);
         if (!def || def.array || !["int", "float", "decimal"].includes(def.type)) {
           throw new Error(`${entity}.${field} is not a number, so it cannot be added up.`);
         }
@@ -632,7 +639,7 @@ function handlerContext(
     ports,
     emit,
     fail(code: string, detail?: string): never {
-      const status = errorStatus(command.errors?.[code]);
+      const status = errorStatus(own(command.errors, code));
       if (status === undefined) throw new Error(`${name} has no error ${code}.`);
       throw new Problem(status, code, detail ?? "The command stopped.");
     },

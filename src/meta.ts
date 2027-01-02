@@ -152,7 +152,21 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
 }
 
 export function metaFile(doc: Doc, header: string): string {
-  return `${header}/** What a value looks like. \`guarded\`: the field may be missing from a row. */
+  const meta = JSON.stringify(clientMeta(doc), null, 2);
+  // TypeScript takes what is called `constructor` or `toString` for the function that every object
+  // has by that name, and then the type of what is in it is lost. So those names are written out for
+  // a service that has one.
+  const special = Object.getOwnPropertyNames(Object.prototype).some((name) =>
+    meta.includes(`"${name}":`),
+  );
+  const named = (type: string) => `${special ? "Named<" : "Record<string, "}${type}>`;
+  const types = special
+    ? `/** By name. Every object has functions such as \`constructor\`, and something here is called as one of them. */
+type Named<T> = Record<string, T> & { [K in keyof Object]?: T | Function };
+
+`
+    : "";
+  return `${header}${types}/** What a value looks like. \`guarded\`: the field may be missing from a row. */
 export interface MetaField {
   type: string;
   nullable?: boolean;
@@ -181,8 +195,8 @@ export interface MetaInclude {
   kind: "one" | "many" | "choice";
   entity?: string;
   choice_set?: string;
-  fields: Record<string, MetaField>;
-  include?: Record<string, MetaInclude>;
+  fields: ${named("MetaField")};
+  include?: ${named("MetaInclude")};
   /** The totals of all its rows together: one object, which is always there, and not a list. */
   single?: boolean;
 }
@@ -192,9 +206,9 @@ export interface MetaView {
   clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
-  params: Record<string, MetaField>;
-  fields: Record<string, MetaField>;
-  include?: Record<string, MetaInclude>;
+  params: ${named("MetaField")};
+  fields: ${named("MetaField")};
+  include?: ${named("MetaInclude")};
   /** The view gives the totals of all its rows together: always one item. */
   single?: boolean;
   sort_by: string[];
@@ -206,8 +220,8 @@ export interface MetaView {
 export interface MetaCommand {
   description?: string;
   clients: string[];
-  input: Record<string, MetaField>;
-  output: Record<string, MetaField>;
+  input: ${named("MetaField")};
+  output: ${named("MetaField")};
   /** The command's own error codes, and their HTTP status. */
   errors: Record<string, number>;
   idempotency?: string;
@@ -223,18 +237,18 @@ export interface ServiceMeta {
     description?: string;
     time_zone?: string;
   };
-  clients: Record<string, { label: string; auth: string; actor_kind: string }>;
+  clients: ${named("{ label: string; auth: string; actor_kind: string }")};
   roles: string[];
-  types: Record<string, { values: string[]; description?: string }>;
-  choice_sets: Record<string, { clients: string[]; description?: string }>;
-  views: Record<string, MetaView>;
-  commands: Record<string, MetaCommand>;
+  types: ${named("{ values: string[]; description?: string }")};
+  choice_sets: ${named("{ clients: string[]; description?: string }")};
+  views: ${named("MetaView")};
+  commands: ${named("MetaCommand")};
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
  * browser. It holds no rule about who may read or change what, and no field that no view returns.
  */
-export const serviceMeta: ServiceMeta = ${JSON.stringify(clientMeta(doc), null, 2)};
+export const serviceMeta: ServiceMeta = ${meta};
 `;
 }

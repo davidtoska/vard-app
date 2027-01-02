@@ -7,7 +7,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { StoredEvent } from "../runtime/runtime.ts";
-import { start, typesSay } from "./depot.ts";
+import { depot, start, typesSay } from "./depot.ts";
+
+/** The service, where the command that exports a document may also change one. */
+function withUpdate() {
+  const doc = structuredClone(depot) as any;
+  doc.commands["document.export"].writes.Document.update = ["content"];
+  return doc;
+}
 
 const until = async (holds: () => unknown) => {
   for (let i = 0; i < 500 && !(await holds()); i++) await new Promise((r) => setTimeout(r, 2));
@@ -153,4 +160,52 @@ const vard = createApp({
 `,
   });
   assert.equal(said, "");
+});
+
+test("a port that the application calls waits for a file until no command is running", async () => {
+  // A command that replaces the file of a document, and has not decided whether it will.
+  let reached = () => {};
+  let decide = (_ends: () => void) => {};
+  let made = "";
+  const inside = new Promise<void>((done) => (reached = done));
+  const decided = new Promise<() => void>((done) => (decide = done));
+  const s = start({
+    handlers: {
+      "document.export": async ({ tx, files }) => {
+        made = files.create({ filename: "new.csv", content_type: "text/csv", content: "new" });
+        tx.Document.update(tx.Document.find()[0].id, { content: made });
+        reached();
+        (await decided)();
+      },
+    },
+    ports: {
+      Mail: {
+        ping: () => ({}),
+        send: (input, files) => ({
+          reference: new TextDecoder().decode(files.read(input.file).content),
+        }),
+      },
+    },
+    doc: withUpdate(),
+  });
+  const file = await s.app.system((tx, files) => {
+    const old = { filename: "old.csv", content_type: "text/csv", content: "old" };
+    return tx.Document.create({ name: "Letter", content: files.create(old) }).content.id;
+  });
+  const running = s.post("/commands/document.export", { name: "x" });
+  await inside;
+  // The command has written both, and saved neither.
+  const send = async (id: string) => s.app.ports.Mail.send({ to: "a@example.com", file: id });
+  const answers = Promise.allSettled([send(file), send(made)]);
+  // What needs no file does not wait.
+  assert.deepEqual(s.app.ports.Mail.ping({}), {});
+  await new Promise((r) => setTimeout(r, 20));
+  decide(() => {
+    throw new Error("it is not to be");
+  });
+  assert.equal((await running).status, 500);
+  const [old, fresh] = await answers;
+  assert.deepEqual(old, { status: "fulfilled", value: { reference: "old" } });
+  assert.equal(fresh.status, "rejected");
+  assert.match(String((fresh as PromiseRejectedResult).reason), /cannot read the file/);
 });

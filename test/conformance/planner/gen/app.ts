@@ -63,6 +63,7 @@ export interface App extends Omit<RuntimeApp, "system" | "run" | "ports" | "sche
   /**
    * The ports, for `onEvent`: `await vard.ports.Mail.send({ ... })`. No command waits for them
    * here, so a slow one keeps nobody waiting. Store what it answers with `vard.run`.
+   * A method that takes a file is called when no command is running: the file is read first.
    */
   ports: PortCalls;
   /**

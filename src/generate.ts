@@ -220,6 +220,7 @@ export interface App extends Omit<RuntimeApp, "system" | "run" | "ports" | "sche
   /**
    * The ports, for \`onEvent\`: \`await vard.ports.Mail.send({ ... })\`. No command waits for them
    * here, so a slow one keeps nobody waiting. Store what it answers with \`vard.run\`.
+   * A method that takes a file is called when no command is running: the file is read first.
    */
   ports: PortCalls;
   /**
@@ -569,7 +570,9 @@ export function createTestApp(options: TestOptions = {}) {
     const given = (options.ports as Record<string, Record<string, unknown>> | undefined)?.[port];
     ports[port] = { ...given };
     for (const method of Object.keys(def.methods)) {
-      ports[port][method] ??= () => {
+      // Not \`??=\`: a method can have the name of something that every object has.
+      if (Object.hasOwn(ports[port], method) && ports[port][method]) continue;
+      ports[port][method] = () => {
         throw new Error(
           \`The test gave no \${port}.\${method}. Give it: createTestApp({ ports: { \${port}: { \${method}(input) { ... } } } }).\`,
         );

@@ -20,6 +20,7 @@ import {
   fieldError,
   invalid,
   isObject,
+  own,
   Problem,
   parseFields,
   SUM_DIGITS,
@@ -119,7 +120,7 @@ function laterSql(rt: Runtime, c: Ctx, keys: Key[], after: Record<string, any>):
   const later = (i: number): string => {
     const at = keys[i];
     if (!at) return "0";
-    const value = after[at.name] ?? null;
+    const value = own(after, at.name) ?? null;
     const rest = later(i + 1);
     if (value === null) return at.nullable ? `(${at.column} IS NULL AND ${rest})` : "0";
     const bound = sortKey(rt.doc, at.def, c.binder.bind(value));
@@ -257,7 +258,7 @@ function groupsOf(
   // A sum of whole numbers can be larger than a number is exact for, and is then an error when it
   // is to be shown. So it comes as a text.
   const shown = [...(o.link ? [PARENT] : []), ...grouped, ...Object.keys(totals)].map((name) =>
-    node.totals[name]?.op === "sum" && totals[name]!.type === "int"
+    own<any>(node.totals, name)?.op === "sum" && totals[name]!.type === "int"
       ? `CAST(g.${q(name)} AS TEXT) AS ${q(name)}`
       : `g.${q(name)}`,
   );
@@ -446,7 +447,7 @@ function readCursor(rt: Runtime, cursor: unknown, name: string, sort: Sort[]): R
         return typeof v === "string" && SUM.test(v);
       }
       const scale = String(v).split(".")[1]?.length ?? 0;
-      const def = { ...(totals[k] ?? fields[k])!, constraints: undefined, scale };
+      const def = { ...(own<any>(totals, k) ?? fields[k]), constraints: undefined, scale };
       return parseValue(def, v, rt.doc.types).ok;
     };
     const ok =
@@ -555,7 +556,8 @@ export function runView(rt: Runtime, caller: Caller, name: string, body: Record<
     const values = names.map((field) => {
       if (!last.canRead(field)) return [field, null];
       const value = last.row[field];
-      return [field, types[field] ? showTotal(types[field], value) : value];
+      const total = own(types, field);
+      return [field, total ? showTotal(total, value) : value];
     });
     next = Buffer.from(
       JSON.stringify({ view: name, sort, after: Object.fromEntries(values) }),

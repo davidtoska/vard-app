@@ -1023,6 +1023,7 @@ export interface ProbeValuesInput {
   later: string;
   before: string;
   at: string;
+  constructor?: string;
 }
 /** What a client sends to probe.values. */
 export interface ProbeValuesBody {
@@ -1031,6 +1032,7 @@ export interface ProbeValuesBody {
   later?: string;
   before?: string;
   at?: string;
+  constructor?: string | Function;
 }
 export interface ProbeValuesOutput {
   project_id: string;
@@ -1038,6 +1040,7 @@ export interface ProbeValuesOutput {
   later: string;
   before: string;
   at: string;
+  constructor?: string | Function;
 }
 export interface ProbeValuesContext {
   actor: SignedInActor;

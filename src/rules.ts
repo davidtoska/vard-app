@@ -5,6 +5,7 @@
 // understand is counted, and never guessed. Who gets through is decided in runtime/.
 import { commandInput, entityFields, entityRelations } from "vard-format";
 import { dates } from "../runtime/dates.ts";
+import { own } from "../runtime/util.ts";
 
 type Doc = Record<string, any>;
 type Field = Record<string, any>;
@@ -245,12 +246,12 @@ class Reader {
 
   /** A rule about a related row: the way there, and what the row at the end must be. */
   related(c: any, want: boolean, scope: Scope): Answer[] {
-    let entity = scope[c.root];
+    let entity = own(scope, c.root);
     const passed = new Set(Object.values(scope));
     let way: Answer = NOTHING;
     let many = false;
     for (const hop of (c.relation as string).split(".")) {
-      const relation = entity ? (entityRelations(this.doc, entity) as Doc)[hop] : undefined;
+      const relation = entity ? own<any>(entityRelations(this.doc, entity), hop) : undefined;
       // A draft has one row of each entity, and its User is the caller.
       if (!relation?.target || relation.target === "User" || passed.has(relation.target)) {
         return [UNREAD];
@@ -277,10 +278,10 @@ class Reader {
 
   field(side: any, scope: Scope) {
     const [root, name] = String(side?.var ?? "").split(".");
-    const entity = scope[root!];
+    const entity = own(scope, root!);
     if (!entity || !name) return null;
     const fields = entity === "input" ? this.input : entityFields(this.doc, entity);
-    const def = (fields as Record<string, Field>)[name];
+    const def = own(fields as Record<string, Field>, name);
     return def ? { entity, name, def } : null;
   }
 

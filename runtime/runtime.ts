@@ -22,6 +22,8 @@ import {
   type FieldDef,
   type FieldError,
   fieldError,
+  own,
+  ownMethod,
   type Problem,
   RowProblem,
   UNKNOWN_TYPE,
@@ -174,7 +176,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   // A port that is missing is found now, and not by the first caller of a command that uses it.
   for (const [port, def] of Object.entries<any>(doc.ports ?? {})) {
     for (const method of Object.keys(def.methods ?? {})) {
-      if (typeof options.ports?.[port]?.[method] !== "function") {
+      if (!ownMethod(options.ports?.[port], method)) {
         throw new Error(
           `The port ${port}.${method} is not set up. Give it to createApp: ports: { ${port}: { ${method}(input) { ... } } }.`,
         );
@@ -532,7 +534,7 @@ function checkInvariants(rt: Runtime, entity: string, id: string): void {
   const sql = `SELECT ${columns.join(", ")} FROM ${q(entity)} AS t0 WHERE t0."id" = ${c.binder.bind(id)}`;
   const row = rt.get(sql, c.binder.params) ?? {};
   for (const [name] of invariants) {
-    if (!row[name]) continue;
+    if (!own(row, name)) continue;
     // The rule can be about a field that the caller cannot read, so only the developer gets its name.
     const reason = `The invariant ${name} of ${entity} does not hold.`;
     rt.log({ level: "info", event: "invariant_broken", operation: entity, reason });
@@ -548,11 +550,12 @@ function insert(rt: Runtime, caller: Caller, entity: string, values: Row): Row {
   const row: Row = { id: uuidv7(), created_at: caller.now, updated_at: caller.now, version: 1 };
   const broken: FieldError[] = [];
   for (const [name, def] of Object.entries(fields)) {
-    if (name in row) continue;
+    if (Object.hasOwn(row, name)) continue;
     if (name === "created_by_id") row[name] = caller.actor.id;
     else {
       const start = def.array ? [] : defaultOf(rt.doc, def, caller.now);
-      const value = values[name] === undefined ? start : values[name];
+      const given = own(values, name);
+      const value = given === undefined ? start : given;
       row[name] = storable(rt, name, def, value, null, broken);
     }
   }

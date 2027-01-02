@@ -4,7 +4,7 @@
 import { entityFields } from "vard-format";
 import type { FileInfo, Runtime } from "./runtime.ts";
 import { q } from "./schema.ts";
-import { uuidv7 } from "./util.ts";
+import { own, ownMethod, uuidv7 } from "./util.ts";
 
 /** A stored file with its content. A text is `new TextDecoder().decode(file.content)`. */
 export interface FileContent extends FileInfo {
@@ -107,9 +107,11 @@ export function handlerFiles(
 ) {
   const { doc } = rt;
   const command = doc.commands[name];
-  const own = new Set<string>(fileFields(command.input ?? {}).map((field) => input[field]));
+  const reached = new Set<string>(
+    fileFields(command.input ?? {}).map((field) => own(input, field)),
+  );
   const may = (id: string) =>
-    own.has(id) ||
+    reached.has(id) ||
     Object.keys(doc.entities).some(
       (entity) =>
         reads(entity) &&
@@ -128,7 +130,7 @@ export function handlerFiles(
       );
       if (!writes) throw new Error(`${name} writes no file field, so it cannot make a file.`);
       const id = createFile(rt, now, file);
-      own.add(id);
+      reached.add(id);
       return id;
     },
   };
@@ -140,15 +142,50 @@ export const systemFiles = (rt: Runtime, now: string) => ({
   create: (file: NewFile) => createFile(rt, now, file),
 });
 
-/** The ports for the application itself: after an event, when no command is waiting for them. */
+/**
+ * The ports for the application itself: after an event, when no command is waiting for them. A
+ * method that takes a file is called when the file is read, and that waits for its turn: a command
+ * that is running may have replaced the file, or made it, and not saved that.
+ */
 export const systemPorts = (rt: Runtime, now: () => string): Record<string, any> =>
   Object.fromEntries(
     // Only those of the service: src/ports.ts may still have one that was removed from it.
-    Object.keys(rt.doc.ports ?? {}).map((port) => [
-      port,
-      callPort(rt, port, (id) => systemFiles(rt, now()).read(id)),
-    ]),
+    Object.entries<any>(rt.doc.ports ?? {}).map(([port, { methods = {} }]) => {
+      const nothing = (): never => {
+        throw new Error(`${port} was called with another file than the one that was read for it.`);
+      };
+      const direct = callPort(rt, port, nothing);
+      const calls = Object.entries<any>(methods).map(([method, def]) => {
+        const fields = fileFields(def.input ?? {});
+        if (fields.length === 0) return [method, direct[method]];
+        const call = async (input: any) => {
+          const ids = fields.map((field) => idOf(own(input, field)));
+          const read = await rt.exclusive(() => {
+            const { read } = systemFiles(rt, now());
+            const wanted = [...new Set(ids.filter((id) => typeof id === "string"))];
+            return new Map(wanted.map((id) => [id, attempt(() => read(id))]));
+          });
+          // One that is not there is an error for the port that reads it, and not before.
+          const reader = (id: string) => (read.get(id) ?? nothing)();
+          return callPort(rt, port, reader)[method]!(input);
+        };
+        return [method, call];
+      });
+      return [port, Object.fromEntries(calls)];
+    }),
   );
+
+/** Does the work now, and gives what it gave, or throws what it threw, when it is asked. */
+function attempt<T>(work: () => T): () => T {
+  try {
+    const result = work();
+    return () => result;
+  } catch (err) {
+    return () => {
+      throw err;
+    };
+  }
+}
 
 /**
  * The port as the one who calls it has it: with the input only. The method also gets a reader of
@@ -166,7 +203,7 @@ export function callPort(
     methods.map(([method, def]) => [
       method,
       (input: any) => {
-        const named = fileFields(def.input ?? {}).map((field) => idOf(input?.[field]));
+        const named = fileFields(def.input ?? {}).map((field) => idOf(own(input, field)));
         const files = {
           read(file: unknown): FileContent {
             const id = idOf(file);
@@ -178,7 +215,7 @@ export function callPort(
             return read(id);
           },
         };
-        return given[method]!(input, files);
+        return ownMethod(given, method)!.call(given, input, files);
       },
     ]),
   );

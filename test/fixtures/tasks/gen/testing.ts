@@ -118,7 +118,9 @@ export function createTestApp(options: TestOptions = {}) {
     const given = (options.ports as Record<string, Record<string, unknown>> | undefined)?.[port];
     ports[port] = { ...given };
     for (const method of Object.keys(def.methods)) {
-      ports[port][method] ??= () => {
+      // Not `??=`: a method can have the name of something that every object has.
+      if (Object.hasOwn(ports[port], method) && ports[port][method]) continue;
+      ports[port][method] = () => {
         throw new Error(
           `The test gave no ${port}.${method}. Give it: createTestApp({ ports: { ${port}: { ${method}(input) { ... } } } }).`,
         );

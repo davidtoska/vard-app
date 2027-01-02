@@ -120,7 +120,7 @@ A file on a row, and in an input, is only its description or its id. The content
 A command that calls a port holds its transaction open until the port answers. Everyone else waits, and what the port did is not undone when the command then fails. So a port that is slow, that can be down, or whose answer must be stored, is called after the commit:
 
 1. The command that the user runs stores that it is under way, such as \`status: "sending"\`, and emits an event.
-2. \`onEvent\` in \`src/main.ts\` calls the port. No transaction is open, and nobody waits.
+2. \`onEvent\` in \`src/main.ts\` calls the port. No transaction is open, and nobody waits. A file in its input is read first, when no command is running.
 3. A command with \`clients: []\` stores the answer, and another one that it was refused. The screens show the status.
 
 \`\`\`ts

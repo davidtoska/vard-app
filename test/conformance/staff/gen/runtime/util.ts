@@ -90,6 +90,24 @@ export const isObject = (v: unknown): v is Record<string, any> =>
 
 const isVariable = (def: FieldDef): boolean => isObject(def.default);
 
+/**
+ * What an object itself has by a name. Every object of JavaScript has a `constructor`, a `toString`
+ * and more that nobody gave it, and a field, an input or an operation may be called that.
+ */
+export const own = <T>(
+  object: Record<string, T> | null | undefined,
+  name: string,
+): T | undefined =>
+  object !== null && object !== undefined && Object.hasOwn(object, name) ? object[name] : undefined;
+
+/** A method that somebody wrote, also in a class: what every object has is none. */
+export function ownMethod(object: any, name: string): ((...args: any[]) => unknown) | undefined {
+  if (object === null || object === undefined) return undefined;
+  const found = name === "constructor" ? own<any>(object, name) : object[name];
+  const common = (Object.prototype as Record<string, any>)[name];
+  return typeof found === "function" && found !== common ? found : undefined;
+}
+
 /** The day of a moment in the time zone of the service, and so many days later in the calendar. */
 export function todayOf(doc: Doc, now: string, days = 0): string {
   const zone = doc.service?.time_zone;
@@ -124,9 +142,13 @@ export function parseFields(
     .map((k) => ({ field: prefix + k, message: "Is not known.", rule: "unknown" }));
   const values: Record<string, any> = {};
   for (const [name, def] of Object.entries(fields)) {
-    let v = Object.hasOwn(given, name) ? given[name] : undefined;
+    let v = own(given, name);
     if (v === undefined) v = defaultOf(doc, def, now);
-    if (v === undefined && def.optional) continue;
+    if (v === undefined && def.optional) {
+      // A handler that reads it must find nothing, and not what every object has by that name.
+      if (name in values) values[name] = undefined;
+      continue;
+    }
     const r = parseValue(def, v, doc.types);
     if (r.ok) values[name] = r.value;
     else errors.push(fieldError(prefix + name, r, explain(def, v, r.message, true)));
@@ -232,8 +254,8 @@ export const SUM_DIGITS = 36;
  * for a sum, which can have more digits than a value.
  */
 export function decimalSortKey(value: string): string {
-  const negative = value.startsWith("-");
-  const [whole = "0", fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  const negative = value.startsWith("-") && /[1-9]/.test(value);
+  const [whole = "0", fraction = ""] = value.replace("-", "").split(".");
   const digits = whole.padStart(SUM_DIGITS, "0") + fraction.padEnd(12, "0");
   if (!negative) return `1${digits}`;
   return `0${Array.from(digits, (d) => 9 - Number(d)).join("")}`;

@@ -55,11 +55,21 @@ function object(lines: string[], indent: string): string {
   return `{\n${lines.map((l) => `${indent}  ${l}`).join("\n")}\n${indent}}`;
 }
 
+/**
+ * Every object has a function called `constructor`, which TypeScript finds where a field of that
+ * name is left out, and so does the code that reads it. So it is a part of the type there, or an
+ * object without the field would not fit.
+ */
+const orInherited = (name: string) => (name === "constructor" ? " | Function" : "");
+
 /** The fields of an object as lines. `optional` says which keys may be left out. */
 function fieldLines(fields: Record<string, Field>, place: Place, optional: (f: Field) => boolean) {
-  return Object.entries(fields).map(
-    ([name, field]) => `${key(name)}${optional(field) ? "?" : ""}: ${tsType(field, place)};`,
-  );
+  return Object.entries(fields).map(([name, field]) => {
+    const may = optional(field);
+    // What is written to a row is often only some of its fields.
+    const inherited = may || place === "write" ? orInherited(name) : "";
+    return `${key(name)}${may ? "?" : ""}: ${tsType(field, place)}${inherited};`;
+  });
 }
 
 /** The type of one row in a view. A field with a policy of its own may be missing. */
@@ -69,13 +79,16 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
   const guarded = (field: string) =>
     Object.hasOwn(doc.entities[entity].visibility.fields ?? {}, field);
   const lines = (node.fields as string[]).map(
-    (name) => `${key(name)}${guarded(name) ? "?" : ""}: ${tsType(fields[name]!, "view")};`,
+    (name) =>
+      `${key(name)}${guarded(name) ? "?" : ""}: ${tsType(fields[name]!, "view")}${guarded(name) ? orInherited(name) : ""};`,
   );
   // A sum is left out when the field is not shown on every row behind it.
   const totals = totalFields(doc, entity, node) as Record<string, Field>;
   for (const [name, def] of Object.entries(totals)) {
     const { op, field } = node.totals[name];
-    lines.push(`${key(name)}${op === "sum" && guarded(field) ? "?" : ""}: ${tsType(def, "view")};`);
+    const may = op === "sum" && guarded(field);
+    const inherited = may ? orInherited(name) : "";
+    lines.push(`${key(name)}${may ? "?" : ""}: ${tsType(def, "view")}${inherited};`);
   }
   for (const [name, include] of Object.entries<any>(node.include ?? {})) {
     const relation = relations[name];
@@ -95,7 +108,9 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
             `${indent}  `,
           )
         : itemType(doc, relation.target, include, `${indent}  `);
-    lines.push(`${key(name)}${guarded(relation.foreign_key) ? "?" : ""}: ${inner} | null;`);
+    const may = guarded(relation.foreign_key);
+    const inherited = may ? orInherited(name) : "";
+    lines.push(`${key(name)}${may ? "?" : ""}: ${inner} | null${inherited};`);
   }
   return object(lines, indent);
 }
@@ -110,13 +125,13 @@ const hasFile = (fields: Record<string, Field> | undefined) =>
 function matchLines(fields: Record<string, Field>): string[] {
   return Object.entries(fields).map(([name, field]) => {
     const value = tsType({ ...field, nullable: false, array: false }, "row");
-    if (field.array) return `${key(name)}?: HasItem<${value}>;`;
+    if (field.array) return `${key(name)}?: HasItem<${value}>${orInherited(name)};`;
     const given = field.type === "file" ? `${value} | string` : value;
     const compares =
       field.type === "file" || field.type === "json"
         ? "HasValue"
         : `${ORDERED.includes(field.type) ? "Compare" : "Among"}<${value}>`;
-    return `${key(name)}?: ${given}${field.nullable ? " | null" : ""} | ${compares};`;
+    return `${key(name)}?: ${given}${field.nullable ? " | null" : ""} | ${compares}${orInherited(name)};`;
   });
 }
 
@@ -502,7 +517,10 @@ interface Deletes {
 
     out.push(
       `${doc_(command.description)}export interface ${type}Input ${object(
-        fieldLines(input, "input", (f) => Boolean(f.optional) && f.default === undefined),
+        // The runtime sees to it that one that was not sent is `undefined`, whatever its name.
+        fieldLines(input, "input", (f) => Boolean(f.optional) && f.default === undefined).map(
+          (line) => line.replace(" | Function;", ";"),
+        ),
         "",
       )}`,
       `/** What a client sends to ${name}. */`,

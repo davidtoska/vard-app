@@ -20,6 +20,7 @@ import {
   compareText,
   invalid,
   isObject,
+  own,
   Problem,
   parseFields,
   parseInput,
@@ -113,7 +114,7 @@ export interface App {
    * client can be run so. It throws a `Problem` when the command is refused, with its `code`.
    */
   run(command: string, input?: unknown, options?: { key?: string }): Promise<any>;
-  /** The ports, for `onEvent`: with the input only. They are called outside every transaction. */
+  /** The ports, for `onEvent`: with the input only. They are called outside every transaction, with files as they are saved. */
   ports: Record<string, any>;
   /** Runs such commands at their times. Call it once, when the application starts. */
   schedule(jobs: Job[]): Schedule;
@@ -197,9 +198,7 @@ export function createApp(options: AppOptions): App {
       if (!anonymous) throw new Problem(401, "Unauthorized", "Sign in first.");
       return { actor: { id: null, role: null, kind: "anonymous" }, client: anonymous, now };
     }
-    const client = Object.hasOwn(doc.clients, credentials.client)
-      ? doc.clients[credentials.client]
-      : undefined;
+    const client = own<any>(doc.clients, credentials.client);
     const id = parseValue({ type: "uuid" }, credentials.id);
     const said = (value: unknown) => JSON.stringify(value) ?? "nothing";
     if (!client) {
@@ -505,7 +504,7 @@ export function createApp(options: AppOptions): App {
           const sql = `INSERT INTO ${q(entity)} (${names.map(q).join(", ")}) VALUES (${names.map((_, i) => `:v${i}`).join(", ")})`;
           for (const given of seed.rows?.[entity] ?? []) {
             const values = names.map((name) => {
-              const v = given[name] ?? (fields[name].array ? [] : null);
+              const v = own<any>(given, name) ?? (fields[name].array ? [] : null);
               if (!isObject(v) || v.content_base64 === undefined) return toDb(fields[name], v);
               const content = Buffer.from(v.content_base64, "base64");
               const id = uuidv7();
@@ -603,17 +602,15 @@ export function createApp(options: AppOptions): App {
       }
     }
     if (area === "files" && rest.length === 2) {
-      const input = Object.hasOwn(doc.commands, rest[0]!)
-        ? doc.commands[rest[0]!].input?.[rest[1]!]
-        : undefined;
+      const input = own<any>(own<any>(doc.commands, rest[0]!)?.input, rest[1]!);
       if (input?.type === "file") {
         const run: Run = (req, readBody) => upload(req, readBody, rest[0]!, rest[1]!);
         return { ...only("POST", run, input.file.max_bytes), callerFirst: true };
       }
     }
     if (area === "files" && rest.length === 3) {
-      const entity = Object.hasOwn(doc.entities, rest[0]!) ? doc.entities[rest[0]!] : undefined;
-      if (entity?.fields[rest[2]!]?.type === "file") {
+      const entity = own<any>(doc.entities, rest[0]!);
+      if (own<any>(entity?.fields, rest[2]!)?.type === "file") {
         return only("GET", (req) => download(req, rest[0]!, rest[1]!, rest[2]!));
       }
     }

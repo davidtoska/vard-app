@@ -5,7 +5,7 @@ import { checkKey, runCommand } from "./commands.ts";
 import type { Caller } from "./conditions.ts";
 import { dates } from "./dates.ts";
 import { isBusy, type Runtime } from "./runtime.ts";
-import { type Input, Problem, parseInput } from "./util.ts";
+import { type Input, own, Problem, parseInput } from "./util.ts";
 
 /**
  * The application as a caller. It is no User, so no rule of access is about it: `system` says
@@ -20,7 +20,7 @@ export const systemCaller = (now: string): Caller => ({
 
 /** The input of a command for the system, checked and with its defaults. */
 function systemInput(rt: Runtime, name: string, input: unknown, now: string): Input {
-  const command = Object.hasOwn(rt.doc.commands, name) ? rt.doc.commands[name] : undefined;
+  const command = own<any>(rt.doc.commands, name);
   if (!command) throw new Error(`The service has no command ${name}.`);
   // Its access rule says who may run it, and the application is none of them.
   if (command.clients.length) {
@@ -219,7 +219,7 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
     if (waits || !(await rt.exclusive(() => isOpen(name, slot)))) return false;
     // The time is taken inside the transaction of the command: both are stored, or neither. That
     // is what makes it run once, so it has no key, also when callers of the command need one.
-    const handler = rt.handlers[command];
+    const handler = own(rt.handlers, command);
     if (!handler) throw new Error(`There is no handler for ${command}.`);
     const claim = (ctx: unknown) => {
       if (!isOpen(name, slot)) throw TAKEN;

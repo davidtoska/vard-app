@@ -316,7 +316,13 @@ function addFunctions(db: DatabaseSync): void {
   fn("vard_starts", (a, b) =>
     a === null || b === null ? null : Number(lowerCase(a).startsWith(wanted(b))),
   );
-  fn("vard_has", (list, value) => Number(JSON.parse(list).includes(value)));
+  // A filter asks about the same list for every row, so the last one is kept as it was read.
+  const list = { text: "[]", values: new Set<unknown>() };
+  fn("vard_has", (text, value) => {
+    if (text === null || value === null) return null;
+    if (text !== list.text) Object.assign(list, { text, values: new Set(JSON.parse(text)) });
+    return Number(list.values.has(value));
+  });
   addDecimalSum(db);
 }
 
@@ -401,6 +407,26 @@ export function sortKey(doc: Doc, def: FieldDef, column: string): string {
   if (!values) return column;
   // The names of values have only letters, digits and _.
   return `CASE ${column} ${values.map((v, i) => `WHEN '${v}' THEN ${i}`).join(" ")} END`;
+}
+
+/**
+ * Is one of these values, as they are stored. They are one value to SQLite, so that no list is too
+ * long for it, and the SQL is the same for every list. Unknown when the column is null.
+ */
+export function amongSql(
+  type: string | undefined,
+  column: string,
+  values: unknown[],
+  bind: (value: unknown) => string,
+): string {
+  const list = (all: unknown[]) => bind(JSON.stringify(all));
+  // SQLite may read the last digit of a float in another way than it was written.
+  if (type === "float") return `vard_has(${list(values)}, ${column})`;
+  const [asked, all] =
+    type === "decimal"
+      ? [`vard_dkey(${column})`, (values as string[]).map(decimalSortKey)]
+      : [column, values];
+  return `${asked} IN (SELECT "value" FROM json_each(${list(all)}))`;
 }
 
 export function decodeRow(doc: Doc, entity: string, row: Record<string, any>): Record<string, any> {
