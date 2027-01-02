@@ -20,6 +20,35 @@ import {
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+/** SQLITE_READONLY_ROLLBACK: a change that was stopped halfway must be taken back first. */
+const HALF_WRITTEN = 776;
+
+/**
+ * Opens a database to look at it, and not to change it. A process that was killed while it wrote
+ * in a file that is not in WAL mode, such as one that was just restored, leaves the pages of
+ * before beside it. Every program that opens the file puts them back first, which one that only
+ * reads may not. So that is done by itself: no change that was stored is lost by it.
+ */
+export function openToRead(file: string, timeout = 5000): DatabaseSync {
+  const look = (readOnly: boolean) => {
+    const db = new DatabaseSync(file, { readOnly, timeout });
+    try {
+      db.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get();
+      return db;
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+  };
+  try {
+    return look(true);
+  } catch (err: any) {
+    if (err?.errcode !== HALF_WRITTEN) throw err;
+  }
+  look(false).close();
+  return look(true);
+}
+
 /** Makes sure that what was written is on the disk, and not only on its way there. */
 export function flush(path: string, flags: string): void {
   const handle = openSync(path, flags);
@@ -53,7 +82,7 @@ export function backupDatabase(
   closeSync(openSync(partial, "wx", mode));
   try {
     chmodSync(partial, mode);
-    const from = new DatabaseSync(file, { readOnly: true, timeout: 30_000 });
+    const from = openToRead(file, 30_000);
     try {
       from.prepare("VACUUM INTO ?").run(partial);
     } finally {

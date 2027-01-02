@@ -58,6 +58,7 @@ import {
   ReviewUnreadable,
   reviewOf,
   waitingText,
+  wholeService,
   withService,
 } from "./review.ts";
 import { ROLE_DRAFT } from "./sign-in.ts";
@@ -571,6 +572,22 @@ function buildService(dir: string, document: string): number {
   }
 }
 
+/**
+ * Writes vard-ui.json from the screens. When they are wrong, the language says that nothing was
+ * written. It knows of no more than its own file, and the service is written by then.
+ */
+function buildScreens(dir: string, args: string[]): number {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [languageCli("vard-ui-spec", dir), "build", "interface.vard-ui.ts", ...args],
+    { cwd: dir, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8" },
+  );
+  process.stderr.write(
+    stderr.replace(/Nothing was written\.(\s*)$/, "Nothing was written of the screens.$1"),
+  );
+  return status ?? 1;
+}
+
 /** Steps 2, 3, 6 and 7 of the workflow for the app in a folder, in that order. */
 async function flow(args: string[], check: boolean): Promise<number> {
   if (args.length > 1 || args[0]?.startsWith("-")) {
@@ -633,7 +650,7 @@ async function flow(args: string[], check: boolean): Promise<number> {
   // Step 6: the screens become vard-ui.json, checked against the service.
   if (hasScreens) {
     const out = ["--service", "vard.json", "--out", "vard-ui.json"];
-    status = run("vard-ui-spec", "build", "interface.vard-ui.ts", ...out);
+    status = buildScreens(dir, [...out, ...only]);
     if (status !== 0) {
       if (!check) {
         console.error(
@@ -709,18 +726,26 @@ async function approve(args: string[]): Promise<number> {
     console.error(err.message);
     return 2;
   }
-  const isFirst = review.service === null;
-  const waiting = isFirst ? firstVersion(diff, service) : review.waiting;
-  if (!isFirst && waiting.length === 0) {
+  const { waiting } = review;
+  if (review.approved && waiting.length === 0) {
     console.log("Nothing waits for approval.");
     return 0;
   }
-  const list = isFirst
-    ? [
-        "The first version of the service. Everything in it is new, and service.vard.ts says who may see and do what:",
-        ...waiting.map((c) => `    ${c.code} ${c.path}\n      ${c.message}`),
-      ]
-    : waitingText(waiting);
+  const list = waitingText(waiting);
+  // The name is stored for the whole service. When nobody has approved it, all of it is shown.
+  if (!review.approved) {
+    if (list.length) list.push("");
+    list.push(
+      ...(review.service === null
+        ? [
+            "The first version of the service. Everything in it is new:",
+            ...firstVersion(diff, service),
+          ]
+        : ["No person has approved this service by name yet, so this is all of it."]),
+      "",
+      ...wholeService(diff, service),
+    );
+  }
   const about = aboutReview(dir, review);
   console.log([...(about ? [about] : []), ...list].join("\n"));
   if (by === undefined) {
@@ -787,7 +812,8 @@ function releaseApp(args: string[]): number {
   try {
     const approval = approvalOf(dir);
     if (!approval?.approved || approval.waiting.length) {
-      console.log("A person has not approved all of it yet: npm run approve");
+      // Not "npm run approve": an older app does not have that script.
+      console.log("A person has not approved all of it yet: npx vard-app approve");
     }
   } catch (err) {
     if (!(err instanceof ReviewUnreadable)) throw err;
@@ -958,9 +984,9 @@ async function keepsDatabase(file: string): Promise<string | null> {
   const emit = process.emitWarning;
   process.emitWarning = () => {};
   try {
-    const { DatabaseSync } = await import("node:sqlite");
+    const { openToRead } = await import("../runtime/backup.ts");
     const { productionSince } = await import("../runtime/schema.ts");
-    const db = new DatabaseSync(file, { readOnly: true });
+    const db = openToRead(file);
     try {
       const since = productionSince(db);
       if (since === null) return null;

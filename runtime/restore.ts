@@ -20,6 +20,7 @@ import {
   flush,
   flushFolder,
   needRoom,
+  openToRead,
   sameChecksum,
   serviceOf,
   sizeOf,
@@ -101,7 +102,7 @@ export function readCurrent(database: string): Current | null {
     Math.max(statSync(database).mtimeMs, existsSync(wal) ? statSync(wal).mtimeMs : 0),
   );
   try {
-    const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+    const db = openToRead(database);
     try {
       const { rows } = checkDatabase(db, ownService(db));
       return { rows, changed, closed: closedAccounts(db) };

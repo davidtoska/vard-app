@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { backupDatabase, removeDatabase } from "./backup.ts";
+import { backupDatabase, openToRead, removeDatabase } from "./backup.ts";
 import {
   type Migration,
   type Migrations,
@@ -307,7 +307,14 @@ export async function migrateCommand({ doc, root, made_by, args }: Command): Pro
     return 0;
   } catch (err: any) {
     if (err instanceof DatabaseRefused) console.error(err.message);
-    else console.error(`${shownPath(file)}: ${err?.message ?? err}. Nothing was changed.`);
+    else {
+      const said = String(err?.message ?? err);
+      // What refuses can have said it already.
+      const nothing = /\bNothing was (done|changed)\.$/.test(said);
+      console.error(
+        `${shownPath(file)}: ${said}${nothing ? "" : `${said.endsWith(".") ? "" : "."} Nothing was changed.`}`,
+      );
+    }
     return 1;
   }
 }
@@ -320,7 +327,7 @@ function said(file: string, done: Migrated, heading?: string): string {
 
 /** Why a server would not start on the database, or null when it would. It changes nothing. */
 export function refusalOf(file: string, doc: Doc, migrations: Migrations): string | null {
-  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  const db = openToRead(file);
   try {
     addFunctions(db);
     if (isCurrent(db, doc, migrations) && !unknownValues(db, doc).length) return null;
@@ -340,7 +347,7 @@ export function refusalOf(file: string, doc: Doc, migrations: Migrations): strin
 
 /** What a server would do with the database, and the old rows that nobody has looked at. */
 function status(file: string, doc: Doc, options: MigrateOptions): number {
-  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  const db = openToRead(file);
   let code = 0;
   try {
     const record = readRecord(db);

@@ -80,9 +80,23 @@ export function hideSecret(name: string, value: string): void {
 }
 
 function clean(text: string): string {
-  let out = text;
-  for (const [value, name] of secrets) out = out.replaceAll(value, `[${name}]`);
-  return out;
+  const found: { from: number; to: number; name: string }[] = [];
+  for (const [value, name] of secrets) {
+    for (let from = text.indexOf(value); from >= 0; from = text.indexOf(value, from + 1)) {
+      found.push({ from, to: from + value.length, name });
+    }
+  }
+  // All are found before any is taken out: one secret can be a part of another, or begin in it,
+  // and what is left of that one would then not be known again.
+  found.sort((a, b) => a.from - b.from || b.to - a.to);
+  let out = "";
+  let end = 0;
+  for (const { from, to, name } of found) {
+    if (to <= end) continue;
+    out += `${text.slice(end, Math.max(from, end))}[${name}]`;
+    end = to;
+  }
+  return out + text.slice(end);
 }
 
 // --- Entries ------------------------------------------------------------------------------------

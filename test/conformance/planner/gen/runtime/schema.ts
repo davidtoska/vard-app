@@ -238,6 +238,10 @@ export function productionSince(db: DatabaseSync): string | null {
   return ((db.prepare(sql).get() as { value: string } | undefined)?.value ?? null) as string | null;
 }
 
+/** Whether people use the database, or this process says that they will. */
+export const isForPeople = (db: DatabaseSync): boolean =>
+  process.env.NODE_ENV === "production" || productionSince(db) !== null;
+
 /** For what must never be done to a database that people use. Throws, and says what it was. */
 export function refuseInProduction(db: DatabaseSync, what: string): void {
   if (process.env.NODE_ENV === "production") {

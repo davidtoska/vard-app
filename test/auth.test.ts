@@ -399,6 +399,34 @@ test("the cookie can only be read by the server, and only over https when the ap
   t.close();
 });
 
+test("a cookie that only looks like the one of the session is another cookie", async () => {
+  const { t, ada, bo } = await start({ publicUrl: "https://desk.example.com" });
+  const headers = { host: "desk.example.com", origin: "https://desk.example.com" };
+  const tokenOf = async (user: { login: string }) => {
+    const browser = t.visitor({ headers });
+    ok(await signIn(browser, user.login));
+    return browser.cookies.get("__Host-desk_session");
+  };
+  const [own, planted] = [await tokenOf(ada), await tokenOf(bo)];
+  const me = async (cookie: string) => {
+    const reply = await t.request({
+      method: "GET",
+      path: "/auth/me",
+      headers: { ...headers, cookie },
+    });
+    return reply.json.session?.name ?? null;
+  };
+  // A browser lets any subdomain set these: none of them begins with "__Host-" to it.
+  for (const before of ["\u00a0", "\u00a0\u00a0", " \u00a0"]) {
+    const other = `${before}__Host-desk_session=${planted}`;
+    assert.equal(await me(other), null, JSON.stringify(before));
+    assert.equal(await me(`${other}; __Host-desk_session=${own}`), "Ada", JSON.stringify(before));
+  }
+  // The space that the standard has between cookies is no part of a name.
+  assert.equal(await me(`a=b; \t __Host-desk_session=${own} \t; c=d`), "Ada");
+  t.close();
+});
+
 test("the server does not start with an address that would send a password in the open", () => {
   assert.throws(
     () => publicAddress("http://app.example.com", false),
@@ -648,6 +676,44 @@ test("the role is the stored one, whatever the request says", async () => {
 });
 
 // --- Other sites ----------------------------------------------------------------------------------
+
+test("a role that is taken away holds for what already waits for its turn", async () => {
+  let go = () => {};
+  const Mail = { send: () => new Promise<object>((done) => (go = () => done({}))) };
+  const { t, ada, bo, cy, signedIn } = await start({ ports: { Mail } });
+  const [slow, admin, other] = [await signedIn(ada), await signedIn(cy), await signedIn(bo)];
+  ok(await admin.command("user.setRole", { user_id: bo.id, role: "admin" }));
+  const note = t.seed("Note", { title: "of nobody" });
+  assert.equal(ok(await other.view("note.list")).items.length, 1);
+
+  // All of it arrives while a handler waits, and is let in with the roles of that moment.
+  const waits = slow.command("note.slow", {});
+  await new Promise((done) => setTimeout(done, 20));
+  const demotes = admin.command("user.setRole", { user_id: bo.id, role: "member" });
+  const command = other.command("user.setRole", { user_id: bo.id, role: "admin" });
+  const view = other.view("note.list");
+  const caller = other.caller();
+  await new Promise((done) => setTimeout(done, 20));
+  go();
+  failed(await waits, "InternalError");
+  ok(await demotes);
+  failed(await command, "Forbidden");
+  assert.deepEqual(ok(await view).items, []);
+  assert.equal(ok(await caller).commands.includes("user.setRole"), false);
+  assert.ok(note.id);
+
+  // So does an account that is closed.
+  const again = slow.command("note.slow", {});
+  await new Promise((done) => setTimeout(done, 20));
+  const closes = admin.auth("close", { user_id: bo.id });
+  const late = other.command("note.create", { title: "late" });
+  await new Promise((done) => setTimeout(done, 20));
+  go();
+  await again;
+  ok(await closes);
+  failed(await late, "Unauthorized");
+  t.close();
+});
 
 test("a request that another site made the browser send is refused", async () => {
   const { t, log, ada, signedIn } = await start();

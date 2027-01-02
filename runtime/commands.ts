@@ -67,21 +67,26 @@ export class CommandTimeout extends Error {
   }
 }
 
-/** Steps 4 to 11. The caller, the key and the input are already checked. */
+/**
+ * Steps 4 to 11. The caller, the key and the input are already checked. `now` gives the caller as
+ * they are stored when the lock is taken, and throws when they may not call any more.
+ */
 export async function runCommand(
   rt: Runtime,
-  caller: Caller,
+  asked: Caller,
   name: string,
   key: string | undefined,
   given: Input,
+  now: () => Caller = () => asked,
 ): Promise<Reply> {
   const { doc } = rt;
   const command = doc.commands[name];
   const input = given.values;
   const remember = key !== undefined && command.idempotency !== "none";
-  const slot = JSON.stringify([caller.client, caller.actor.id, name, key]);
+  const slot = JSON.stringify([asked.client, asked.actor.id, name, key]);
   const hash = createHash("sha256").update(canonicalJson(given.same)).digest("hex");
   const work = async (): Promise<Reply> => {
+    const caller = now();
     // Asked when the lock is taken: another process may have been running the same request.
     const sql = `SELECT "hash", "reply" FROM "_vard_replies" WHERE "slot" = :slot`;
     const earlier = remember ? rt.get(sql, { slot }) : undefined;

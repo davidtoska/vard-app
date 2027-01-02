@@ -178,6 +178,7 @@ class ScreenWriter {
           this.use("List"),
           {
             view: js(c.view),
+            title: text(c.title),
             params: values(c.params),
             filters:
               c.filters &&
@@ -201,6 +202,7 @@ class ScreenWriter {
           this.use("Detail"),
           {
             view: js(c.view),
+            title: text(c.title),
             params: values(c.params),
             fields: js(c.fields),
             rows:

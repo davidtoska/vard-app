@@ -125,6 +125,28 @@ test("tabs, a detail with actions, a text and a link are written", () => {
   assert.match(text, /import \{ .*Detail.*Tab, Tabs, Text \} from/);
 });
 
+test("the title of a list and of a detail is written", () => {
+  const doc = structuredClone(ui);
+  doc.screens.projects.components.project_list_list.title = { en: "Late", nb: "Sent" };
+  doc.screens.project.components.one = {
+    type: "detail",
+    view: "task.list",
+    title: "The first",
+    params: { project_id: { param: "project_id" } },
+    fields: [{ field: "title" }],
+  };
+  doc.screens.project.components.group.children.push("one");
+  const { gen } = generateUi(doc, service);
+  assert.match(
+    gen["gen/ui/screens/projects.tsx"]!,
+    /<List\s+view=\{"project\.list"\}\s+title=\{\{"en":"Late","nb":"Sent"\}\}/,
+  );
+  assert.match(
+    gen["gen/ui/screens/project.tsx"]!,
+    /<Detail\s+view=\{"task\.list"\}\s+title=\{"The first"\}/,
+  );
+});
+
 test("a text of the document can only become a string in the screen", () => {
   const doc = structuredClone(ui);
   doc.screens.projects.title = '"} /><script>alert(1)</script>{"';
@@ -1197,6 +1219,56 @@ test("a view is waiting, has rows, has none or failed, and the user can tell whi
   await act(async () => answers[3]!.resolve(page([{ id: "t2", title: "Two", status: "done" }])));
   assert.deepEqual(cells(host), [["Two", "Done"]]);
   await close();
+});
+
+test("the title of a list and of a detail is a heading in every state, above what is inside it", async () => {
+  for (const [component, rest] of [
+    [lib.List, { columns: [{ field: "title" }] }],
+    [lib.Detail, { fields: [{ field: "title" }] }],
+  ] as const) {
+    const answers = [later(), later(), later()];
+    let next = 0;
+    const api = fakeService({
+      view: () => answers[next++]!.promise,
+      command: () => ({ data: {}, invalidates: ["task.list"] }),
+    });
+    const inside = () => h(lib.Group, { title: "Inside" }, "x");
+    const { host, close } = await show(
+      h(
+        "div",
+        null,
+        h(component, {
+          view: "task.list",
+          title: { en: "Late", nb: "Sent" },
+          params: { project_id: "p1" },
+          ...rest,
+          ...(component === lib.List ? { rowActions: inside } : { actions: inside }),
+        }),
+        h(lib.Action, { command: "task.touch", label: "Touch" }),
+      ),
+      api.client,
+    );
+    const titled = () => {
+      const heading = one(host, "h2");
+      assert.equal(textOf(heading), "Late");
+      const section = all(host, "section").find(
+        (s) => s.getAttribute("aria-labelledby") === heading.id,
+      );
+      assert.ok(heading.id && section);
+    };
+    titled();
+    await act(async () => answers[0]!.resolve(page([{ id: "t1", title: "One" }])));
+    titled();
+    assert.equal(textOf(one(host, "h3")), "Inside");
+    await press(host, "Touch");
+    await act(async () => answers[1]!.resolve(page([])));
+    titled();
+    await press(host, "Touch");
+    await act(async () => answers[2]!.reject(problem("Broken", "It is broken.")));
+    titled();
+    assert.ok(one(host, '[role="alert"]'));
+    await close();
+  }
 });
 
 test("every row can be reached, and a page that cannot be read leaves the rows that are shown", async () => {

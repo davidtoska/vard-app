@@ -403,6 +403,12 @@ class Limited extends Problem {
 export interface OpenSignIn {
   /** Who a request under the prefix comes from. */
   authenticate(req: Request): Promise<Credentials | null>;
+  /**
+   * The role that is stored now for the caller of a request that was let in, inside the transaction
+   * of what it asks for. Throws when the session is over or the role is gone. `undefined`: it is
+   * not a session that says who it is.
+   */
+  roleNow(req: Request): string | undefined;
   /** What there is under /auth, for the log: an address that is not one of them has no name. */
   addresses: string[];
   /** Answers a request under /auth. Its path is the whole one. */
@@ -554,9 +560,13 @@ export function openSignIn(
 
   /** The token of the session cookie. `undefined`: there is none. Null: there are several. */
   function tokenOf(req: Request): string | null | undefined {
+    // Only what the standard for cookies calls space is taken away. "trim" takes more, such as the
+    // byte A0, and a name that begins with that is another name to a browser: it lets any
+    // subdomain set it, since it does not see the "__Host-".
+    const bare = (text: string) => text.replace(/^[ \t]+|[ \t]+$/g, "");
     const found = (req.headers.cookie ?? "").split(";").flatMap((part) => {
       const at = part.indexOf("=");
-      return at >= 0 && part.slice(0, at).trim() === cookieName ? [part.slice(at + 1).trim()] : [];
+      return at >= 0 && bare(part.slice(0, at)) === cookieName ? [bare(part.slice(at + 1))] : [];
     });
     return found.length > 1 ? null : found[0];
   }
@@ -675,12 +685,24 @@ export function openSignIn(
     const who = await find(req);
     if (who === "ended") throw ended();
     if (who === null) return settings.otherwise ? settings.otherwise(req, read) : null;
+    return { client: settings.client, id: who.user.id, role: roleFor(who) };
+  }
+
+  function roleNow(req: Request): string | undefined {
+    if (signIn.before?.(req) !== undefined) return undefined;
+    const who = whoIs(req);
+    if (who === "ended") throw ended();
+    return who === null ? undefined : roleFor(who);
+  }
+
+  /** The role of a caller, who is refused without one. */
+  function roleFor(who: Who): string {
     if (who.role === null) {
       const reason = `The user ${who.user.id} has no role that the service has, so the request is refused. See role in src/auth.ts.`;
       rt.log({ level: "info", event: "no_role", reason, user_id: who.user.id });
       throw new Problem(401, "Unauthorized", "You have no access here. Ask an administrator.");
     }
-    return { client: settings.client, id: who.user.id, role: who.role };
+    return who.role;
   }
 
   // --- Sessions: inside a transaction that writes -----------------------------------------------
@@ -1057,6 +1079,7 @@ export function openSignIn(
 
   return {
     authenticate,
+    roleNow,
     addresses: [...Object.keys(READS), ...Object.keys(WRITES)],
     answer,
     auth: {

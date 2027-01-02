@@ -29,6 +29,7 @@ import {
   EMPTY_LIST,
   fromDb,
   isBusy,
+  isForPeople,
   missingColumns,
   missingOptions,
   outsideEnum,
@@ -1259,13 +1260,25 @@ export const migratedText = (file: string | null, done: Migrated): string =>
     ...(done.backup ? [`  Backup of what it was: ${shownPath(done.backup)}`] : []),
   ].join("\n");
 
-/** What to do with a database whose rows are not needed. Only one file is removed by a command. */
-export function startAgain(file: string | null, doc: Doc, root: string): string {
-  if (file && root && resolve(file) === resolve(root, "data", `${doc.service.id}.db`)) {
-    return "  A database for development: npm run db:reset removes it.";
-  }
-  const what = file ? shownPath(file) : "it";
-  return `  A database for development: remove ${what}, and it is made again when the server starts.`;
+/** The database that is looked at, for what is said of it. */
+interface Place {
+  /** Null: in memory. */
+  named: string | null;
+  /** People use it, so nothing that is said may lose what is in it. */
+  forPeople: boolean;
+  /** What to do when its rows are not needed. Nothing is said of it where people use it. */
+  again: string[];
+}
+
+function placeOf(db: DatabaseSync, named: string | null, doc: Doc, root: string): Place {
+  if (isForPeople(db)) return { named, forPeople: true, again: [] };
+  // Only one file is removed by a command.
+  const own = named && root && resolve(named) === resolve(root, "data", `${doc.service.id}.db`);
+  const what = named ? shownPath(named) : "it";
+  const again = own
+    ? "  A database for development: npm run db:reset removes it."
+    : `  A database for development: remove ${what}, and it is made again when the server starts.`;
+  return { named, forPeople: false, again: [again] };
 }
 
 /** Whether a database has nothing of a service in it yet. */
@@ -1303,6 +1316,7 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
   db.exec("PRAGMA foreign_keys = ON;");
   const named = options.copyOf ?? databaseFile(db);
   const name = shownPath(named);
+  const place = placeOf(db, named, doc, options.migrations.root);
   const checkEnums = () => {
     const wrong = unknownValues(db, doc);
     if (wrong.length) throw unfit(wrong);
@@ -1315,7 +1329,7 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
         "What becomes of the rows is for you to decide: write a migration.",
         "  In the project: npx vard-app migration <name>",
         ...advice.map((line) => `  ${line}`),
-        startAgain(named, doc, options.migrations.root),
+        ...place.again,
       ].join("\n"),
       problems,
     );
@@ -1346,7 +1360,7 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
     db.exec("PRAGMA legacy_alter_table = ON");
     // Another process may have done all of it while this one waited.
     const done = isCurrent(db, doc, options.migrations);
-    const out = done ? null : change(db, doc, options, named, unfit);
+    const out = done ? null : change(db, doc, options, place, unfit);
     checkEnums();
     if (!out) {
       const record = readRecord(db)!;
@@ -1430,14 +1444,8 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
 type Unfit = (problems: string[], advice?: string[]) => DatabaseRefused;
 
 /** Everything inside the transaction, but the backup and the record. */
-function change(
-  db: DatabaseSync,
-  doc: Doc,
-  options: MigrateOptions,
-  named: string | null,
-  unfit: Unfit,
-) {
-  const name = shownPath(named);
+function change(db: DatabaseSync, doc: Doc, options: MigrateOptions, place: Place, unfit: Unfit) {
+  const name = shownPath(place.named);
   const { migrations } = options;
   const { files, released } = migrations;
   const target = dataPart(doc);
@@ -1465,17 +1473,9 @@ function change(
   if (record) {
     from = record.service;
     accounted = record.migrations;
-    checkRecord(work.have, doc, record, migrations, named);
+    checkRecord(work.have, doc, record, migrations, place);
   } else {
-    ({ from, accounted } = startingPoint(
-      work.have,
-      target,
-      options,
-      name,
-      everyEntity,
-      unknown,
-      unfit,
-    ));
+    ({ from, accounted } = startingPoint(work.have, target, options, place, everyEntity, unknown));
     work.lines.push("the database had no record of its service, and has one now");
     work.lines.push(
       "old rows were not checked against limits: --status names those that break one",
@@ -1486,7 +1486,7 @@ function change(
   }
 
   const pending = files.filter((file) => !accounted.some((m) => m.name === file.name));
-  if (pending.length) checkPending(doc, pending, options, named);
+  if (pending.length) checkPending(doc, pending, options, place);
 
   // The tables of the runtime only ever get more, and never lose anything.
   const { add, cannot } = missingColumns(db);
@@ -1589,8 +1589,8 @@ function checkRecord(
   tables: Shape,
   doc: Doc,
   record: SchemaRecord,
-  { release, files, root }: Migrations,
-  named: string | null,
+  { release, files }: Migrations,
+  { named, again }: Place,
 ): void {
   const name = shownPath(named);
   if (record.release > release) {
@@ -1618,7 +1618,7 @@ function checkRecord(
           ? `${applied.name} was applied to ${name}, and the file is another one now.`
           : `${applied.name} is done in ${name}, and migrations/ does not have it. Is this an older version of the app, or was the file removed?`,
         "An applied migration is never changed or removed. Put the file back as it was, and write a new migration.",
-        startAgain(named, doc, root),
+        ...again,
       ].join("\n"),
     );
   }
@@ -1647,11 +1647,11 @@ function startingPoint(
   tables: Shape,
   target: Doc,
   { migrations, adopt }: MigrateOptions,
-  name: string,
+  { named, again }: Place,
   everyEntity: Set<string>,
   unknown: Map<string, number>,
-  unfit: Unfit,
 ) {
+  const name = shownPath(named);
   const { files } = migrations;
   const points = [...files.map((file) => file.before), target].map((doc, done) => ({
     doc,
@@ -1691,14 +1691,13 @@ function startingPoint(
     );
   }
   const nearest = points.reduce((a, b) => (b.wrong.length < a.wrong.length ? b : a));
-  const refused = unfit(nearest.wrong);
   throw new DatabaseRefused(
     [
       `The database ${name} has no record of its service, and fits neither this service nor any file in migrations/:`,
       ...nearest.wrong.map((p) => `  ${p}`),
       "Nothing was changed. If the service was changed since it was last deployed: npx vard-app release --from <the vard.json in use>, then write a migration.",
       "If that was long ago: put what is missing back in the service, release and start it, and then remove it with a migration.",
-      refused.message.split("\n").at(-1)!,
+      ...again,
     ].join("\n"),
     nearest.wrong,
   );
@@ -1709,7 +1708,7 @@ function checkPending(
   doc: Doc,
   pending: MigrationFile[],
   { migrations, loaded, unreleased }: MigrateOptions,
-  named: string | null,
+  { named, forPeople, again }: Place,
 ): void {
   const name = shownPath(named);
   const { files, problems } = migrations;
@@ -1723,14 +1722,23 @@ function checkPending(
   const many = pending.length === 1 ? "1 migration" : `${pending.length} migrations`;
   const notReleased = pending.filter((file) => !file.released);
   if (!loaded) {
-    const flag = notReleased.length ? " --unreleased" : "";
+    const draft = notReleased[0]?.name;
+    const stop =
+      "Nothing was changed. Stop every server that uses it, and run: node gen/migrate.ts";
+    const way =
+      draft && forPeople
+        ? [
+            `Nothing was changed. ${draft} is not released, so it can still change, and it is never applied to a database that people use.`,
+            "In the project: let a person approve it, run: npx vard-app release, and deploy that. Then run: node gen/migrate.ts",
+          ]
+        : [`${stop}${draft ? " --unreleased" : ""}`];
     throw new DatabaseRefused(
       [
         `The database ${name} waits for ${many}, and the server does not run on it:`,
         ...pending.map((file) => `  ${file.name}`),
-        `Nothing was changed. Stop every server that uses it, and run: node gen/migrate.ts${flag}`,
+        ...way,
         "To see what it does first: node gen/migrate.ts --try",
-        ...(flag ? [startAgain(named, doc, migrations.root)] : []),
+        ...(draft ? again : []),
       ].join("\n"),
     );
   }
@@ -1739,7 +1747,7 @@ function checkPending(
   }
   if (notReleased.length && !unreleased) {
     throw new DatabaseRefused(
-      `${notReleased[0]!.name} is not released, so it can still change. Nothing was changed. Run "npx vard-app release" in the project and deploy that. For a database for development: --unreleased.`,
+      `${notReleased[0]!.name} is not released, so it can still change. Nothing was changed. Run "npx vard-app release" in the project and deploy that.${forPeople ? "" : " For a database for development: --unreleased."}`,
     );
   }
   for (const file of pending) {

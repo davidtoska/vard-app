@@ -465,10 +465,37 @@ function Table(props: TableProps) {
   );
 }
 
+/** The box of a list or a detail, with its heading: what is inside is one level below that. */
+function Titled(props: {
+  id: string;
+  title: TextValue | undefined;
+  className?: string;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  const ui = useUi();
+  const { id, title, className, busy, children } = props;
+  if (title === undefined) {
+    return (
+      <div className={className} aria-busy={busy || undefined}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <section className={className} aria-busy={busy || undefined} aria-labelledby={id}>
+      <Heading id={id}>{ui.t(title)}</Heading>
+      <Below titled>{children}</Below>
+    </section>
+  );
+}
+
 // --- list ---------------------------------------------------------------------------------------
 
 export interface ListProps {
   view: string;
+  /** A heading above the list and its filters, whatever the view answers. */
+  title?: TextValue;
   params?: Record<string, unknown>;
   /** Params of the view that the user may set: the name of one, or more about it. */
   filters?: (string | Filter)[];
@@ -542,7 +569,7 @@ export function List(props: ListProps) {
   const waiting = rows.state === "waiting" || rows.asking;
 
   return (
-    <div className="vui-list" aria-busy={(!stopped && waiting) || undefined}>
+    <Titled id={`${id}--title`} title={props.title} className="vui-list" busy={!stopped && waiting}>
       {filters.length > 0 && (
         <div className="vui-filters">
           {filters.map((filter) => {
@@ -578,6 +605,7 @@ export function List(props: ListProps) {
               meta={meta}
               columns={props.columns}
               rows={rows.rows}
+              labelledBy={props.title === undefined ? undefined : `${id}--title`}
               layout={props.layout}
               density={props.density}
               open={props.open}
@@ -614,7 +642,7 @@ export function List(props: ListProps) {
           )}
         </>
       )}
-    </div>
+    </Titled>
   );
 }
 
@@ -630,6 +658,8 @@ export interface Related {
 
 export interface DetailProps {
   view: string;
+  /** A heading above the fields, whatever the view answers. */
+  title?: TextValue;
   params?: Record<string, unknown>;
   fields: Shown[];
   rows?: Related[];
@@ -674,25 +704,29 @@ export function Detail(props: DetailProps) {
   const meta = Object.hasOwn(ui.meta.views, props.view) ? ui.meta.views[props.view] : undefined;
   const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 });
   const row = rows.rows[0];
+  const box = { id: useId(), title: props.title, className: "vui-detail" };
   if (rows.state === "waiting") {
     return (
-      <div className="vui-detail" aria-busy="true">
+      <Titled {...box} busy>
         <Waiting quiet />
         <Skeleton lines={Math.min(props.fields.length, 4)} />
-      </div>
+      </Titled>
     );
   }
-  if (rows.state === "error") return <Failure error={rows.error} retry={rows.retry} />;
+  if (rows.state === "error") {
+    const failure = <Failure error={rows.error} retry={rows.retry} />;
+    return props.title === undefined ? failure : <Titled {...box}>{failure}</Titled>;
+  }
   if (!row) {
     return (
-      <div className="vui-detail" aria-busy={rows.asking || undefined}>
+      <Titled {...box} busy={rows.asking}>
         {rows.asking && <Waiting quiet />}
         <p className="vui-empty">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>
-      </div>
+      </Titled>
     );
   }
   return (
-    <div className="vui-detail" aria-busy={rows.asking || undefined}>
+    <Titled {...box} busy={rows.asking}>
       {rows.asking && <Waiting quiet />}
       <dl>
         {props.fields.map((shown, place) => (
@@ -712,7 +746,7 @@ export function Detail(props: DetailProps) {
           <InRow.Provider value={true}>{props.actions(row)}</InRow.Provider>
         </div>
       )}
-    </div>
+    </Titled>
   );
 }
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { createApp } from "../runtime/app.ts";
-import type { LogEntry } from "../runtime/log.ts";
+import { describeError, hideSecret, type LogEntry } from "../runtime/log.ts";
 import { openServer } from "../runtime/server.ts";
 import { uuidv7 } from "../runtime/util.ts";
 import { makeApp, type Running, root, SECRET, shelf, type TestApp } from "./server-app.ts";
@@ -144,6 +144,19 @@ test("an error is logged in full without a secret, and answered without anything
     await wait(50);
     assert.equal(server.entries("request")[0]!.level, "error");
   }));
+
+test("a secret that is a part of another, or runs into it, leaves nothing of either in the log", () => {
+  const [short, long] = ["AAAAbbbbCCCCdddd", "AAAAbbbbCCCCddddTAILSECRET"];
+  hideSecret("SHORT_KEY", short);
+  hideSecret("LONG_KEY", long);
+  hideSecret("INNER_KEY", "CCCCdddd");
+  hideSecret("NEXT_KEY", "SECRET-and-more");
+  const said = (text: string) => describeError(text).message;
+  assert.equal(said(`keys ${short}, ${long}.`), "keys [SHORT_KEY], [LONG_KEY].");
+  assert.equal(said(`${short}${short}`), "[SHORT_KEY][SHORT_KEY]");
+  assert.equal(said(`<${long}-and-more>`), "<[LONG_KEY][NEXT_KEY]>");
+  assert.equal(said("nothing here"), "nothing here");
+});
 
 test("two requests at once keep their own id and role", () =>
   serving({}, async (server) => {

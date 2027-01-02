@@ -44,7 +44,7 @@ export const config = defineConfig({
 
 - Use it as `config.MAIL_KEY`, and never read `process.env` for it. The type follows from `kind`: `text`, `secret`, `url`, `int` or `bool`.
 - `MAIL_KEY_FILE` can name a file that holds the value, as with the secrets of Docker.
-- A `secret` is never in a message, and is taken out of the log wherever it is written as it is.
+- A `secret` is never in a message, and is taken out of the log wherever it is written as it is, also when one secret is a part of another.
 - A test needs none of them: a value is read when it is used.
 
 **The server does not start when something is wrong**, and says everything that is, at once. The exit code is then 78, and starting it again does not help. `node src/main.ts --check` looks at the same things and at the database, and writes nothing.

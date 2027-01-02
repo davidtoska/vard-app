@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -20,7 +22,11 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** A start app, and its commands. Inside the repository, so that it finds its packages. */
 function app() {
   const dir = mkdtempSync(join(root, "test/.new-app-"));
-  const env = { ...process.env, NODE_TEST_CONTEXT: undefined, DATABASE: undefined };
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    NODE_TEST_CONTEXT: undefined,
+    DATABASE: undefined,
+  };
   const run = (...args: string[]) => {
     const done = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], {
       cwd: dir,
@@ -32,6 +38,7 @@ function app() {
   const path = (file: string) => join(dir, file);
   return {
     dir,
+    env,
     path,
     run,
     vard: (...args: string[]) => run(join(root, "src/bin.ts"), ...args),
@@ -253,6 +260,119 @@ test("a service in use is changed: released, drafted, decided, checked, tried an
   }
 });
 
+test("what is said of a database that people use never leads to losing it", () => {
+  const a = app();
+  const file = "data/used.db";
+  try {
+    fine(a.vard("new", a.dir));
+    fine(a.vard("gen"));
+    fine(a.vard("release"));
+    a.env.DATABASE = file;
+    fine(a.migrate("--create"));
+    const server = (env: object) => {
+      Object.assign(a.env, env);
+      const done = a.run("src/main.ts");
+      for (const name of Object.keys(env)) delete a.env[name];
+      a.env.DATABASE = file;
+      assert.equal(done.code, 78, done.text);
+      return done.text;
+    };
+    const production = {
+      NODE_ENV: "production",
+      PUBLIC_URL: "https://app.example.com",
+      BACKUP_DIR: a.path("backups"),
+      DATABASE: a.path(file),
+      PORT: "0",
+    };
+    mkdirSync(a.path("backups"));
+    const lossy = /for development|made again|db:reset|--unreleased/;
+
+    // A change that no migration is written for.
+    const done = "done: f.bool().default(false),";
+    a.edit("service.vard.ts", done, `${done}\n    priority: f.int(),`);
+    a.edit(
+      "service.vard.ts",
+      'writes: [write.create(Note, "title", "text")]',
+      'writes: [write.create(Note, "title", "text", "priority")]',
+    );
+    a.vard("gen");
+    const fill = new DatabaseSync(a.path(file));
+    fill.exec(
+      `INSERT INTO "Note" ("id", "created_at", "updated_at", "version", "title", "done") VALUES ('00000000-0000-7000-8000-000000000002', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 'Buy milk', 0)`,
+    );
+    fill.close();
+    assert.match(server({ PORT: "0" }), /A database for development: remove data\/used\.db/);
+    const unfit = server(production);
+    assert.match(unfit, /does not fit the service[\s\S]*npx vard-app migration <name>/);
+    assert.doesNotMatch(unfit, lossy);
+
+    // A migration that is not released: it is released and deployed, and never applied as it is.
+    fine(a.vard("migration", "priority"));
+    a.edit("migrations/0001-priority.ts", / {4}todo\(.*\n/, "");
+    assert.match(server({ PORT: "0" }), /node gen\/migrate\.ts --unreleased[\s\S]*for development/);
+    const waits = server(production);
+    assert.match(waits, /0001-priority is not released.*\n.*approve.*npx vard-app release.*deploy/);
+    assert.doesNotMatch(waits, lossy);
+
+    // The same is said without NODE_ENV, of a database that has been used in production.
+    const mark = new DatabaseSync(a.path(file));
+    mark.exec(`INSERT INTO "_vard_meta" VALUES ('production_since', '2027-01-02T03:04:05.006Z')`);
+    mark.close();
+    const status = a.migrate("--status");
+    no(status, /0001-priority is not released/);
+    assert.doesNotMatch(status.text, lossy);
+    const plain = a.migrate();
+    no(plain, /is not released, so it can still change/);
+    assert.doesNotMatch(plain.text, lossy);
+    const refused = a.migrate("--unreleased");
+    no(refused, /--unreleased is only for development\. Nothing was done\.\n$/);
+    assert.doesNotMatch(refused.text, /\.\.|Nothing was changed/);
+  } finally {
+    a.close();
+  }
+});
+
+test("a database whose last writer was killed can still be looked at", () => {
+  const a = app();
+  try {
+    fine(a.vard("new", a.dir));
+    fine(a.vard("gen"));
+    fine(a.vard("release"));
+    a.env.DATABASE = "data/used.db";
+    fine(a.migrate("--create"));
+    // As a restore leaves it: not in WAL mode, so what is half written has a journal beside it.
+    const db = new DatabaseSync(a.path("data/used.db"));
+    db.exec(`PRAGMA journal_mode = DELETE; CREATE TABLE "filler" ("t" TEXT);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+      INSERT INTO "filler" SELECT hex(zeroblob(100)) FROM n;
+      PRAGMA cache_size = 2; BEGIN IMMEDIATE; UPDATE "filler" SET "t" = 'half written';`);
+    for (const name of ["status", "try", "start"]) {
+      for (const end of ["", "-journal"]) {
+        copyFileSync(a.path(`data/used.db${end}`), a.path(`data/${name}.db${end}`));
+      }
+    }
+    db.exec("ROLLBACK");
+    db.close();
+    a.env.DATABASE = "data/status.db";
+    fine(a.migrate("--status"), /The server starts with nothing to do/);
+    const found = new DatabaseSync(a.path("data/status.db"), { readOnly: true });
+    const sql = `SELECT COUNT(*) AS n FROM "filler" WHERE "t" = 'half written'`;
+    assert.equal(found.prepare(sql).get()?.n, 0);
+    found.close();
+    a.env.DATABASE = "data/try.db";
+    fine(a.migrate("--try"), /There is nothing to do/);
+    Object.assign(a.env, {
+      DATABASE: a.path("data/start.db"),
+      NODE_ENV: "production",
+      PUBLIC_URL: "https://app.example.com",
+      BACKUP_DIR: "off",
+    });
+    fine(a.run("src/main.ts", "--check"), /start\.db fits this version/);
+  } finally {
+    a.close();
+  }
+});
+
 test("an app whose service changed before anything was released starts from the service in use", () => {
   const a = app();
   try {
@@ -372,7 +492,7 @@ test("what a person approves, what the rows become and what production asks for 
       /^FAIL approval: No person has approved the service\. .*npx vard-app approve/,
     );
     assert.match(unreleased!, /^FAIL migrations: Nothing is released yet/);
-    fine(a.vard("release"), /A person has not approved all of it yet: npm run approve/);
+    fine(a.vard("release"), /A person has not approved all of it yet: npx vard-app approve/);
     fine(a.vard("approve", "--by", "Kari Nordmann"));
     const ready = production();
     assert.match(ready[0]!, /^ok approval: Kari Nordmann approved the service on \d{4}-/);

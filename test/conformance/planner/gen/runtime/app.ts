@@ -318,6 +318,20 @@ export function createApp(options: AppOptions): App {
     return { actor, client: credentials.client, now };
   }
 
+  /**
+   * The caller as they are stored now, inside the transaction of what they asked for. A request
+   * can have waited behind another since it was let in, and a change of a role holds from when it
+   * is stored. What an `authenticate` of the app itself has said is not asked for again.
+   */
+  function asStored(req: Request, caller: Caller): Caller {
+    if (!opened || caller.actor.kind === "anonymous") return caller;
+    const role = opened.roleNow(req);
+    if (role === undefined || role === caller.actor.role) return caller;
+    const context = requestContext();
+    if (context) context.role = role;
+    return { ...caller, actor: { ...caller.actor, role } };
+  }
+
   /** Checks the content type now, and reads the body when asked, as the order of checks needs. */
   function jsonBody(req: Request): () => Record<string, any> {
     if (mediaType(req) !== "application/json") {
@@ -339,7 +353,8 @@ export function createApp(options: AppOptions): App {
     const parse = jsonBody(req);
     const caller = await authenticate(req, doc.views[name].clients);
     const body = parse();
-    return rt.exclusive(() => rt.transaction("read", () => ok(runView(rt, caller, name, body))));
+    const run = () => ok(runView(rt, asStored(req, caller), name, body));
+    return rt.exclusive(() => rt.transaction("read", run));
   }
 
   /** What the caller can use. It is about every operation, so no client is refused. */
@@ -354,7 +369,7 @@ export function createApp(options: AppOptions): App {
     const body = parse();
     // Every check sees the same stored rows, also when another process is writing.
     return rt.exclusive(() =>
-      rt.transaction("read", () => ok(callerCanUse(rt, caller, clients, body))),
+      rt.transaction("read", () => ok(callerCanUse(rt, asStored(req, caller), clients, body))),
     );
   }
 
@@ -365,7 +380,9 @@ export function createApp(options: AppOptions): App {
     const key = req.headers["idempotency-key"];
     checkKey(def, key);
     const input = parseInput(doc, commandInput(doc, name) as any, parse(), caller.now);
-    const reply = await rt.exclusive(() => runCommand(rt, caller, name, key, input));
+    const reply = await rt.exclusive(() =>
+      runCommand(rt, caller, name, key, input, () => asStored(req, caller)),
+    );
     return ok(reply.json, reply.replayed ? { "Idempotent-Replayed": "true" } : {});
   }
 
@@ -375,9 +392,9 @@ export function createApp(options: AppOptions): App {
     const set = doc.choice_sets[setName];
     const parse = jsonBody(req);
     const caller = await authenticate(req, set.clients);
-    const manages = set.managed_by_roles.includes(caller.actor.role);
     const body = parse();
     const work = () => {
+      const manages = set.managed_by_roles.includes(asStored(req, caller).actor.role);
       if (action === undefined) {
         const fields = { include_archived: { type: "bool", default: false } };
         const { include_archived } = parseFields(doc, fields, body, caller.now);
@@ -458,15 +475,19 @@ export function createApp(options: AppOptions): App {
     const rule = def.input[inputName].file;
     const caller = await authenticate(req, def.clients);
     if (caller.actor.kind === "anonymous") throw new Problem(401, "Unauthorized", "Sign in first.");
-    if (!canEverAllow(createCtx(doc, caller), def.access)) {
+    const mayEver = (caller: Caller) => {
+      if (canEverAllow(createCtx(doc, caller), def.access)) return;
       throw new Problem(403, "Forbidden", "You cannot do this.");
-    }
+    };
+    mayEver(caller);
     // Everything above needs only the headers: a stranger cannot make the server hold a file.
     if (uploads >= (options.maxUploads ?? Number.POSITIVE_INFINITY)) throw overloaded();
     uploads += 1;
     try {
       const whole = req.read ? { ...req, ...(await req.read(rule.max_bytes)) } : req;
-      return await storeUpload(whole, caller, commandName, inputName, rule);
+      // The file can have been long on its way.
+      const still = () => mayEver(asStored(req, caller));
+      return await storeUpload(whole, caller, commandName, inputName, rule, still);
     } finally {
       uploads -= 1;
     }
@@ -478,6 +499,7 @@ export function createApp(options: AppOptions): App {
     commandName: string,
     inputName: string,
     rule: any,
+    still: () => void,
   ): Promise<Response> {
     const body = req.body ?? new Uint8Array();
     const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
@@ -503,6 +525,7 @@ export function createApp(options: AppOptions): App {
     }
     const id = uuidv7();
     const store = () => {
+      still();
       rt.run(
         `INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "owner_id", "client", "command", "input", "created_at") VALUES (:id, :content, :filename, :type, :size, :owner, :client, :command, :input, :now)`,
         {
@@ -540,7 +563,7 @@ export function createApp(options: AppOptions): App {
     const known = parseValue({ type: "uuid" }, id);
     if (!known.ok) throw new Problem(404, "NotFound", "There is no such file.");
     const load = (): Response => {
-      const c = createCtx(doc, caller);
+      const c = createCtx(doc, asStored(req, caller));
       const rows = { row: { alias: "t0", entity } };
       const row = policySql(c, doc.entities[entity].visibility.row, { known: c.base, rows });
       const cell = fieldReadable(c, entity, "t0", field);

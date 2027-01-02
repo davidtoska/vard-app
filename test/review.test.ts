@@ -186,6 +186,71 @@ test("an app from before the file was kept loses nothing when it gets a newer va
   });
 });
 
+test("a person can approve an app from before the file was kept, also when nothing has changed", async () => {
+  await withApp(async ({ out, run, read }) => {
+    await run("gen");
+    rmSync(join(out, "vard-review.json"));
+    rmSync(join(out, "gen/review-kept.txt"), { force: true });
+    assert.equal((await run("gen")).status, 0);
+    const before = read("vard-review.json");
+    assert.deepEqual([JSON.parse(before).approved, waiting(before)], [null, []]);
+
+    // All of it is shown, since the name is for all of it.
+    const shown = await run("approve");
+    assert.equal(shown.status, 1);
+    assert.match(shown.said, /No person has approved this service/);
+    assert.match(
+      shown.said,
+      /note\.setDone, through web \(user\)\n *who: target\.created_by_id = actor\.id/,
+    );
+    assert.match(shown.said, /Nothing was approved/);
+    assert.equal(read("vard-review.json"), before);
+    assert.equal((await run("approve", "--by", "Kari Nordmann")).status, 0);
+    assert.equal(JSON.parse(read("vard-review.json")).approved.by, "Kari Nordmann");
+    assert.match((await run("approve")).said, /Nothing waits/);
+  });
+});
+
+test("the first version is shown with every rule, and who each field is for", async () => {
+  await withApp(async ({ run, service }) => {
+    service(SECRET, [
+      'open: ["version", "title", "text", "done"],',
+      'open: ["version", "title", "done"],\n    fields: { text: allow.role("admin") },',
+    ]);
+    assert.equal((await run("gen")).status, 0);
+    const { said } = await run("approve");
+    const part = (from: string) => said.slice(said.indexOf(from)).split("\n");
+    assert.deepEqual(part("    Note\n").slice(0, 7), [
+      "    Note",
+      "      who: row.created_by_id = actor.id",
+      '      who: actor.role = "admin"',
+      "      everyone who sees the row sees: version, title, done",
+      "      text is seen by fewer",
+      '        who: actor.role = "admin"',
+      "      nobody sees: secret",
+    ]);
+    assert.deepEqual(part("    user.setRole, ").slice(0, 4), [
+      "    user.setRole, through web (user)",
+      '      who: actor.role = "admin"',
+      "      but never when: target.id = actor.id",
+      "      changes User: role",
+    ]);
+    assert.match(said, /note\.list: Note rows, through web \(user\)/);
+  });
+});
+
+test("when only the screens do not fit, it is not said that nothing was written", async () => {
+  await withApp(async ({ out, service }) => {
+    service(['"title", "text", "done"],\n      sort_by', '"title", "done"],\n      sort_by']);
+    const args = [join(root, "src/bin.ts"), "gen", out];
+    const { status, stderr } = spawnSync(process.execPath, args, { encoding: "utf8" });
+    assert.equal(status, 1);
+    assert.match(stderr, /error\(s\)\. Nothing was written of the screens\./);
+    assert.doesNotMatch(stderr, /Nothing was written\./);
+    assert.match(stderr, /The service was generated, and the screens were not/);
+  });
+});
+
 test("a name that is taken is refused before anything is written", async () => {
   await withApp(async ({ out, run, read, service }) => {
     // In a new app nothing at all is there afterwards.

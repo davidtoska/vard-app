@@ -57,7 +57,7 @@ export const authenticate = defineSignIn({
 
 ### The role
 
-The role of a user is read from the stored `User` on every request. It is never in the request, in the session or in the account, so there is one place to look, and a change holds from the next request. `POST /api/caller`, which the screens ask before they show a button, answers from the same role.
+The role of a user is read from the stored `User` on every request. It is never in the request, in the session or in the account, so there is one place to look, and a change holds from the next request, and for those that already wait for their turn: the role is read once more when the command, the view or the file is, and the session too. What `otherwise` has said, for an API key, is not asked for again. `POST /api/caller`, which the screens ask before they show a button, answers from the same role.
 
 It is found by itself when `User` has a field `role` that is an enum, and every value is one of the `roles` of the service:
 

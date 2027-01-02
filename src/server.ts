@@ -18,7 +18,6 @@ export function serverFile(header: string, parts: ServerParts): string {
   return `${header}import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
@@ -27,6 +26,7 @@ import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { type App, createApp, doc, migrations, type Options, openDatabase } from "./app.ts";
 import { SignIn } from "./runtime/auth.ts";
+import { openToRead } from "./runtime/backup.ts";
 import {
   ConfigError,
   configProblems,
@@ -147,7 +147,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
 /** Whether there is a database: SQLite takes an empty file for a new one. */
 function hasTables(file: string): boolean {
   if (!existsSync(file) || statSync(file).size === 0) return false;
-  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  const db = openToRead(file);
   try {
     return db.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get() !== undefined;
   } finally {
@@ -171,7 +171,7 @@ function check(settings: ServerSettings): void {
     console.log(\`There is no database at \${database}. It is made when the server starts.\`);
     return;
   }
-  const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  const db = openToRead(database);
   try {
     addFunctions(db);
     if (isCurrent(db, doc, migrations)) console.log(\`\${database} fits this version.\`);

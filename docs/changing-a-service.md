@@ -52,7 +52,7 @@ node gen/migrate.ts             # does it, after a backup
 
 `gen` keeps `review` and `data` in `vard-review.json`. They are said each time, also when a run fails or the change is made in several steps, until a person has approved them. `npm run approve` shows what waits, and approves nothing without `--by`. Do it last, when the migration says what the rows become.
 
-The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, which says so: the service it then had counts as approved.
+The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do: each rule for rows, fields and commands, in words. An app made before vard-app kept the file gets it with its next `gen`, which says so: the service it then had counts as approved, and only what differs from it waits. Nobody has put a name to it, so `npx vard-app approve` shows all of it until a person does, and `npm run production` asks for that.
 
 `npm run production` fails as long as something waits, or nobody has approved the first version.
 
@@ -166,7 +166,7 @@ Release every change of what is stored, also one that needs no migration, before
 
 It has changed nothing, and the version before can be started again. The message says what to do. The cases:
 
-- **It waits for a migration.** Stop every server, and run `node gen/migrate.ts`.
+- **It waits for a migration.** Stop every server, and run `node gen/migrate.ts`. When the migration is not released, and the database is one that people use, release and deploy it first. Nothing is then said of beginning again: that is only for a database for development.
 - **It does not fit, and there is no migration.** Write one. For a database for development, `npm run db:reset` is enough.
 - **It was changed by a newer version of the app.** Start that version. Going back means restoring the backup from before, and what was stored since is then lost.
 - **A migration that was applied is another file now.** Put it back as it was.
@@ -175,7 +175,7 @@ It has changed nothing, and the version before can be started again. The message
 
 A server that is running when its database is changed answers `503` with `DatabaseChanged` to everything from then on, and stores nothing. Start it again with the new code.
 
-If a migration is stopped in the middle, by a crash or a lost connection, the database is as it was before. Run the command again. Two that run at once do no harm: the second waits, and then finds nothing to do. A stop can leave a half written backup that ends in `.partial`, or a copy from `--try`: `--status` names them, and they can be removed.
+If a migration is stopped in the middle, by a crash or a lost connection, the database is as it was before. Run the command again. `--status` and `--try` also work then: what was half written in the file is first taken back, as every program that opens it does. Two that run at once do no harm: the second waits, and then finds nothing to do. A stop can leave a half written backup that ends in `.partial`, or a copy from `--try`: `--status` names them, and they can be removed.
 
 ## What the app has for itself
 

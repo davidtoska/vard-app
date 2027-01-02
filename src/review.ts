@@ -127,7 +127,7 @@ export function aboutReview(dir: string, review: Review): string | null {
     return `${REVIEW_FILE} was missing, and this app has had one. What a person had approved, and what waited, was in it. So nothing counts as approved, and everything that the service lets people do waits. Get the file back when you can, as in "git checkout ${REVIEW_FILE}", and run gen again. When you cannot, a person approves all of it.`;
   }
   if (!existsSync(join(dir, REVIEW_FILE)) && review.service) {
-    return `This app is from before vard-app kept ${REVIEW_FILE}. The service as it was last generated counts as approved, and what differs from it waits for a person. Keep the file with the code.`;
+    return `This app is from before vard-app kept ${REVIEW_FILE}. The service as it was last generated counts as approved, and what differs from it waits for a person. Keep the file with the code. Before others use the app, a person must still put a name to all of it: npx vard-app approve`;
   }
   return null;
 }
@@ -280,9 +280,99 @@ export function withService(review: Review, diff: Diff, now: Doc): Review {
   };
 }
 
-/** Everything in a service that is new to everyone: what the first version lets people do. */
-export const firstVersion = (diff: Diff, now: Doc): Change[] =>
-  compare(diff, nothingOf(now), now).filter((change) => change.level === "review");
+/** Everything in a service that is new to everyone, by name: what the first version has. */
+export const firstVersion = (diff: Diff, now: Doc): string[] =>
+  compare(diff, nothingOf(now), now)
+    .filter((change) => change.level === "review")
+    .map((c) => `    ${c.code} ${c.path}\n      ${c.message}`);
+
+const NOBODY = { permit: [], forbid: [] };
+
+/** The conditions of a policy, one line each, as the comparison of two services writes them. */
+function rulesOf(diff: Diff, now: Doc, { permit = [], forbid = [] }: Doc): string[] {
+  const [name, entity] = Object.entries<Doc>(now.entities ?? {})[0] ?? [];
+  const service = (row: Doc) => ({
+    ...nothingOf(now),
+    entities: { [name!]: { ...entity, visibility: { row } } },
+  });
+  const one = (effect: string, condition: unknown): string => {
+    try {
+      const changes = name
+        ? diff(service(NOBODY), service({ ...NOBODY, [effect]: [condition] }))
+        : [];
+      for (const { message } of changes) {
+        const found = /^(?:permit|forbid), added: (.+)$/m.exec(message);
+        if (found) return found[1]!;
+      }
+    } catch {}
+    // A language of another version may not say it in words. A rule is never left out.
+    return JSON.stringify(condition);
+  };
+  return [
+    ...permit.map((condition: unknown) => `who: ${one("permit", condition)}`),
+    ...(permit.length ? [] : ["nobody"]),
+    ...forbid.map((condition: unknown) => `but never when: ${one("forbid", condition)}`),
+  ];
+}
+
+/**
+ * All that a service lets people see and do, for the one who approves it as a whole. Each
+ * rule is in the words that a later change of it is told in.
+ */
+export function wholeService(diff: Diff, now: Doc): string[] {
+  const rules = (policy: Doc, pad: string) =>
+    rulesOf(diff, now, policy).map((line) => `${pad}${line}`);
+  const entries = (of: Doc | undefined) => Object.entries<Doc>(of ?? {});
+  const list = (names: string[] | undefined) => (names?.length ? names.join(", ") : "none");
+  const clients = (def: Doc) =>
+    (def.clients ?? []).length
+      ? `through ${def.clients.map((c: string) => `${c} (${now.clients?.[c]?.auth === "none" ? "without signing in" : now.clients?.[c]?.actor_kind})`).join(", ")}`
+      : "through no client: only the application itself";
+  const lines = ["Who sees which rows, and what of them:"];
+  for (const [name, { fields, track_creator, visibility }] of entries(now.entities)) {
+    const { row, open = [], fields: some = {} } = visibility;
+    const known = new Set([...open, ...Object.keys(some)]);
+    const hidden = [...Object.keys(fields), ...(track_creator ? ["created_by_id"] : [])].filter(
+      (field) => !known.has(field),
+    );
+    lines.push(`    ${name}`, ...rules(row, "      "));
+    lines.push(`      everyone who sees the row sees: ${list(open)}`);
+    for (const [field, policy] of entries(some)) {
+      lines.push(`      ${field} is seen by fewer`, ...rules(policy, "        "));
+    }
+    if (hidden.length) lines.push(`      nobody sees: ${list(hidden)}`);
+  }
+
+  lines.push("", "What can be read, and never more than the rules above let through:");
+  for (const [name, view] of entries(now.views)) {
+    lines.push(`    ${name}: ${view.from} rows, ${clients(view)}`);
+    if (view.where) {
+      const [only] = rulesOf(diff, now, { permit: [view.where] });
+      lines.push(`      only where ${only!.replace(/^who: /, "")}`);
+    }
+  }
+
+  lines.push("", "Who can do what:");
+  for (const [name, command] of entries(now.commands)) {
+    lines.push(`    ${name}, ${clients(command)}`, ...rules(command.access ?? {}, "      "));
+    if (command.target?.allow_hidden) {
+      lines.push(`      also for a ${command.target.entity} that the caller cannot see`);
+    }
+    for (const [entity, may] of entries(command.writes)) {
+      if (may.create) lines.push(`      creates ${entity}: ${list(may.create)}`);
+      if (may.update) lines.push(`      changes ${entity}: ${list(may.update)}`);
+      if (may.delete) lines.push(`      deletes ${entity}`);
+    }
+    if (command.reads?.length) lines.push(`      reads all of: ${list(command.reads)}`);
+    if (command.uses_ports?.length) lines.push(`      uses: ${list(command.uses_ports)}`);
+  }
+
+  if (entries(now.choice_sets).length) lines.push("", "Who can change the options of a list:");
+  for (const [name, set] of entries(now.choice_sets)) {
+    lines.push(`    ${name}, ${clients(set)}: ${list(set.managed_by_roles)}`);
+  }
+  return lines;
+}
 
 /** Who approved the service of an app, and how much still waits. Null: there is no such file. */
 export function approvalOf(dir: string): Pick<Review, "approved" | "waiting" | "lost"> | null {
