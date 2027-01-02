@@ -1,8 +1,9 @@
 // Turns a vard-ui/1 document into screens in React: gen/ui.
 //
 // A screen becomes one file of JSX, made only of the components in ui-react/. That folder is
-// copied as it is to gen/ui/lib. The screens hold what the document says and nothing more: the
-// types of fields and inputs are read from gen/meta.ts while the screen runs.
+// copied as it is to gen/ui/lib, and only the style sheet gets an addition, for the build. The
+// screens hold what the document says and nothing more: the types of fields and inputs are read
+// from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
 import { hasWordsFor } from "../ui-react/core.ts";
@@ -23,6 +24,43 @@ export class InvalidInterface extends Error {
     );
     this.errors = errors;
   }
+}
+
+/**
+ * A style sheet as it is written in an app. "npm run build" rewrites light-dark(a, b) for older
+ * browsers, unless vite.config.ts says which browsers it builds for, and that file is written once.
+ * It becomes two variables, which the build only gives a value beside a color-scheme that is
+ * written out, and here it is a value of its own. So both are given here, in the file that gen
+ * writes: the two variables, which follow the system of the user, and each pair once more where
+ * the build leaves it as it is, which follows --vui-scheme too.
+ */
+export function builtSafely(css: string): string {
+  if (!css.includes("light-dark(")) return css;
+  // Each rule is followed by its pairs, so that what comes after it still wins over both.
+  const twice = css.replace(/^[^\s@/}][^{}]*\{\n([^}]*)\}\n/gm, (rule, body: string) => {
+    const pairs = body.match(/^ *[\w-]+: [^;]*light-dark\([^;]*;$/gm);
+    if (!pairs) return rule;
+    const selector = rule.slice(0, rule.indexOf("{")).trim();
+    return `${rule}/* Once more, where a build does not rewrite the colours for older browsers. */
+@supports (color: light-dark(#fff, #000)) {
+  ${selector} {
+${pairs.map((line) => `  ${line}`).join("\n")}
+  }
+}
+`;
+  });
+  return `:where(:root) {
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    --lightningcss-light: ;
+    --lightningcss-dark: initial;
+  }
+}
+
+${twice}`;
 }
 
 const js = (value: unknown) => JSON.stringify(value);
@@ -349,8 +387,10 @@ export function generateUi(
     gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, screen);
   }
   for (const file of readdirSync(LIB).sort()) {
-    const header = file.endsWith(".css") ? CSS_HEADER : HEADER;
-    gen[`gen/ui/lib/${file}`] = header + readFileSync(new URL(file, LIB), "utf8");
+    const text = readFileSync(new URL(file, LIB), "utf8");
+    gen[`gen/ui/lib/${file}`] = file.endsWith(".css")
+      ? CSS_HEADER + builtSafely(text)
+      : HEADER + text;
   }
   // The words of the renderer itself, such as "Save" and "Loading…", are not in the document.
   const own = (doc.languages as string[])

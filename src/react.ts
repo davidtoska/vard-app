@@ -542,6 +542,9 @@ export function useDevSignIn() {
 }
 `;
 
+/** The browsers that "npm run build" writes the style sheets for, as vite.config.ts has them. */
+export const CSS_TARGET = '["chrome123", "edge123", "firefox120", "safari17.5"]';
+
 /** The first web/styles.css of an app with an interface: the place for its own look. */
 export const UI_STYLES = `/* This file is yours. It is loaded after the style sheet of the generated screens, so a value
    you give here wins. The names are listed at the top of gen/ui/lib/ui.css. */
@@ -582,6 +585,9 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("./dist/web", import.meta.url)),
     emptyOutDir: true,
+    // The first browsers with light-dark(), which the colours of the screens are written with. For
+    // older ones the build rewrites it, and then a pair of colours no longer follows --vui-scheme.
+    cssTarget: ${CSS_TARGET},
   },
 });
 `,

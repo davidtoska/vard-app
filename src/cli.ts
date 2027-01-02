@@ -18,6 +18,7 @@ import {
   testPath,
 } from "./generate.ts";
 import { appGuide } from "./guide.ts";
+import { CSS_TARGET } from "./react.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -156,6 +157,22 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
   return notes;
 }
 
+/**
+ * Where the build of the screens would change what web/styles.css says: an app from before
+ * vite.config.ts named its browsers, with pairs of colours and a look that is light or dark always.
+ */
+export function lookNotes(out: string): string[] {
+  const [config, styles] = ["vite.config.ts", "web/styles.css"].map((path) =>
+    existsSync(join(out, path)) ? readFileSync(join(out, path), "utf8") : "",
+  );
+  const code = styles!.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (!config || /\bcssTarget\b/.test(config)) return [];
+  if (!code.includes("light-dark(") || !/(--vui-scheme|color-scheme)\s*:/.test(code)) return [];
+  return [
+    `vite.config.ts builds for browsers without light-dark(), so the pairs of colours in web/styles.css follow the system of the user in the built screens, and not the scheme it sets. Add this to "build" in vite.config.ts: cssTarget: ${CSS_TARGET},`,
+  ];
+}
+
 /** Test files that are named after a command the document does not have. */
 export function testsWithoutCommand(out: string, commands: string[]): string[] {
   const used = new Set(commands.map(testPath));
@@ -226,6 +243,7 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
+    for (const note of lookNotes(out)) console.error(`warning: ${note}`);
   }
   // Screens that were written from an interface are there, and this run did not get one.
   const screensLeft =
