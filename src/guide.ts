@@ -80,6 +80,7 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 - \`npm run dev\` turns on the sign-in for development: a request says itself who it is from, in the header \`Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}\`. The server prints such a line when it starts, listens only on this machine, and the screens let you choose who to be at the top of the page.
 - \`src/main.ts\` makes the first user, since no command can. Give it the values of a real person, and the role that can make the others.
 - The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
+- When the service gets its first port, \`gen\` writes \`src/ports.ts\`, and \`src/main.ts\` must be given it: \`import { ports } from "./ports.ts";\`, and \`ports,\` in \`createApp({ ... })\`. \`gen\` says so until it is done.
 - \`PORT\`, \`HOST\` and \`DATABASE\` are read in \`src/main.ts\`.
 
 ## Easy to guess wrong

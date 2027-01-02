@@ -239,6 +239,48 @@ export const assignee = (ctx: any) => ctx.fail("AssigneeNotFound", "There is no 
   }
 });
 
+test("a service that gets its first port says what src/main.ts must be given, until it is", async () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const { log, error } = console;
+  let said = "";
+  const gen = async (doc: object) => {
+    writeFileSync(join(out, "vard.json"), JSON.stringify(doc));
+    said = "";
+    console.log = console.error = (line: string) => {
+      said += `${line}\n`;
+    };
+    try {
+      assert.equal(await main(["generate", join(out, "vard.json")]), 0);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+    return said;
+  };
+  try {
+    assert.doesNotMatch(await gen(taskhub), /src\/main\.ts does not/);
+    const withPort = structuredClone(taskhub);
+    withPort.ports = { Mail: { methods: { send: { input: {}, output: {} } } } };
+    withPort.commands["task.create"].uses_ports = ["Mail"];
+    const first = await gen(withPort);
+    assert.match(first, /new: src\/ports\.ts/);
+    assert.match(
+      first,
+      /the service has the port Mail, and src\/main\.ts does not give the app any/,
+    );
+    const [, line] = /top: (import .*?;)/.exec(first)!;
+    assert.match(await gen(withPort), /src\/main\.ts does not/);
+
+    // What it says to do is what the first version of the file has when there is a port.
+    const path = join(out, "src/main.ts");
+    const own = readFileSync(path, "utf8").replace('prefix: "/api",', 'prefix: "/api",\n  ports,');
+    writeFileSync(path, `${line}\n${own}`);
+    assert.doesNotMatch(await gen(withPort), /src\/main\.ts does not/);
+    assert.ok(generate(withPort, { scaffold: true }).once["src/main.ts"]!.includes(line!));
+  } finally {
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("a handler that no command uses is found, and other files are left alone", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {

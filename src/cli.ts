@@ -222,6 +222,21 @@ export function lookNotes(out: string): string[] {
   ];
 }
 
+/**
+ * What src/main.ts must be given when a service has got its first port. It was written before the
+ * port was there, and is not the generator's to change.
+ */
+export function portNotes(out: string, doc: Record<string, any>): string[] {
+  const main = join(out, "src/main.ts");
+  const ports = Object.keys(doc.ports ?? {});
+  if (ports.length === 0 || !existsSync(main)) return [];
+  const code = readFileSync(main, "utf8").replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+  if (/\bports\b/.test(code)) return [];
+  return [
+    `the service has ${ports.length === 1 ? `the port ${ports[0]}` : `the ports ${ports.join(", ")}`}, and src/main.ts does not give the app any. Add this line at its top: import { ports } from "./ports.ts"; and give "ports," to createApp({ ... }) there. What each method does is written in src/ports.ts.`,
+  ];
+}
+
 /** Test files that are named after a command the document does not have. */
 export function testsWithoutCommand(out: string, commands: string[]): string[] {
   const used = new Set(commands.map(testPath));
@@ -292,6 +307,7 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
+    for (const note of portNotes(out, doc)) console.error(`warning: ${note}`);
     for (const note of lookNotes(out)) console.error(`warning: ${note}`);
   }
   // Screens that were written from an interface are there, and this run did not get one.
