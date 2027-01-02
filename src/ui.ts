@@ -309,7 +309,12 @@ function appFile(ui: Doc, components: Map<string, string>): string {
   });
   return `${HEADER}import type { VardClient } from "../client.ts";
 import { serviceMeta } from "../meta.ts";
-import { type Interface, type ScreenDef, VardUi } from "./lib/components.tsx";
+import {
+  type Interface,
+  type ScreenDef,
+  VardUi,
+  type WordsByLanguage,
+} from "./lib/components.tsx";
 import "./lib/ui.css";
 ${imports.join("\n")}
 
@@ -337,10 +342,24 @@ export interface AppProps {
   language?: string;
   /** The user chose a language. The application may keep it where it keeps a profile. */
   onLanguage?: (language: string) => void;
+  /**
+   * Words for a language the components have none for, such as \`{ de: { … } }\`, or other ones
+   * than theirs: "Save", "Cancel", "Loading…". The texts of the screens are in the interface.
+   */
+  words?: WordsByLanguage;
+  /**
+   * Screens you have written yourself, beside the generated ones, with the components in
+   * lib/components.tsx. Each has an address by its name, as the others do. Write them outside the
+   * component that shows App, so that they are the same ones each time.
+   */
+  screens?: Record<string, ScreenDef>;
+  /** More of the menu, after what the interface has there: a way to a screen of your own. */
+  navigation?: Interface["navigation"];
 }
 
 /** The interface \`${ui.interface.id}\`, version ${ui.interface.version}. */
-export function App({ client, onSignIn, language, onLanguage }: AppProps) {
+export function App(props: AppProps) {
+  const { client, onSignIn, language, onLanguage, words } = props;
   return (
     <VardUi
       client={client}
@@ -350,6 +369,9 @@ export function App({ client, onSignIn, language, onLanguage }: AppProps) {
       onSignIn={onSignIn}
       language={language}
       onLanguage={onLanguage}
+      words={words}
+      ownScreens={props.screens}
+      ownNavigation={props.navigation}
     />
   );
 }
@@ -411,7 +433,7 @@ export function generateUi(
     .filter((language) => !hasWordsFor(language))
     .map(
       (language) =>
-        `The screens have no words of their own for "${language}": "Save", "Cancel", "Loading…" and the like are shown in English there. The texts of interface.vard-ui.ts are not touched.`,
+        `The screens have no words of their own for "${language}": "Save", "Cancel", "Loading…" and the like are shown in English there, unless you give App your own as \`words\` in web/App.tsx. The texts of interface.vard-ui.ts are not touched.`,
     );
   return {
     gen,

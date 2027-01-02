@@ -84,7 +84,7 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 | Files | Written | Content |
 |---|---|---|
 | `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` (Hono), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
-| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
+| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and [the components](docs/components.md) in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
 | `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |

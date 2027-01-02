@@ -5,11 +5,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { BaseContext, BaseProvider, useBase } from "./base.tsx";
 import {
   address,
   at,
@@ -33,12 +35,10 @@ import {
   type ServiceMeta,
   type SoFar,
   type Text,
-  textIn,
   type Uploaded,
   WAITING,
-  wordsFor,
 } from "./core.ts";
-import { ICONS } from "./icons.ts";
+import type { WordsByLanguage } from "./words.ts";
 
 /** What the components ask the service for. The client in gen/client.ts is one. */
 export interface UiClient {
@@ -216,8 +216,8 @@ function keepLanguage(language: string): void {
   } catch {}
 }
 
-/** How long the user is told that something went well. */
-const NOTICE_MS = 5000;
+/** What went well is said in one place: the next one takes the place of the one before. */
+const WENT_WELL = "went well";
 
 export interface ProviderProps {
   client: UiClient;
@@ -233,11 +233,16 @@ export interface ProviderProps {
   language?: string;
   /** The user chose a language. The application may keep it where it keeps a profile. */
   onLanguage?: (language: string) => void;
+  /**
+   * Words for a language that the components have none for, such as `{ de: { … } }`, or other ones
+   * than theirs. They are what the components say themselves, and not the texts of a screen.
+   */
+  words?: WordsByLanguage;
   children: ReactNode;
 }
 
 export function Provider(props: ProviderProps) {
-  const { client, meta, ui, screens, onSignIn, children } = props;
+  const { ui } = props;
   const given = props.language;
   const [chosen, setChosen] = useState<string | null>(keptLanguage);
   const language = useMemo(
@@ -259,51 +264,56 @@ export function Provider(props: ProviderProps) {
   useEffect(() => {
     document.documentElement.setAttribute("lang", language);
   }, [language]);
+  return (
+    <BaseProvider language={language} languages={ui.languages} words={props.words}>
+      <Service {...props} setLanguage={setLanguage} />
+    </BaseProvider>
+  );
+}
 
-  // What went well is said in one place that is always there, so that a screen reader reads it.
-  // It is said to the one who asked for it, and so is what failed: a new client is someone else.
-  // What was asked for with the client before keeps its own `announce` and `report`, and these
-  // say nothing when the one they belong to is gone.
+/** The service and the address, inside the base that every component needs. */
+function Service(props: ProviderProps & { setLanguage(language: string): void }) {
+  const { client, meta, ui, screens, onSignIn, children, setLanguage } = props;
+  const base = useBase();
+  const { language, words, t, notices } = base;
+
+  // What went well, and what failed, is said to the one who asked for it: a new client is someone
+  // else. What was asked for with the client before keeps its own `announce`, `report` and
+  // `notify`, and these say nothing when the one they belong to is gone.
   const using = useRef(client);
   using.current = client;
-  const [notice, setNotice] = useState<{ id: number; text: string; client: UiClient } | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const said = useRef(0);
   const announce = useCallback(
     (text: string | null) => {
       if (using.current !== client) return;
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-      noticeTimer.current = null;
-      setNotice(text === null ? null : { id: ++said.current, text, client });
-      if (text !== null) noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+      if (text === null) notices.remove((note) => note.key === WENT_WELL);
+      else notices.add({ text, tone: "success", key: WENT_WELL, plain: true });
     },
-    [client],
+    [client, notices],
   );
-  useEffect(
-    () => () => {
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    },
-    [],
-  );
-
-  // What failed where the user no longer is. It is theirs: another one who signs in never sees it.
-  const [failures, setFailures] = useState<
-    { id: number; what: string; error: unknown; retry?: () => void; client: UiClient }[]
-  >([]);
   const report = useCallback(
     (what: string, error: unknown, retry?: () => void) => {
       if (using.current !== client) return;
-      const id = ++said.current;
-      setFailures((now) => [...now, { id, what, error, retry, client }]);
+      const code = errorCode(error);
+      const said = code === "VersionConflict" ? words.changedAway : errorText(error, words);
+      notices.add({
+        text: `${what}: ${said}`,
+        tone: "error",
+        plain: true,
+        action: retry && code === null ? { label: words.tryAgain, onAction: retry } : undefined,
+      });
     },
-    [client],
+    [client, notices, words],
   );
-  useEffect(() => () => setFailures([]), [client]);
-  const close = (id: number) => {
-    setFailures((now) => now.filter((failure) => failure.id !== id));
-    // The keyboard was at a button that is gone.
-    document.querySelector<HTMLElement>(".vui-main")?.focus({ preventScroll: true });
-  };
+  const mine = useMemo(
+    () => ({
+      ...base,
+      notify: (notice: Parameters<typeof base.notify>[0]) =>
+        using.current === client ? base.notify(notice) : () => {},
+    }),
+    [base, client],
+  );
+  // Before the next one sees the screen, what was said to this one is gone.
+  useLayoutEffect(() => () => notices.remove(() => true), [client, notices]);
 
   const [trail] = useState(() => new Trail());
   const { hash } = useSyncExternalStore(
@@ -353,8 +363,6 @@ export function Provider(props: ProviderProps) {
   const reads = useMemo(() => new Reads(), [client, place]);
 
   const shared = useMemo<Shared>(() => {
-    const words = wordsFor(language);
-    const t = (text: Text) => textIn(text, language, ui.languages);
     const enumLabel = (type: string, value: string) => {
       if (!Object.hasOwn(meta.types, type)) return undefined;
       const label = ui.enums?.[type]?.[value];
@@ -386,6 +394,8 @@ export function Provider(props: ProviderProps) {
     meta,
     ui,
     language,
+    words,
+    t,
     setLanguage,
     here,
     go,
@@ -400,53 +410,10 @@ export function Provider(props: ProviderProps) {
     onSignIn,
   ]);
 
-  const theirs = (said: { client: UiClient }) => said.client === client;
   return (
-    <Context.Provider value={shared}>
-      {children}
-      <div className="vui-failures" lang={language}>
-        {failures.filter(theirs).map(({ id, what, error, retry }) => (
-          <div key={id} className="vui-error" role="alert">
-            <span>
-              {`${what}: ${
-                errorCode(error) === "VersionConflict"
-                  ? shared.words.changedAway
-                  : errorText(error, shared.words)
-              }`}
-            </span>
-            {retry && errorCode(error) === null && (
-              <button
-                type="button"
-                className="vui-button vui-normal vui-small"
-                onClick={() => {
-                  close(id);
-                  retry();
-                }}
-              >
-                {shared.words.tryAgain}
-              </button>
-            )}
-            <button
-              type="button"
-              className="vui-button vui-normal vui-small"
-              onClick={() => close(id)}
-            >
-              {shared.words.close}
-            </button>
-          </div>
-        ))}
-      </div>
-      <div className="vui-toasts" aria-live="polite" aria-atomic="true" lang={language}>
-        {notice && theirs(notice) && (
-          <p key={notice.id} className="vui-toast">
-            <svg className="vui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d={ICONS.check} />
-            </svg>
-            {notice.text}
-          </p>
-        )}
-      </div>
-    </Context.Provider>
+    <BaseContext.Provider value={mine}>
+      <Context.Provider value={shared}>{children}</Context.Provider>
+    </BaseContext.Provider>
   );
 }
 
@@ -770,7 +737,9 @@ export function useCommand(
   /** The command went well and the user stays. Not `here`: someone else is signed in by now. */
   onStay?: (here: boolean) => void,
 ): Running {
-  const { client, meta, go, back, refresh, announce, report, words } = useUi();
+  const { client, meta, here, go, back, refresh, announce, report, words } = useUi();
+  const place = useRef(here);
+  place.current = here;
   const [busy, setBusy] = useTheirs(false);
   const [error, setError] = useTheirs<unknown>(null);
   const idempotency = meta.commands[command]?.idempotency;
@@ -813,7 +782,9 @@ export function useCommand(
       else if (after === "stay") onStay?.(true);
       else {
         const to = after(result.data as Row);
-        if (to) go(to);
+        // A way to the screen the user is at is no way: they stay, and what was sent is done with.
+        if (offered(to) && address(to) !== address(place.current)) go(to);
+        else onStay?.(true);
       }
       return true;
     } catch (failure) {

@@ -12,6 +12,7 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -20,12 +21,26 @@ import {
   useState,
 } from "react";
 import {
+  Below,
+  button,
+  type Emphasis,
+  Heading,
+  Icon,
+  InRow,
+  inRow,
+  RowName,
+  wraps,
+} from "./base.tsx";
+import { Badge, Skeleton } from "./basic.tsx";
+import {
   type After,
+  type Interface,
   Provider,
   type ProviderProps,
   type Reached,
   type Running,
   rowKey,
+  type ScreenDef,
   useCommand,
   useKept,
   useOptions,
@@ -44,7 +59,6 @@ import {
   broughtLabel,
   changedUnder,
   commandBody,
-  confirmKey,
   conflictFields,
   errorCode,
   type FieldMeta,
@@ -71,6 +85,7 @@ import {
   type Row,
   readableName,
   relationMeta,
+  type ServiceMeta,
   type Sort,
   shownStates,
   sortState,
@@ -80,53 +95,76 @@ import {
   typeOver,
   type ViewMeta,
   viewField,
+  withOwnScreens,
 } from "./core.ts";
-import {
-  button,
-  type Emphasis,
-  Failure,
-  Field,
-  focusField,
-  Icon,
-  type Options,
-} from "./inputs.tsx";
+import { Failure, Field, focusField, type Options } from "./inputs.tsx";
+import { ConfirmDialog, Dialog, MenuButton } from "./overlay.tsx";
+import { type InMenu, InRowMenu, useRowMenu } from "./row-menu.ts";
 
+export {
+  type Emphasis,
+  type Notice,
+  type Tone,
+  UiBase,
+  type UiBaseProps,
+  useNotify,
+} from "./base.tsx";
+export {
+  Accordion,
+  AccordionItem,
+  type AccordionItemProps,
+  type AccordionProps,
+  Alert,
+  type AlertProps,
+  Badge,
+  Button,
+  ButtonGroup,
+  type ButtonProps,
+  Card,
+  type CardProps,
+  Divider,
+  EmptyState,
+  type EmptyStateProps,
+  IconButton,
+  type IconButtonProps,
+  Progress,
+  type ProgressProps,
+  Skeleton,
+  Spinner,
+} from "./basic.tsx";
 export type { After, Interface, ScreenDef, UiClient } from "./context.tsx";
 export type { Filter, Go, Row } from "./core.ts";
 export { at } from "./core.ts";
+export type { IconName } from "./icons.ts";
 export { Failure } from "./inputs.tsx";
-
-/** Inside a row there is little room: a form is folded until the user asks for it. */
-const InRow = createContext(false);
-
-/**
- * What a row of a table is called. Every row has the same buttons, so the name of a button in a
- * row says which row it is for.
- */
-const RowName = createContext("");
+export {
+  ConfirmDialog,
+  type ConfirmDialogProps,
+  Dialog,
+  type DialogProps,
+  Drawer,
+  type DrawerProps,
+  Menu,
+  MenuButton,
+  type MenuButtonProps,
+  type MenuEntry,
+  type MenuItem,
+  type MenuProps,
+  Popover,
+  type PopoverProps,
+} from "./overlay.tsx";
+export { Tooltip, type TooltipProps } from "./tooltip.tsx";
+export { WORDS, type Words, type WordsByLanguage } from "./words.ts";
 
 /**
  * How the view that a row is from is doing. While it is asked again, and after that failed, the row
  * may be another one than the service has: a form waits with what it takes from it.
  */
-const Around = createContext({ asking: false, failed: false, retry: () => {} });
-
-/** The name of a button or a link for a screen reader: its text, and the row it belongs to. */
-const inRow = (label: string, row: string) => (row ? `${label}: ${row}` : undefined);
-
-/** The level of the next heading. A title inside a group with a title is one level below it. */
-const Level = createContext(2);
-
-function Heading({ id, children }: { id?: string; children: ReactNode }) {
-  const Tag = `h${Math.min(useContext(Level), 6)}` as "h2";
-  return <Tag id={id}>{children}</Tag>;
-}
-
-/** What is inside something with a title: its headings are one level down. */
-function Below({ titled, children }: { titled: boolean; children: ReactNode }) {
-  const level = useContext(Level);
-  return <Level.Provider value={titled ? level + 1 : level}>{children}</Level.Provider>;
-}
+const Around = createContext<{ asking: boolean; failed: boolean; error?: unknown; retry(): void }>({
+  asking: false,
+  failed: false,
+  retry: () => {},
+});
 
 // --- The application ----------------------------------------------------------------------------
 
@@ -196,11 +234,22 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
   );
 }
 
+export interface VardUiProps extends Omit<ProviderProps, "children"> {
+  /** Screens the application has written itself, beside the ones of the interface. */
+  ownScreens?: Record<string, ScreenDef>;
+  /** More of the menu, after what the interface has there. */
+  ownNavigation?: Interface["navigation"];
+}
+
 /** The whole interface: the menu, the language and the screen of the address. */
-export function VardUi(props: Omit<ProviderProps, "children">) {
+export function VardUi({ ownScreens, ownNavigation, ...props }: VardUiProps) {
+  const { ui, screens } = useMemo(
+    () => withOwnScreens(props.ui, props.screens, ownScreens, ownNavigation),
+    [props.ui, props.screens, ownScreens, ownNavigation],
+  );
   return (
-    <Provider {...props}>
-      <Shell screens={props.screens} />
+    <Provider {...props} ui={ui} screens={screens}>
+      <Shell screens={screens} />
     </Provider>
   );
 }
@@ -229,17 +278,6 @@ function Waiting({ quiet }: { quiet?: boolean }) {
     <p className={quiet ? "vui-hidden" : "vui-muted vui-waiting"} role="status">
       {ui.words.waiting}
     </p>
-  );
-}
-
-/** Where rows will be: it takes about the room they will take, so that the screen does not jump. */
-function Skeleton({ lines = 3 }: { lines?: number }) {
-  return (
-    <div className="vui-skeleton" aria-hidden="true">
-      {Array.from({ length: lines }, (_, index) => (
-        <span key={index} />
-      ))}
-    </div>
   );
 }
 
@@ -332,7 +370,31 @@ function OptionValue({ set, row, path }: { set: string; row: Row; path: string }
   return <>{optionLabel(row, path, read.data, ui.words.notAvailable)}</>;
 }
 
-/** The value at a path in a row of a view, as plain text. */
+/**
+ * The values of an enum in a field, as the service names them, or `null` for any other field. They
+ * are names of the service and not something a user wrote.
+ */
+function enumValues(types: ServiceMeta["types"], value: unknown, field: FieldMeta | undefined) {
+  if (!field || !Object.hasOwn(types, field.type)) return null;
+  const { values } = types[field.type]!;
+  const given = Array.isArray(value) ? value : [value];
+  return given.filter((one): one is string => values.includes(one as string));
+}
+
+/**
+ * What a style sheet may know of a value: its field, its type and, for an enum, which value it is.
+ * A rule can then give a status a colour. Any other value is for the user, and is never here.
+ */
+function looksOf(types: ServiceMeta["types"], meta: ViewMeta | undefined, row: Row, path: string) {
+  const field = viewField(meta, path)?.field;
+  return {
+    "data-field": path,
+    "data-type": field?.type,
+    "data-value": enumValues(types, at(row, path), field)?.join(" ") || undefined,
+  };
+}
+
+/** The value at a path in a row of a view. */
 function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path: string }) {
   const ui = useUi();
   const found = viewField(meta, path);
@@ -345,6 +407,25 @@ function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path
   }
   if (found?.field.choice_set) {
     return <OptionValue set={found.field.choice_set} row={row} path={path} />;
+  }
+  const known = enumValues(ui.meta.types, value, found?.field);
+  const given = Array.isArray(value) ? value : [value];
+  // A value the service did not have when the screens were made is shown as it is, as a text.
+  if (known?.length && known.length === given.length) {
+    const badge = (one: string) => (
+      <Badge text={formatValue(one, { ...found!.field, array: false }, ui)} />
+    );
+    if (!Array.isArray(value)) return badge(known[0]!);
+    return (
+      <span className="vui-badges">
+        {known.map((one, index) => (
+          <Fragment key={`${index} ${one}`}>
+            {index > 0 && <span className="vui-hidden">, </span>}
+            {badge(one)}
+          </Fragment>
+        ))}
+      </span>
+    );
   }
   return <>{formatValue(value, found?.field, ui)}</>;
 }
@@ -408,6 +489,70 @@ function nameOf(meta: ViewMeta | undefined, row: Row, columns: Shown[], ui: Form
   return "";
 }
 
+/** How many buttons a row has room for. */
+const ROW_BUTTONS = 2;
+
+/** The actions of a row, one by one, also when they are inside a fragment. */
+function actionsIn(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).flatMap((child) =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? actionsIn(child.props.children)
+      : [child],
+  );
+}
+
+/** A way that is not offered shows nothing, and takes no room from the others. */
+const isShown = (action: ReactNode) =>
+  !(isValidElement<LinkProps>(action) && action.type === Link && !offered(action.props.to));
+
+/**
+ * What can be done with a row. The first ones have a button each, and the rest are in a menu that
+ * is named after the row.
+ */
+function RowActions({ name, children }: { name: string; children: ReactNode }) {
+  const ui = useUi();
+  const menu = useRef<HTMLButtonElement>(null);
+  type Entry = Parameters<InMenu["put"]>[1];
+  const [entries, setEntries] = useState<ReadonlyMap<string, NonNullable<Entry>>>(new Map());
+  const put = useCallback((id: string, entry: Entry) => {
+    setEntries((now) => {
+      const next = new Map(now);
+      if (entry) next.set(id, entry);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const focus = useCallback(() => menu.current?.focus(), []);
+  const actions = actionsIn(children);
+  const buttons = actions.filter(isShown).slice(0, ROW_BUTTONS);
+  const inMenu = [...entries.values()].sort((a, b) => a.index - b.index);
+  // The key is the place among all the actions: what was typed in one stays with it.
+  const slot = (action: ReactNode, index: number) => (
+    <InRowMenu.Provider key={index} value={buttons.includes(action) ? null : { index, put, focus }}>
+      {action}
+    </InRowMenu.Provider>
+  );
+  return (
+    <InRow.Provider value={true}>
+      <RowName.Provider value={name}>
+        {actions.map(slot)}
+        {inMenu.length > 0 && (
+          <MenuButton
+            ref={menu}
+            iconOnly
+            icon="more"
+            size="small"
+            align="end"
+            label={inRow(ui.words.moreActions, name) ?? ui.words.moreActions}
+            busy={inMenu.some((entry) => entry.busy)}
+            items={inMenu.map((entry) => entry.item)}
+          />
+        )}
+      </RowName.Provider>
+    </InRow.Provider>
+  );
+}
+
 /** Rows as a table: a column for each field, and the label of the column with each value. */
 function Table(props: TableProps) {
   const ui = useUi();
@@ -417,7 +562,11 @@ function Table(props: TableProps) {
   // button, a link or a field of the row is not a click on the row.
   const follow = (event: MouseEvent, to: Go) => {
     const target = event.target as Element;
-    if (target.closest?.("a, button, input, select, textarea, summary, label, dialog, form")) {
+    if (
+      target.closest?.(
+        "a, button, input, select, textarea, summary, label, dialog, form, .vui-layer, .vui-tooltip",
+      )
+    ) {
       return;
     }
     // The user is marking text, not opening the row.
@@ -500,6 +649,7 @@ function Table(props: TableProps) {
                       key={`${place} ${column.field}`}
                       className={isNumber(field) ? "vui-number" : undefined}
                       data-label={label(column)}
+                      {...looksOf(ui.meta.types, meta, row, column.field)}
                     >
                       {opens && plain ? <a href={address(to)}>{value}</a> : value}
                       {opens && !plain && (
@@ -517,9 +667,7 @@ function Table(props: TableProps) {
                 {props.rowActions && (
                   <td {...PART.cell} className="vui-row-actions">
                     <div className="vui-actions">
-                      <InRow.Provider value={true}>
-                        <RowName.Provider value={name}>{props.rowActions(row)}</RowName.Provider>
-                      </InRow.Provider>
+                      <RowActions name={name}>{props.rowActions(row)}</RowActions>
                     </div>
                   </td>
                 )}
@@ -628,8 +776,8 @@ export function List(props: ListProps) {
   const waiting = rows.state === "waiting" || rows.asking;
   const failed = rows.error !== null;
   const around = useMemo(
-    () => ({ asking: rows.asking, failed, retry: rows.retry }),
-    [rows.asking, failed, rows.retry],
+    () => ({ asking: rows.asking, failed, error: rows.error, retry: rows.retry }),
+    [rows.asking, failed, rows.error, rows.retry],
   );
 
   return (
@@ -661,7 +809,7 @@ export function List(props: ListProps) {
       {!stopped && (
         <>
           {waiting && <Waiting quiet />}
-          {rows.state === "waiting" && <Skeleton />}
+          {rows.state === "waiting" && <Skeleton quiet />}
           {/* The rows that are shown stay when they could not be asked for again. */}
           {failed && <Failure error={rows.error} retry={rows.retry} />}
           {rows.state === "empty" && (
@@ -784,14 +932,14 @@ export function Detail(props: DetailProps) {
   const row = rows.rows[0];
   const failed = rows.error !== null;
   const around = useMemo(
-    () => ({ asking: rows.asking, failed, retry: rows.retry }),
-    [rows.asking, failed, rows.retry],
+    () => ({ asking: rows.asking, failed, error: rows.error, retry: rows.retry }),
+    [rows.asking, failed, rows.error, rows.retry],
   );
   if (rows.state === "waiting") {
     return (
       <div className="vui-detail" aria-busy="true">
         <Waiting quiet />
-        <Skeleton lines={Math.min(props.fields.length, 4)} />
+        <Skeleton quiet lines={Math.min(props.fields.length, 4)} />
       </div>
     );
   }
@@ -812,7 +960,7 @@ export function Detail(props: DetailProps) {
         {props.fields.map((shown, place) => (
           <div key={`${place} ${shown.field}`}>
             <dt>{shown.label ? ui.t(shown.label) : readableName(shown.field)}</dt>
-            <dd>
+            <dd {...looksOf(ui.meta.types, meta, row, shown.field)}>
               <Value meta={meta} row={row} path={shown.field} />
             </dd>
           </div>
@@ -835,83 +983,7 @@ export function Detail(props: DetailProps) {
   );
 }
 
-// --- confirm ------------------------------------------------------------------------------------
-
-interface ConfirmProps {
-  /** What the user asked for: the label of the action, or the button of the form. */
-  title: string;
-  text: string;
-  emphasis?: Emphasis;
-  onYes(): void;
-  onNo(): void;
-}
-
-/**
- * The question of an action or a form with `confirm`. The keyboard is moved into it, to the answer
- * that changes nothing, and back to where it was when the user has answered. Escape answers no,
- * and Tab stays among the answers: also in a browser that cannot show a dialog above the page.
- */
-function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
-  const ui = useUi();
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const no = useRef<HTMLButtonElement>(null);
-  const buttons = (): HTMLElement[] => Array.from(dialog.current?.querySelectorAll("button") ?? []);
-  useEffect(() => {
-    const element = dialog.current;
-    const before = document.activeElement;
-    if (element && !element.open) {
-      if (typeof element.showModal === "function") element.showModal();
-      else element.setAttribute("open", "");
-    }
-    no.current?.focus();
-    return () => {
-      if (element?.open && typeof element.close === "function") element.close();
-      if (before instanceof HTMLElement) before.focus();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="vui-confirm"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-text`}
-      data-emphasis={emphasis}
-      onCancel={(event) => {
-        event.preventDefault();
-        onNo();
-      }}
-      // A click beside the question, on what is behind it, answers no.
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onNo();
-      }}
-      onKeyDown={(event) => {
-        const all = buttons();
-        const at = all.indexOf(document.activeElement as HTMLElement);
-        const to = confirmKey(event.key, event.shiftKey, at, all.length);
-        if (to === null) return;
-        event.preventDefault();
-        if (to === "no") onNo();
-        else all[to]?.focus();
-      }}
-    >
-      <div className="vui-confirm-body">
-        <h2 id={`${id}-title`}>{title}</h2>
-        <p id={`${id}-text`}>{text}</p>
-        <div className="vui-actions">
-          <button ref={no} type="button" className={button("normal")} onClick={onNo}>
-            {ui.words.cancel}
-          </button>
-          <button type="button" className={button(emphasis ?? "primary")} onClick={onYes}>
-            {ui.words.confirm}
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
+// --- What a command says ------------------------------------------------------------------------
 
 /** Why a button cannot be used: a value it needs is missing. Said to a screen reader too. */
 function Stuck({ id, why }: { id: string; why: string }) {
@@ -982,10 +1054,9 @@ export function Form(props: FormProps) {
   const [asking, setAsking] = useTheirs(false);
   // The fields that were changed after the last answer: what it said about them is old.
   const [mended, setMended] = useState<readonly string[]>([]);
-  const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(false);
+  // In a row the form is in a dialog. Another user who signs in does not find it open.
+  const [open, setOpen] = useTheirs(false);
   const [checked, setChecked] = useState(0);
-  const summary = useRef<HTMLElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const label = props.submit ? ui.t(props.submit) : ui.words.submit;
   const name = props.title ? ui.t(props.title) : label;
@@ -997,10 +1068,24 @@ export function Form(props: FormProps) {
     const kept = afterSave(typed, sent.current?.states ?? {}, first);
     setTyped(kept);
     if (Object.keys(kept).length > 0 || !here) return;
+    // The dialog closes, and gives the keyboard back to the button that opened it.
     setOpen(false);
-    // The form folds, and the keyboard was inside it: it goes to the button that opens it.
-    if (folded) summary.current?.focus();
   });
+  // The command failed after the user had closed the dialog: it is said where they are.
+  const isOpen = useRef(open);
+  isOpen.current = open;
+  const [missed, setMissed] = useState<unknown>(null);
+  useEffect(() => {
+    setMissed(isOpen.current ? null : running.error);
+  }, [running.error]);
+  const show = () => {
+    setMissed(null);
+    setOpen(true);
+  };
+  const danger = props.emphasis === "danger";
+  const menu = useRowMenu(
+    folded ? { label: name, danger, busy: running.busy, onSelect: show } : null,
+  );
 
   const code = errorCode(running.error);
   const invalid = code === "ValidationError" ? fieldErrors(running.error) : [];
@@ -1126,7 +1211,6 @@ export function Form(props: FormProps) {
         noValidate
         aria-busy={running.busy || queued !== null || undefined}
         aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
-        aria-label={folded ? where : undefined}
       >
         {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
         {props.fields.map((field) => (
@@ -1145,6 +1229,8 @@ export function Form(props: FormProps) {
             onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
           />
         ))}
+        {/* The view says it too, and that is behind the dialog the form is in. */}
+        {folded && around.failed && <Failure error={around.error} retry={around.retry} />}
         {others.length > 0 && (
           <ul className="vui-error" role="alert">
             {others.map((e, index) => (
@@ -1159,7 +1245,7 @@ export function Form(props: FormProps) {
         <button
           type="submit"
           ref={sendButton}
-          className={button(props.emphasis)}
+          className={button(props.emphasis, false, label)}
           // A button that is disabled loses the keyboard. `submit` sends nothing while it is busy.
           disabled={uploading > 0 || stuck}
           aria-disabled={running.busy || undefined}
@@ -1170,37 +1256,46 @@ export function Form(props: FormProps) {
         </button>
         {stuck && <Stuck id={`${id}--stuck`} why={blockedText(props.values, ui.words)} />}
       </form>
-      {asking && props.confirm && (
-        <Confirm
-          title={name}
-          text={ui.t(props.confirm)}
-          emphasis={props.emphasis}
-          onNo={() => setAsking(false)}
-          onYes={() => {
-            setAsking(false);
-            // The row may have been asked for again while the question was open.
-            sendWhenRead(true);
-          }}
-        />
-      )}
+      <ConfirmDialog
+        open={asking && props.confirm !== undefined}
+        title={name}
+        text={props.confirm ?? ""}
+        emphasis={props.emphasis}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          // The row may have been asked for again while the question was open.
+          sendWhenRead(true);
+        }}
+      />
     </>
   );
   if (!folded) return form;
-  // A folded form asks for nothing, such as the rows to choose from, before it is opened.
+  // In a dialog the form asks for nothing, such as the rows to choose from, before it is opened.
+  // What was typed is kept here, and is there again when it is opened again.
   return (
-    <details
-      className="vui-fold"
-      open={open}
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-        if (event.currentTarget.open) setSeen(true);
-      }}
-    >
-      <summary ref={summary} className={button(props.emphasis, true)} aria-label={inRow(name, row)}>
-        {name}
-      </summary>
-      {(seen || open) && form}
-    </details>
+    <>
+      {!menu && (
+        <button
+          type="button"
+          className={button(props.emphasis, true, name)}
+          aria-haspopup="dialog"
+          aria-label={inRow(name, row)}
+          aria-busy={(running.busy && !open) || undefined}
+          onClick={(event) => {
+            // Not every browser gives the keyboard to a button that is clicked.
+            event.currentTarget.focus();
+            show();
+          }}
+        >
+          {name}
+        </button>
+      )}
+      <Dialog open={open} onClose={() => setOpen(false)} title={where}>
+        {form}
+      </Dialog>
+      {missed !== null && <Failure error={missed} label={labelOf} />}
+    </>
   );
 }
 
@@ -1235,12 +1330,46 @@ export function Action(props: ActionProps) {
   };
   const stuck = blocked(inputs, props.values);
   const why = blockedText(props.values, ui.words);
+  const press = () => {
+    if (running.busy) return;
+    if (props.confirm) setAsking(true);
+    else run();
+  };
+  const menu = useRowMenu({
+    label,
+    icon: props.icon,
+    danger: props.emphasis === "danger",
+    why: stuck ? why : undefined,
+    busy: running.busy,
+    onSelect: press,
+  });
+  const rest = (
+    <>
+      <ConfirmDialog
+        open={asking && props.confirm !== undefined}
+        title={label}
+        text={props.confirm ?? ""}
+        emphasis={props.emphasis}
+        onConfirm={run}
+        onCancel={() => setAsking(false)}
+      />
+      <CommandFailure
+        running={running}
+        retry={() => {
+          if (menu) menu.focus();
+          else main.current?.focus();
+          void running.retry();
+        }}
+      />
+    </>
+  );
+  if (menu) return rest;
   return (
     <span className="vui-action">
       <button
         type="button"
         ref={main}
-        className={button(props.emphasis, folded)}
+        className={button(props.emphasis, folded, label)}
         disabled={stuck}
         // A button that is disabled loses the keyboard, and the user their place in the list.
         aria-disabled={running.busy || undefined}
@@ -1248,11 +1377,7 @@ export function Action(props: ActionProps) {
         aria-label={inRow(label, row)}
         aria-describedby={stuck ? `${id}-stuck` : undefined}
         title={stuck ? why : undefined}
-        onClick={() => {
-          if (running.busy) return;
-          if (props.confirm) setAsking(true);
-          else run();
-        }}
+        onClick={press}
       >
         <Icon name={props.icon} />
         {label}
@@ -1262,22 +1387,7 @@ export function Action(props: ActionProps) {
           {why}
         </span>
       )}
-      {asking && props.confirm && (
-        <Confirm
-          title={label}
-          text={ui.t(props.confirm)}
-          emphasis={props.emphasis}
-          onYes={run}
-          onNo={() => setAsking(false)}
-        />
-      )}
-      <CommandFailure
-        running={running}
-        retry={() => {
-          main.current?.focus();
-          void running.retry();
-        }}
-      />
+      {rest}
     </span>
   );
 }
@@ -1403,11 +1513,13 @@ export interface LinkProps {
 export function Link({ label, icon, to }: LinkProps) {
   const ui = useUi();
   const row = useContext(RowName);
-  if (!offered(to)) return null;
+  const said = ui.t(label);
+  const menu = useRowMenu(offered(to) ? { label: said, icon, to } : null);
+  if (menu || !offered(to)) return null;
   return (
-    <a className="vui-link" href={address(to)} aria-label={inRow(ui.t(label), row)}>
+    <a className={`vui-link${wraps(said, 32)}`} href={address(to)} aria-label={inRow(said, row)}>
       <Icon name={icon} />
-      {ui.t(label)}
+      {said}
     </a>
   );
 }

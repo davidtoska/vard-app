@@ -105,6 +105,8 @@ The numbers are the steps that are written. Everything in the upper part is the 
 | 7 | Generate the screens | `vard-app gen` | `vard.json`, `vard-ui.json` | `gen/ui/` |
 | 8 | Make it look right | You | `gen/ui/lib/ui.css` | `web/styles.css` |
 
+A screen that `interface.vard-ui.ts` cannot describe is written by hand, in `web/`. `web/App.tsx` gives it to the generated `App`, as `screens` and `navigation`, and gives the words of another language as `words`. [The components](components.md) tells how, and shows each component with an example. It also tells how a style sheet colours a status by its `data-value`.
+
 ## One direction
 
 The steps are one chain: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8, until the app is done. We write in four places on the way: steps 1, 4, 5 and 8.
@@ -192,6 +194,6 @@ vard-app writes Node.js, SQLite and React, and nothing else. That is a choice: t
 ## What is not there yet
 
 - **Themes.** Step 8 is a list of values at the top of `gen/ui/lib/ui.css`, which `web/styles.css` gives other values. Whether that list is the fixed interface for the look is not decided. An app cannot yet replace one component with its own.
-- **Tests in a browser.** The screens are checked by types and by hand.
+- **Tests in a browser.** The screens are checked by types, by tests without a browser, and by hand. The repository of vard-app has a page with every component in every state: `pnpm exec vite test/catalogue --port 3240`.
 
 See the [roadmap](roadmap.md) for the order, and [what we have learned](lessons.md) for why the loop looks like this.

@@ -565,6 +565,12 @@ body {
   /* --vui-primary: #1f5fbf; */
   /* --vui-radius: 8px; */
 }
+
+/* A value of an enum has its name in data-value, so that a status can have a colour:
+   [data-field="status"][data-value="done"] {
+     --vui-badge-bg: var(--vui-success-bg);
+     --vui-badge-text: var(--vui-success);
+   } */
 `;
 
 /**

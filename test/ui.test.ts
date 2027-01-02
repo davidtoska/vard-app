@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -748,9 +748,17 @@ test("the arrow keys, Home and End move between tabs", () => {
 });
 
 test("the components import only from React, and never give React a text as HTML", () => {
-  for (const file of ["components.tsx", "context.tsx", "inputs.tsx", "core.ts", "icons.ts"]) {
+  // Every file there is, also the ones that come later: the whole folder is copied into an app.
+  const files = readdirSync(join(root, "ui-react"), { withFileTypes: true });
+  for (const file of files)
+    assert.ok(file.isFile(), `${file.name} is not a file: the folder is flat`);
+  const code = files.map((file) => file.name).filter((name) => !name.endsWith(".css"));
+  assert.ok(code.length >= 12);
+  for (const file of code) {
+    assert.match(file, /\.tsx?$/);
     const text = readFileSync(join(root, "ui-react", file), "utf8");
-    for (const [, from] of text.matchAll(/from "([^"]+)"/g)) {
+    // An import for its effect, and one that comes while the app runs, have no "from".
+    for (const [, from] of text.matchAll(/(?:from |import |import\(|require\()\s*"([^"]+)"/g)) {
       assert.ok(from === "react" || from!.startsWith("./"), `${file} imports ${from}`);
     }
     assert.doesNotMatch(
@@ -1540,13 +1548,9 @@ test("the fields of a form follow the row until the user types, and after the co
     ),
     api.client,
   );
-  // With a row there is little room: the form is folded until the user asks for it.
-  const fold = one(host, "details");
+  // With a row there is little room: the form is in a dialog when the user asks for it.
   assert.equal(host.querySelector("form"), null);
-  await act(async () => {
-    fold.open = true;
-    fire(fold, "toggle");
-  });
+  await openForm(host);
   assert.equal(fieldOf(host, "Name").value, "A");
 
   // The view is asked again: the field shows the new value.
@@ -1572,10 +1576,12 @@ test("the fields of a form follow the row until the user types, and after the co
     key: undefined,
   });
   assert.deepEqual(all(host, "dd").map(textOf), ["E"]);
+  assert.equal(host.querySelector("dialog"), null);
+  // The keyboard was in the dialog that closed: it is at the button that opens it again.
+  same(dom.document.activeElement, buttonOf(host, "Rename"));
+  // Opened again, it has the row as it is now.
+  await openForm(host);
   assert.equal(fieldOf(host, "Name").value, "E");
-  assert.equal(one(host, "details").open, false);
-  // The keyboard was in the form that folded: it is at the button that opens it again.
-  same(dom.document.activeElement, one(host, "summary"));
   await close();
 });
 
@@ -2062,7 +2068,7 @@ test("a screen that is left stops its requests, and a command that answers later
   dom.window.location.hash = "";
 });
 
-test("a folded form asks for nothing before it is opened", async () => {
+test("a form in a row asks for nothing before it is opened", async () => {
   const api = fakeService({
     view: (name) => page(name === "task.list" ? [{ id: "t1", title: "One" }] : []),
   });
@@ -2079,15 +2085,11 @@ test("a folded form asks for nothing before it is opened", async () => {
       ),
   });
   const { host, close } = await show(list, api.client);
-  assert.equal(textOf(one(host, "summary")), "Assign");
+  assert.equal(textOf(one(one(host, "tbody"), "button")), "Assign");
   // The column of the actions has a name for a screen reader.
   assert.deepEqual(all(host, "th").map(textOf), ["Title", "Actions"]);
   assert.deepEqual(api.asked("user.list"), []);
-  const fold = one(host, "details");
-  await act(async () => {
-    fold.open = true;
-    fire(fold, "toggle");
-  });
+  await openForm(host);
   await settle();
   assert.deepEqual(api.asked("user.list"), [{ params: {}, limit: 100 }]);
   await close();
@@ -2872,9 +2874,9 @@ const taskScreen = (actions: (row: object) => ReactNode) =>
   );
 const openForm = (host: FakeElement, index = 0) =>
   act(async () => {
-    const fold = all(host, "details")[index]!;
-    fold.open = true;
-    fire(fold, "toggle");
+    const button = all(host, '[aria-haspopup="dialog"]')[index]!;
+    button.focus();
+    button.click();
   });
 const starred = { data: {}, invalidates: ["project.get", "task.page"] };
 
@@ -3138,7 +3140,7 @@ test("a form in a row stays open with what was typed while its command ran, also
   await act(async () => answer.resolve(null));
   await settle();
   assert.equal(row.title, "New title");
-  assert.equal(one(host, "details").open, true);
+  assert.equal(one(host, "dialog").open, true);
   assert.equal(fieldOf(host, "Title").value, "Old title");
   // It is the user's own save that changed the row, and not someone else.
   assert.deepEqual(described(fieldOf(host, "Title")), []);
@@ -3205,10 +3207,17 @@ test("a view that cannot be asked again keeps its rows and the forms in them, wi
   row.version = 2;
   await press(host, "Star");
   await settle();
-  assert.deepEqual(all(host, ".vui-error").map(textOf), [
-    "The service did not answer.Try again",
-    "The service did not answer.Try again",
-  ]);
+  // Each view says it, and so does each dialog: what is behind it can neither be read nor pressed.
+  const failed = "The service did not answer.Try again";
+  assert.deepEqual(
+    all(host, ".vui-error").map((error) => [textOf(error), error.closest("dialog") !== null]),
+    [
+      [failed, false],
+      [failed, true],
+      [failed, false],
+      [failed, true],
+    ],
+  );
   assert.deepEqual(
     all(host, "textarea").map((field) => field.value),
     ["typed", "typed"],
@@ -4370,13 +4379,13 @@ test("a form with confirm waits for a row that is asked for again, before and af
   await openForm(host);
   await write(fieldOf(host, "Title"), "typed");
   await submit(host);
-  assert.equal(all(host, "dialog").length, 1);
+  assert.equal(all(host, '[role="alertdialog"]').length, 1);
   // The row changes, and is asked for again, while the question is open.
   const slow = later();
   wait = slow.promise;
   Object.assign(row, { version: 2, description: "theirs" });
   await press(host, "Star");
-  await press(one(host, "dialog"), "Yes");
+  await press(one(host, '[role="alertdialog"]'), "Yes");
   assert.equal(edits().length, 0);
   assert.equal(one(host, "form").getAttribute("aria-busy"), "true");
   await act(async () => slow.resolve(null));

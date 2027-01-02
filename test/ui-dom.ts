@@ -177,10 +177,15 @@ export class FakeElement extends FakeNode {
     walk(this);
     return found;
   }
-  /** A selector here is tag names with commas between, `[attr]`, `[attr="value"]` or `.class`. */
+  /**
+   * A selector here is tag names with commas between, `[attr]`, `[attr="value"]`, `.class` or
+   * `:focus-visible`.
+   */
   matches(selector: string): boolean {
     return selector.split(",").some((part) => {
       const one = part.trim();
+      // There is no pointer here: the keyboard is what brought the focus.
+      if (one === ":focus-visible") return this.ownerDocument.activeElement === this;
       const attr = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(one);
       if (attr) {
         return attr[2] === undefined

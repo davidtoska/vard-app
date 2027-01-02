@@ -1,5 +1,5 @@
 // How each icon of vard-ui/1 is drawn: one path on a grid of 24, as a line.
-export const ICONS: Record<string, string> = {
+export const ICONS = {
   add: "M12 5v14M5 12h14",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
   back: "M19 12H5M12 19l-7-7 7-7",
@@ -31,4 +31,7 @@ export const ICONS: Record<string, string> = {
   users:
     "M9 5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM2 21a7 7 0 0114 0M16 5a3.5 3.5 0 010 7M18 14a7 7 0 014 7",
   warning: "M12 3l10 18H2zM12 10v5M12 18v.01",
-};
+} satisfies Record<string, string>;
+
+/** The name of an icon. */
+export type IconName = keyof typeof ICONS;
