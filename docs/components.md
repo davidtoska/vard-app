@@ -155,7 +155,7 @@ export const page = (
 
 `App` has it around every screen: the name of the app, the menu, and the screen. With six screens or fewer the menu is at the top, and with more it is at the side. `menu="top"` or `menu="side"` on `App` decides it instead. On a narrow screen the menu is a button that opens it in a drawer. The number is of all the lines, also those the caller cannot use, so the menu does not move when the service has answered.
 
-`App` also takes what the app has of its own: `account` at the end of the header, `help` beside it, and `notice` across the top. On a narrow screen `help` is in the drawer.
+`App` also takes what the app has of its own: `account` at the end of the header, `help` beside it, and `notice` across the top. The choice of language, when there are several, stands before `help`. On a narrow screen both are in the drawer, below the menu.
 
 `navigation` takes lines, and groups of lines with a `title`. A group at the side can be folded, and with `folded` it is from the start. At the top it is a menu. The menu of the interface is a flat list, so a group is always the app's own. The list shows what the caller can use, and a group with nothing left is gone.
 
@@ -163,7 +163,6 @@ export const page = (
 import {
   AccountMenu,
   AppShell,
-  CommandPalette,
   type NavEntry,
   ThemeSwitch,
   UiBase,
@@ -183,7 +182,6 @@ export const navigation: NavEntry[] = [
 // Without a document, AppShell is the same frame around a page of yours.
 export function Page() {
   const [theme, setTheme] = useState<"light" | "dark" | "system">("system");
-  const [finds, setFinds] = useState(false);
   return (
     <UiBase theme={theme}>
       <AppShell
@@ -194,15 +192,10 @@ export function Page() {
         notice={<p>The service is closed on Sunday.</p>}
         help={<ThemeSwitch value={theme} onChange={setTheme} />}
         account={<AccountMenu name="Ada Lovelace" note="ada@example.com" onSignOut={() => {}} />}
+        palette={[{ label: "New case", icon: "add", onSelect: () => {} }]}
       >
         <h1>Cases</h1>
       </AppShell>
-      <CommandPalette
-        open={finds}
-        onOpen={() => setFinds(true)}
-        onClose={() => setFinds(false)}
-        entries={[{ label: "New case", icon: "add", onSelect: () => {} }]}
-      />
     </UiBase>
   );
 }
@@ -217,6 +210,28 @@ export function Page() {
 ## CommandPalette
 
 Ctrl+K, or Cmd+K on a Mac, opens a field that finds a page by its name. `App` has it already, over the screens in the menu that the caller can use. `palette` takes more lines, each with `onSelect` or a screen in `to`, and `palette={false}` turns it off. It looks in the names only, and never in the data of the service.
+
+`AppShell` takes `palette` in the same way. Do not put a `CommandPalette` beside either of them: both would hear the keys, and only one opens. It is for a page that has no frame:
+
+```tsx
+import { useState } from "react";
+import { CommandPalette, UiBase } from "../gen/ui/lib/components.tsx";
+
+export function Board() {
+  const [open, setOpen] = useState(false);
+  return (
+    <UiBase>
+      <h1>Board</h1>
+      <CommandPalette
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        entries={[{ label: "New case", icon: "add", onSelect: () => {} }]}
+      />
+    </UiBase>
+  );
+}
+```
 
 ## PageHeader and Breadcrumbs
 
@@ -267,7 +282,7 @@ export const buttons = (
 
 ## Dialog and Drawer
 
-They are open when `open` is true, and only you change that: `onClose` says that the user wants it closed. Nothing behind them can be used meanwhile. The keyboard goes to the first field, or to the title, and is back where it was afterwards. What is in them is gone when they are closed, so keep what the user typed outside them when it must last.
+They are open when `open` is true, and only you change that: `onClose` says that the user wants it closed. Nothing behind them can be used meanwhile. The keyboard goes to the first field, or to the title, and is back where it was afterwards. What is in them is gone when they are closed, so keep what the user typed outside them when it must last. With `startAt="title"` the keyboard starts at the title also when there is a field, for what has links or buttons above its fields.
 
 `size` is `small`, `normal` or `large`. On a narrow screen they take the whole width.
 
@@ -729,7 +744,7 @@ export const charts = (
 
 ## ChoiceSet, ColorField and OptionBadge
 
-`ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change.
+`ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change. The user is asked before what they have typed in a dialog of it is lost, and is told when a change fails after they closed the dialog.
 
 A `ColorField` has a few ready colours, and takes `#` and six hexadecimal digits. `OptionBadge` is a label with a dot in its colour. Nothing that is not such a colour comes into a style, and a text never stands on the colour.
 

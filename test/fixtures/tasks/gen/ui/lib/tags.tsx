@@ -29,6 +29,7 @@ import {
   wrongItem,
 } from "./core.ts";
 import { type AnyField, Framed } from "./framed.tsx";
+import { useGuard } from "./leave.tsx";
 
 // --- The values that are there ------------------------------------------------------------------
 
@@ -169,6 +170,11 @@ export function Tagging(props: TaggingProps) {
   const [said, setSaid] = useState("");
   const latest = useRef(state);
   latest.current = state;
+  // The button of the browser does not take the keyboard from the field first, and the form knows
+  // nothing of what is not added yet.
+  const writing = useRef(false);
+  writing.current = text.trim() !== "";
+  useGuard(writing.current, () => writing.current);
   const number = ["int", "float", "decimal"].includes(one.type);
   const shown = (value: unknown) =>
     number ? numberText(value, ui.language) : typeof value === "string" ? value : String(value);
@@ -214,6 +220,10 @@ export function Tagging(props: TaggingProps) {
   const addText = () => {
     if (add([text], false)) setText("");
   };
+  const onLeave = () => {
+    if (text.trim() !== "") add([text], true);
+    setText("");
+  };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     // The key belongs to the one who writes the letters, such as in Japanese.
     if (event.nativeEvent?.isComposing) return;
@@ -221,6 +231,9 @@ export function Tagging(props: TaggingProps) {
     if (event.key === "Enter" && text.trim() !== "") {
       event.preventDefault();
       addText();
+    } else if (event.key === "Escape" && event.currentTarget.closest("dialog")) {
+      // The key closes the dialog, and the field is left with it.
+      onLeave();
     } else if ((event.key === "Backspace" || event.key === "ArrowLeft") && text === "") {
       const last = lastOf(list);
       if (!last) return;
@@ -275,10 +288,7 @@ export function Tagging(props: TaggingProps) {
           }}
           onKeyDown={onKey}
           onPaste={onPaste}
-          onBlur={() => {
-            if (text.trim() !== "") add([text], true);
-            setText("");
-          }}
+          onBlur={onLeave}
         />
         <button
           type="button"

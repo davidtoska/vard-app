@@ -1177,6 +1177,17 @@ export function filterFirst(
   return first;
 }
 
+/** What a view is asked for. The service refuses a body with anything else in it. */
+export interface RowsRequest {
+  params?: object;
+  /** The most rows in each answer. The view has a limit of its own, which is 100 without one. */
+  limit?: number;
+  /** An order that the view offers. */
+  sort_by?: readonly Sort[];
+  /** Asks how many rows there are in all, of a view that can count. */
+  count?: boolean;
+}
+
 /**
  * The request of a list: the values of the component, the filters that are set, and the order.
  * A filter that is empty is not sent. With an error, the view must not be asked: what the user
@@ -1191,7 +1202,7 @@ export function listRequest(
   },
   states: Record<string, unknown>,
   first: Record<string, First> = {},
-): { request: { params: Row; sort_by?: unknown; count?: true }; errors: Record<string, Mistake> } {
+): { request: RowsRequest & { params: Row }; errors: Record<string, Mistake> } {
   const params: Row = { ...given.params };
   const errors: Record<string, Mistake> = {};
   for (const { param } of given.filters) {

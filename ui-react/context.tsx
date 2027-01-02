@@ -33,6 +33,7 @@ import {
   type Read,
   Reads,
   type Row,
+  type RowsRequest,
   readAddress,
   readOn,
   rowsStep,
@@ -655,7 +656,7 @@ export interface Reached {
  */
 export function useRows(
   view: string,
-  request: object,
+  request: RowsRequest,
   skip = false,
   before: Reached | null = null,
 ): Rows {

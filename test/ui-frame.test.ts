@@ -15,6 +15,7 @@ import {
   buttonOf,
   click,
   dom,
+  exampleOf,
   h,
   key,
   lib,
@@ -467,4 +468,66 @@ test("on paper the page is light, and what is made for paper is all there is", (
   assert.match(paper, /:root \{\s+--vui-scheme: light !important;/);
   assert.match(paper, /\.vui-header,\s+\.vui-side-nav,/);
   assert.match(paper, /\.vui-main:has\(\.vui-paper\) > :not\([^{]*\{\s+display: none;/);
+});
+
+// --- Found by an independent check --------------------------------------------------------------
+
+test("help stands beside the choice of language, in the header and in the drawer", async () => {
+  const help = h(lib.ThemeSwitch, { value: "system", onChange() {} });
+  const wide = await open(["a", "b"], { help });
+  const header = one(wide.host, "header");
+  assert.equal(nameOf(one(header, ".vui-language")), "Language");
+  assert.ok(header.querySelector('[role="radiogroup"]'));
+  await away(wide.close);
+  await narrowly(async () => {
+    const { host, close } = await open(["a", "b"], { help });
+    assert.equal(one(host, "header").querySelector(".vui-language"), null);
+    await press(host, "Menu");
+    const drawer = one(host, "dialog");
+    assert.ok(drawer.querySelector(".vui-language"));
+    assert.ok(drawer.querySelector('[role="radiogroup"]'));
+    await away(close);
+  });
+});
+
+test("the menu in the drawer is read from its title, and not from the fields below it", async () => {
+  await narrowly(async () => {
+    for (const help of [undefined, h(lib.ThemeSwitch, { value: "system", onChange() {} })]) {
+      const { host, close } = await open(["a", "b"], { help });
+      await press(host, "Menu");
+      const drawer = one(host, "dialog");
+      same(active(), one(drawer, "h2"));
+      // What Tab comes to after it: the way out, and then every line of the menu.
+      const stops = all(drawer, "button, a, select").map(nameOf);
+      assert.deepEqual(stops.slice(0, 3), ["Close", "A", "B"]);
+      await key("Escape");
+      same(active(), buttonOf(host, "Menu"));
+      await away(close);
+    }
+  });
+  // Any other dialog still starts at its first field.
+  const dialog = await mount(
+    h(
+      lib.UiBase,
+      null,
+      h(lib.Dialog, { open: true, onClose() {}, title: "T" }, h("input", { id: "first" })),
+    ),
+  );
+  assert.equal(active().id, "first");
+  await dialog.close();
+});
+
+test("everything in the palette of the AppShell example can be reached with Ctrl+K", async () => {
+  const { Page } = await exampleOf("components.md", "<AppShell");
+  const { host, close } = await mount(h(Page));
+  await key("k", ctrlK);
+  assert.equal(all(host, "dialog").length, 1);
+  const lines = all(host, '[role="option"]').map(textOf);
+  for (const name of ["Cases", "Hours", "New case"]) {
+    assert.ok(
+      lines.some((line) => line.includes(name)),
+      name,
+    );
+  }
+  await away(close);
 });

@@ -1,6 +1,7 @@
 // What the tests of the components share: React over the document of ui-dom.ts, ways to find and
 // to press, and a made-up service that answers what a test says.
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,7 @@ export const lib = {} as Lib &
   Pick<typeof import("../ui-react/tree.tsx"), "treeKey" | "treeLines">;
 let createRoot: typeof import("react-dom/client").createRoot;
 let stop = async () => {};
+let load: (file: string) => Promise<any>;
 before(async () => {
   ({ createRoot } = await import("react-dom/client"));
   const vite = await createServer({
@@ -37,6 +39,7 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   stop = () => vite.close();
+  load = (file) => vite.ssrLoadModule(file);
   const { Provider } = (await vite.ssrLoadModule("/context.tsx")) as Context;
   const { inOrder } = await vite.ssrLoadModule("/data-table.tsx");
   const { pagesAround } = await vite.ssrLoadModule("/pagination.tsx");
@@ -48,6 +51,24 @@ before(async () => {
   Object.assign(lib, await vite.ssrLoadModule("/components.tsx"), inside);
 });
 after(() => stop());
+
+/** Runs the example in docs/ that has this text in it, over the same components as the tests. */
+export async function exampleOf(doc: string, has: string): Promise<any> {
+  const text = readFileSync(join(root, "docs", doc), "utf8").replaceAll("\r\n", "\n");
+  const found = [...text.matchAll(/```tsx\n([\s\S]*?)```/g)].filter(([, code]) =>
+    code!.includes(has),
+  );
+  assert.equal(found.length, 1, `One example in ${doc} has ${has}`);
+  const out = mkdtempSync(join(root, "test/.ui-example-"));
+  try {
+    const file = join(out, "example.tsx");
+    const components = "../../ui-react/components.tsx";
+    writeFileSync(file, found[0]![1]!.replaceAll("../gen/ui/lib/components.tsx", components));
+    return await load(file);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+}
 
 export const h = createElement as (
   type: any,

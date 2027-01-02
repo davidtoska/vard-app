@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { act, type ReactNode, useState } from "react";
 import type { Interface, ScreenDef } from "../ui-react/context.tsx";
 import { fileRefused, type ServiceMeta } from "../ui-react/core.ts";
+import { createTestApp } from "./fixtures/tasks/gen/testing.ts";
 import { type FakeElement, fire, textOf } from "./ui-dom.ts";
 import {
   active,
@@ -15,6 +16,7 @@ import {
   click,
   describedBy,
   dom,
+  exampleOf,
   fieldOf,
   h,
   key,
@@ -887,4 +889,65 @@ test("a text is copied, and is shown to be copied by hand when the browser says 
   same(active(), field);
   await close();
   delete navigator.clipboard;
+});
+
+// --- The example in docs/own-screens.md ---------------------------------------------------------
+
+test("the screen in docs/own-screens.md works against a real service, and sends no half a date", async () => {
+  const { NewTask } = await exampleOf("own-screens.md", "export function NewTask");
+  const t = createTestApp();
+  const user = t.seed("User", { name: "Anna", email: "anna@example.com" });
+  const project = t.seed("Project", { name: "Garden", private: false, created_by_id: user.id });
+  const caller = t.as({ id: user.id, role: "member", client: "web" });
+  // As gen/client.ts has it: what is refused is thrown.
+  const answer = async (reply: Promise<any>) => {
+    const got = await reply;
+    if (!got.ok) throw Object.assign(new Error(got.detail), got);
+    return got;
+  };
+  let down = true;
+  const api = serviceOf({
+    view: (name, body) => {
+      if (down) throw new TypeError("fetch failed");
+      return answer(caller.view(name as never, body));
+    },
+    command: (name, input) =>
+      answer(caller.command(name as never, JSON.parse(JSON.stringify(input)) as never)),
+  });
+  const { host, close } = await show(h(NewTask), api.client);
+  await settle(20);
+  // A list that could not be read says so, and does not look empty.
+  assert.match(alerts(host).join(), /^The service did not answer\./);
+  down = false;
+  await press(host, "Try again");
+  await settle(20);
+  assert.deepEqual(alerts(host), []);
+  const field = fieldOf(host, "Project");
+  await act(async () => field.focus());
+  await key("ArrowDown");
+  assert.deepEqual(all(host, '[role="option"]').map(textOf), ["Garden"]);
+  await act(async () => all(host, '[role="option"]')[0]!.click());
+  await submit(host);
+  await write(fieldOf(host, "Title"), "Half date");
+  await write(fieldOf(host, "Due"), "01/31");
+  await submit(host);
+  await settle(20);
+  assert.equal(api.calls.command.length, 0);
+  assert.match(textOf(one(host, ".vui-summary")), /Due: /);
+  await click(one(one(host, ".vui-summary"), "a"));
+  same(active(), fieldOf(host, "Due"));
+  await write(fieldOf(host, "Due"), "01/31/2027");
+  await submit(host);
+  await settle(20);
+  assert.deepEqual(api.calls.command[0]!.input, {
+    project_id: project.id,
+    title: "Half date",
+    due_on: "2027-01-31",
+  });
+  const rows = await answer(
+    caller.view("task.list", { params: { project_id: project.id } } as never),
+  );
+  assert.equal(rows.items[0].due_on, "2027-01-31");
+  await close();
+  t.close();
 });

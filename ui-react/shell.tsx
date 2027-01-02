@@ -256,7 +256,12 @@ export function AppShell(props: AppShellProps) {
   }, [entries, palette]);
   // With a few links that are in sight already, a button to search among them is only in the way.
   const searched = palette !== false && toGo.length > 1 && (side || palette.length > 0);
-  const more = props.help || props.tools;
+  const more = (props.tools || props.help) && (
+    <>
+      {props.tools}
+      {props.help}
+    </>
+  );
   const drawn = narrow && (entries.length > 0 || Boolean(more));
   return (
     <div className="vui-shell">
@@ -297,7 +302,14 @@ export function AppShell(props: AppShellProps) {
         </div>
       </header>
       {drawn && (
-        <Drawer open={open} onClose={() => setOpen(false)} title={words.menu} side="start">
+        <Drawer
+          open={open}
+          onClose={() => setOpen(false)}
+          title={words.menu}
+          side="start"
+          // The fields are below the lines: the keyboard would start past the whole menu.
+          startAt="title"
+        >
           <SideNav entries={entries} current={current} onFollow={() => setOpen(false)} />
           {more && <div className="vui-drawer-more">{more}</div>}
         </Drawer>

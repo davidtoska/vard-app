@@ -21,8 +21,10 @@ import {
   active,
   alerts,
   all,
+  appOf,
   buttonOf,
   describedBy,
+  dom,
   fieldOf,
   h,
   key,
@@ -739,5 +741,186 @@ test("an error of the interface's own, and the fields of a conflict, are said in
   assert.deepEqual(describedBy(field), ["This is already in use. Choose something else."]);
   assert.deepEqual(alerts(host), ["And this."]);
   same(active(), field);
+  await close();
+});
+
+// --- Found by an independent check --------------------------------------------------------------
+
+const question = (host: FakeElement) => host.querySelector('[role="alertdialog"]');
+const dialogs = (host: FakeElement) =>
+  all(host, "dialog")
+    .filter((one) => one.getAttribute("role") !== "alertdialog")
+    .map(nameOf);
+const closeWithKey = async () => {
+  await key("Escape");
+  await settle();
+};
+
+test("the answer to one option never closes the dialog of another, or what is typed there", async () => {
+  const set = setOf({ label: "Garden" }, { label: "House" });
+  const { host, close } = await show(manager(), serviceOf({ options: set.options }).client);
+  const first = later();
+  set.answers.before = () => first.promise;
+  await press(host, "Edit: Garden");
+  await write(fieldOf(host, "Label"), "Garden X");
+  await submit(host);
+  // What is on its way is not lost by leaving: nobody is asked.
+  await closeWithKey();
+  assert.equal(question(host), null);
+  assert.deepEqual(dialogs(host), []);
+  await press(host, "Edit: House");
+  await write(fieldOf(host, "Label"), "House typed");
+  await act(async () => first.resolve(null));
+  await settle(5);
+  assert.deepEqual(names(host), ["Garden X", "House"]);
+  assert.deepEqual(dialogs(host), ["Edit: House"]);
+  assert.equal(fieldOf(host, "Label").value, "House typed");
+  await submit(host);
+  await settle(5);
+  assert.deepEqual(names(host), ["Garden X", "House typed"]);
+  assert.deepEqual(dialogs(host), []);
+
+  // The same for a new one.
+  const added = later();
+  set.answers.before = () => added.promise;
+  await press(host, "New option");
+  await write(fieldOf(host, "Label"), "Shed");
+  await submit(host);
+  await closeWithKey();
+  await press(host, "New option");
+  await write(fieldOf(host, "Label"), "Barn");
+  await act(async () => added.resolve(null));
+  await settle(5);
+  assert.deepEqual(dialogs(host), ["New option"]);
+  assert.equal(fieldOf(host, "Label").value, "Barn");
+  await close();
+});
+
+test("what is typed in an option while it is saved stays, and is saved with the next press", async () => {
+  const set = setOf({ label: "Garden" });
+  const { host, close } = await show(manager(), serviceOf({ options: set.options }).client);
+  const first = later();
+  set.answers.before = () => first.promise;
+  await press(host, "Edit: Garden");
+  await write(fieldOf(host, "Label"), "Park");
+  await submit(host);
+  await write(fieldOf(host, "Label"), "Garden");
+  await act(async () => first.resolve(null));
+  await settle(5);
+  assert.deepEqual(names(host), ["Park"]);
+  assert.equal(fieldOf(host, "Label").value, "Garden");
+  await submit(host);
+  await settle(5);
+  assert.deepEqual(names(host), ["Garden"]);
+  assert.deepEqual(dialogs(host), []);
+  await close();
+});
+
+test("a change that fails after its dialog is closed is told, and can be tried again", async () => {
+  const set = setOf({ label: "Garden" });
+  const { host, close } = await show(manager(), serviceOf({ options: set.options }).client);
+  let answer = later();
+  set.answers.before = () => answer.promise;
+  await press(host, "Edit: Garden");
+  await write(fieldOf(host, "Label"), "Garden X");
+  await submit(host);
+  await closeWithKey();
+  assert.deepEqual(alerts(host).join(), "");
+  await act(async () => answer.reject(new TypeError("fetch failed")));
+  await settle(5);
+  assert.match(textOf(host), /Edit: Garden: The service did not answer\./);
+  assert.deepEqual(names(host), ["Garden"]);
+  answer = later();
+  await press(host, "Try again");
+  await act(async () => answer.resolve(null));
+  await settle(5);
+  assert.deepEqual(names(host), ["Garden X"]);
+
+  // A new option says which one it was.
+  answer = later();
+  await press(host, "New option");
+  await write(fieldOf(host, "Label"), "Shed");
+  await submit(host);
+  await closeWithKey();
+  await act(async () => answer.reject(problem("Forbidden", "No.")));
+  await settle(5);
+  assert.match(textOf(host), /New option: Shed: /);
+  await close();
+});
+
+test("the user is asked before what is typed in the dialog of an option is lost", async () => {
+  const set = setOf({ label: "Garden" });
+  const { host, close } = await show(manager(), serviceOf({ options: set.options }).client);
+  for (const opener of ["New option", "Edit: Garden"]) {
+    // Nothing is typed: it closes at once.
+    await press(host, opener);
+    await closeWithKey();
+    assert.deepEqual(dialogs(host), []);
+    await press(host, opener);
+    await write(fieldOf(host, "Label"), "Workshop");
+    assert.equal(dom.closing(), true);
+    await closeWithKey();
+    assert.equal(nameOf(question(host)!), "Leave without saving?");
+    await press(host, "Stay");
+    assert.equal(fieldOf(host, "Label").value, "Workshop");
+    await press(host, "Close");
+    await press(host, "Leave");
+    assert.deepEqual(dialogs(host), []);
+    assert.equal(dom.closing(), false);
+  }
+  assert.deepEqual(set.sent, []);
+  await close();
+});
+
+test("a value of a list that is written and not added yet is guarded as any other text", async () => {
+  dom.open("#/other");
+  const screen = (title: string, node: () => unknown) => ({
+    component: () => h(lib.Screen, { title }, node() as never),
+    params: {},
+  });
+  const { host, close } = await appOf(meta, ui)(
+    { home: screen("Home", () => save([{ input: "tags" }])), other: screen("Other", () => null) },
+    serviceOf({}).client,
+  );
+  const title = () => textOf(one(host, "h1"));
+  await act(async () => dom.go("#/home"));
+  const field = () => one(one(host, '[role="group"]'), "input");
+  await write(field(), "work");
+  assert.equal(dom.closing(), true);
+  await act(async () => dom.back());
+  assert.equal(title(), "Home");
+  assert.equal(nameOf(question(host)!), "Leave without saving?");
+  await press(host, "Stay");
+  // In a browser the question has taken the keyboard, and the text is added then.
+  await write(field(), "  ");
+  assert.equal(dom.closing(), false);
+  await write(field(), "work");
+  await act(async () => dom.back());
+  await press(host, "Leave");
+  assert.equal(title(), "Other");
+  await close();
+  dom.open("");
+});
+
+test("Escape in a dialog keeps what is written in a list, as leaving the field does", async () => {
+  const Page = () => {
+    const [open, setOpen] = useState(true);
+    const [value, onChange] = useState<string[]>([]);
+    return [
+      h("p", { key: "p" }, value.join()),
+      h(
+        lib.Dialog,
+        { key: "d", open, onClose: () => setOpen(false), title: "T" },
+        h(lib.TagInput, { label: "Tags", value, onChange }),
+      ),
+    ];
+  };
+  const { host, close } = await show(h(Page), serviceOf({}).client);
+  const field = one(host, "input");
+  await act(async () => field.focus());
+  await write(field, "work");
+  await key("Escape");
+  assert.equal(host.querySelector("dialog"), null);
+  assert.equal(textOf(one(host, "p")), "work");
   await close();
 });

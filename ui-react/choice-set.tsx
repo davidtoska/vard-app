@@ -12,7 +12,7 @@ import { Dot, OptionBadge } from "./badges.tsx";
 import { useBase } from "./base.tsx";
 import { Badge, Button, ButtonGroup, IconButton, Skeleton } from "./basic.tsx";
 import { AS_TYPED } from "./combobox.tsx";
-import { type Option, useOptions, useTheirs, useUi } from "./context.tsx";
+import { type Option, useOptions, useShown, useTheirs, useUi } from "./context.tsx";
 import {
   errorCode,
   fieldErrorText,
@@ -26,6 +26,7 @@ import {
 } from "./core.ts";
 import { type AnyField, Framed } from "./framed.tsx";
 import { Failure, Field, focusField } from "./inputs.tsx";
+import { useLeaveGuard } from "./leave.tsx";
 import { Dialog } from "./overlay.tsx";
 import { isPart, Listed } from "./rights.tsx";
 import { Waiting } from "./values.tsx";
@@ -342,16 +343,8 @@ function Manager({ set }: { set: string }) {
           onClick={() => setAdding(true)}
         />
       )}
-      <Dialog open={adding} onClose={() => setAdding(false)} title={words.newOption}>
-        <AddOption set={set} options={given} onDone={() => setAdding(false)} />
-      </Dialog>
-      <Dialog
-        open={editing !== null}
-        onClose={() => setEditing(null)}
-        title={`${words.edit}: ${editing?.label ?? ""}`}
-      >
-        {editing && <EditOption set={set} option={editing} onDone={() => setEditing(null)} />}
-      </Dialog>
+      {adding && <AddOption set={set} options={given} onClose={() => setAdding(false)} />}
+      {editing && <EditOption set={set} option={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -368,11 +361,20 @@ function useLabelErrors() {
   };
 }
 
-/** The form around the fields of an option: one request at a time, and its error. */
+/**
+ * The dialog with the fields of an option: one request at a time, and its error. The answer may
+ * come after the user has closed it. It then closes nothing, and an error is said where they are.
+ */
 function OptionForm(props: {
+  title: string;
+  /** What is said to have failed, when the dialog is closed by then. */
+  what: string;
   submit: string;
-  /** Sends it, or gives `null` when something is wrong with a field. */
-  send(): Promise<unknown> | null;
+  /** What the fields hold, and what they hold when nothing is typed. */
+  held: readonly unknown[];
+  first: readonly unknown[];
+  /** Gives what sends it, or `null` when there is nothing to send, or something is wrong. */
+  send(): (() => Promise<unknown>) | null;
   /** The field the keyboard goes to, when something is wrong with one. */
   wrong(): string | undefined;
   /** What is said above the button: nothing for an error that is said at a field. */
@@ -382,11 +384,19 @@ function OptionForm(props: {
   setError(error: unknown): void;
   /** The inputs that have a field, which say their own errors. */
   inputs: readonly string[];
-  onDone(): void;
+  onClose(): void;
   children: ReactNode;
 }) {
   const ui = useUi();
-  const [busy, setBusy] = useState(false);
+  // What is on its way, as the fields held it. It is not lost when the user leaves.
+  const [sent, setSent] = useState<string | null>(null);
+  const held = JSON.stringify(props.held);
+  const typed = held !== (sent ?? JSON.stringify(props.first));
+  const latest = useRef(typed);
+  latest.current = typed;
+  const leave = useLeaveGuard(typed);
+  const shown = useShown();
+  const busy = sent !== null;
   const [checked, setChecked] = useState(0);
   const running = useRef(false);
   const { error } = props;
@@ -403,34 +413,40 @@ function OptionForm(props: {
     const request = props.send();
     if (!request) return;
     running.current = true;
-    setBusy(true);
+    setSent(held);
     props.setError(null);
+    await follow(request);
+    running.current = false;
+    setSent(null);
+  };
+  const follow = async (request: () => Promise<unknown>) => {
     try {
-      await request;
+      await request();
       ui.announce(`${ui.words.done}: ${props.submit}`);
-      props.onDone();
+      // What was typed while it ran was not sent, and stays.
+      if (shown.current && !latest.current) props.onClose();
     } catch (failure) {
-      props.setError(failure);
-    } finally {
-      running.current = false;
-      setBusy(false);
+      if (shown.current) props.setError(failure);
+      else ui.report(props.what, failure, () => void follow(request));
     }
   };
   const errors = inputErrors(error);
   const others = errors.filter((one) => !props.inputs.includes(one.field));
   return (
-    <form className="vui-form" noValidate onSubmit={submit} aria-busy={busy || undefined}>
-      {props.children}
-      {others.length > 0 && (
-        <ul className="vui-error" role="alert">
-          {others.map((one, index) => (
-            <li key={`${index} ${one.field}`}>{fieldErrorText(one, undefined, ui)}</li>
-          ))}
-        </ul>
-      )}
-      {error !== null && errors.length === 0 && <Failure error={error} />}
-      <Button type="submit" emphasis="primary" label={props.submit} busy={busy} />
-    </form>
+    <Dialog open onClose={() => leave(props.onClose)} title={props.title}>
+      <form className="vui-form" noValidate onSubmit={submit} aria-busy={busy || undefined}>
+        {props.children}
+        {others.length > 0 && (
+          <ul className="vui-error" role="alert">
+            {others.map((one, index) => (
+              <li key={`${index} ${one.field}`}>{fieldErrorText(one, undefined, ui)}</li>
+            ))}
+          </ul>
+        )}
+        {error !== null && errors.length === 0 && <Failure error={error} />}
+        <Button type="submit" emphasis="primary" label={props.submit} busy={busy} />
+      </form>
+    </Dialog>
   );
 }
 
@@ -459,7 +475,7 @@ interface Checked {
 }
 const FINE: Checked = { label: [], key: [], color: [] };
 
-function AddOption(props: { set: string; options: readonly Option[]; onDone(): void }) {
+function AddOption(props: { set: string; options: readonly Option[]; onClose(): void }) {
   const ui = useUi();
   const { words } = ui;
   const { create, done } = useChanges();
@@ -488,12 +504,16 @@ function AddOption(props: { set: string; options: readonly Option[]; onDone(): v
   };
   return (
     <OptionForm
+      title={words.newOption}
+      what={`${words.newOption}: ${label.trim()}`}
       submit={words.add}
+      held={[label, own || null, color]}
+      first={["", null, null]}
       inputs={["label", "key", "color"]}
       error={conflict ? null : error}
       answer={error}
       setError={setError}
-      onDone={props.onDone}
+      onClose={props.onClose}
       wrong={() => firstWrong(shown, id)}
       send={() => {
         const found = {
@@ -505,14 +525,13 @@ function AddOption(props: { set: string; options: readonly Option[]; onDone(): v
         if (Object.values(found).some((one) => one.length > 0)) return null;
         // A new option comes last.
         const orders = props.options.flatMap((option) => option.sort_order ?? []);
-        return done(
-          create(props.set, {
-            key,
-            label: label.trim(),
-            ...(color === null ? {} : { color }),
-            ...(orders.length ? { sort_order: Math.max(...orders) + 1 } : {}),
-          }),
-        );
+        const option = {
+          key,
+          label: label.trim(),
+          ...(color === null ? {} : { color }),
+          ...(orders.length ? { sort_order: Math.max(...orders) + 1 } : {}),
+        };
+        return () => done(create(props.set, option));
       }}
     >
       <Field
@@ -546,15 +565,16 @@ function AddOption(props: { set: string; options: readonly Option[]; onDone(): v
   );
 }
 
-function EditOption(props: { set: string; option: Option; onDone(): void }) {
+function EditOption(props: { set: string; option: Option; onClose(): void }) {
   const ui = useUi();
   const { words } = ui;
   const { update, done } = useChanges();
   const labelErrors = useLabelErrors();
   const { option } = props;
-  const [label, setLabel] = useState(option.label);
-  const before = option.color ?? null;
-  const [color, setColor] = useState<string | null>(before);
+  // What the service has: what is saved while the user goes on writing is not sent once more.
+  const [before, setBefore] = useState({ label: option.label, color: option.color ?? null });
+  const [label, setLabel] = useState(before.label);
+  const [color, setColor] = useState(before.color);
   const [error, setError] = useState<unknown>(null);
   const [errors, setErrors] = useState(FINE);
   const id = `${useId()}-edit`;
@@ -565,31 +585,39 @@ function EditOption(props: { set: string; option: Option; onDone(): void }) {
   };
   return (
     <OptionForm
+      title={`${words.edit}: ${option.label}`}
+      what={`${words.edit}: ${option.label}`}
       submit={words.submit}
+      held={[label, color]}
+      first={[before.label, before.color]}
       inputs={["label", "color"]}
       error={error}
       answer={error}
       setError={setError}
-      onDone={props.onDone}
+      onClose={props.onClose}
       wrong={() => firstWrong(shown, id)}
       send={() => {
         // Only what was changed is sent. What was there before, and is not a colour, is left alone.
         const change = {
-          ...(label.trim() === option.label ? {} : { label: label.trim() }),
-          ...(color === before ? {} : { color }),
+          ...(label.trim() === before.label ? {} : { label: label.trim() }),
+          ...(color === before.color ? {} : { color }),
         };
         const found = {
           ...FINE,
           label: labelErrors(label),
-          color: color !== before && color !== null && !isColor(color) ? [words.badColor] : [],
+          color:
+            color !== before.color && color !== null && !isColor(color) ? [words.badColor] : [],
         };
         setErrors(found);
         if (Object.values(found).some((one) => one.length > 0)) return null;
         if (Object.keys(change).length === 0) {
-          props.onDone();
+          props.onClose();
           return null;
         }
-        return done(update(props.set, { id: option.id, ...change }));
+        return async () => {
+          await done(update(props.set, { id: option.id, ...change }));
+          setBefore({ label: label.trim(), color });
+        };
       }}
     >
       {option.key !== undefined && (

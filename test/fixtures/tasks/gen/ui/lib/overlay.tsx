@@ -135,21 +135,28 @@ export interface DialogProps {
   actions?: ReactNode;
   /** With `false`, a click outside does not close it. Escape and the button still do. */
   closeOnOutside?: boolean;
+  /**
+   * Where the keyboard starts: at the first field, or at the title. "title" is for what has more
+   * than text above its fields. Without a field, it is the title either way.
+   */
+  startAt?: "field" | "title";
 }
 
 function Framed(props: DialogProps & { className: string }) {
   const { t, words } = useBase();
   const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   return (
     <Modal
       className={`${props.className} vui-size-${props.size ?? "normal"}`}
       titleId={id}
       outside={props.closeOnOutside}
+      start={props.startAt === "title" ? title : undefined}
       onClose={props.onClose}
     >
       <div className="vui-dialog-frame">
         <div className="vui-dialog-head">
-          <h2 id={id} tabIndex={-1}>
+          <h2 ref={title} id={id} tabIndex={-1}>
             {t(props.title)}
           </h2>
           <IconButton icon="close" size="small" label={words.close} onClick={props.onClose} />

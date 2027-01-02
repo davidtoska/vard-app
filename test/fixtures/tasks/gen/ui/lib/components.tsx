@@ -175,6 +175,7 @@ export type {
   NavGroup,
   NavItem,
   Row,
+  RowsRequest,
   Theme,
   Uses,
 } from "./core.ts";

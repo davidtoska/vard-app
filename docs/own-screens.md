@@ -9,7 +9,7 @@ Try the interface first. A generated screen follows the service when it changes,
 It is a component in `web/`, with a `Screen` in it. Everything it needs is in [`gen/ui/lib/components.tsx`](components.md).
 
 - `List`, `Detail`, `Form`, `Action`, `DataTable`, `Stat` and `BarChart` read and send by themselves. Use them as far as they go.
-- `useRows` reads a view, for rows that you show in another way. It reads again when a command has changed them.
+- `useRows` reads a view, for rows that you show in another way. It reads again when a command has changed them. It takes `params`, `limit`, `sort_by` and `count`. Show its `error` too: without it, a list that could not be read looks empty.
 - `useCommand` runs a command, for a form that you write. It sends once, reads again what the command changed, and tells the user that it went well. `error` is for `Failure`.
 
 ```tsx
@@ -28,7 +28,7 @@ import {
 } from "../gen/ui/lib/components.tsx";
 
 export function NewTask() {
-  const projects = useRows("project.list", { page: { limit: 100 } });
+  const projects = useRows("project.list", { limit: 100 });
   const [project, setProject] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<Filled<string>>(null);
@@ -46,26 +46,37 @@ export function NewTask() {
             label: "Where",
             check: () => needed("project", "Project", project),
             content: (
-              <Combobox
-                id="project"
-                label="Project"
-                choices={projects.rows.map((row) => ({
-                  value: String(row.id),
-                  label: String(row.name),
-                }))}
-                value={project}
-                onChange={setProject}
-                required
-              />
+              <>
+                {projects.error ? (
+                  <Failure error={projects.error} onRetry={projects.retry} />
+                ) : null}
+                <Combobox
+                  id="project"
+                  label="Project"
+                  choices={projects.rows.map((row) => ({
+                    value: String(row.id),
+                    label: String(row.name),
+                  }))}
+                  value={project}
+                  onChange={setProject}
+                  required
+                />
+              </>
             ),
           },
           {
             label: "What",
-            check: () => needed("title", "Title", title),
+            check: () => [
+              ...needed("title", "Title", title),
+              // Half a date is `undefined`. It would be left out without a word.
+              ...(due === undefined
+                ? [{ id: "due", label: "Due", text: "Write the whole date, or none." }]
+                : []),
+            ],
             content: (
               <>
                 <TextField id="title" label="Title" value={title} onChange={setTitle} required />
-                <DateField label="Due" value={due} onChange={setDue} />
+                <DateField id="due" label="Due" value={due} onChange={setDue} />
               </>
             ),
           },
