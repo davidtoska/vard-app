@@ -15,15 +15,13 @@ The stack is chosen for you. That is the point: the one who needs an app, often 
 You need Node.js 22.18 or newer. Nothing else.
 
 ```sh
-mkdir my-app && cd my-app
-npm init -y
-npm install -D github:davidtoska/vard-app
-npx vard-app new         # a small app that runs, and AGENTS.md: the guide of the app
-npm install
-npm run gen              # writes everything generated
+npx github:davidtoska/vard-app init my-app   # a small app that runs, installed and generated
+cd my-app
 npm run check            # generated files up to date, types, tests
 npm run dev              # the server on port 3000, the screens on http://localhost:5173
 ```
+
+`init` makes the app in an empty folder. In a folder that already has a `package.json`, install vard-app and run `npx vard-app new`, then `npm install` and `npm run gen`: it adds what an app needs, and keeps what is there.
 
 The first install takes a minute or two: npm builds vard-app and two of its libraries from their sources.
 
@@ -57,6 +55,8 @@ The eight steps behind this, what is written when, where each file of an app is,
 ## The command
 
 ```
+vard-app init [folder]    Makes a start app in an empty folder: the files of "new", then
+                          "npm install" and "gen". --no-install: only the files.
 vard-app new [folder]     Starts an app in the folder: a small app that runs, and a guide.
                           --empty: only the packages and the guide.
 vard-app gen [folder]     Checks the service and the screens, and writes everything generated.

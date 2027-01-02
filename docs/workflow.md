@@ -30,15 +30,13 @@ Purple is written by a person or an AI. Green is made by `vard-app gen`, and is 
 ## Starting a new app
 
 ```sh
-mkdir my-app && cd my-app
-npm init -y
-npm install -D github:davidtoska/vard-app
-npx vard-app new         # a small app that runs, and AGENTS.md: the guide of the app
-npm install
-npm run gen              # writes everything generated
+npx github:davidtoska/vard-app init my-app   # a small app that runs, installed and generated
+cd my-app
 npm run check            # generated files up to date, types, tests
 npm run dev              # the server on port 3000, the screens on http://localhost:5173
 ```
+
+`init` makes the app in an empty folder: the files of `vard-app new`, then `npm install` and `npm run gen`. In a folder that already has a `package.json`, install vard-app with `npm install -D github:davidtoska/vard-app` and run `npx vard-app new`, `npm install` and `npm run gen`.
 
 An app uses npm, which comes with Node.js. npm builds a package from GitHub without asking. pnpm asks for an approval of each one, by the id of its commit.
 

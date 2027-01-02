@@ -441,6 +441,17 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
       assert.ok(said[1]! in scripts, `AGENTS.md says npm run ${said[1]}, which is no script`);
     }
 
+    // init makes the same app in an empty folder, and never writes into one that has files.
+    assert.equal(await main(["init", out, "--no-install"]), 2);
+    const empty = join(out, "test", ".init");
+    assert.equal(await main(["init", empty, "--no-install"]), 0);
+    assert.equal(
+      readFileSync(join(empty, "test/note.test.ts"), "utf8"),
+      readFileSync(join(out, "test/note.test.ts"), "utf8"),
+    );
+    assert.ok(JSON.parse(readFileSync(join(empty, "package.json"), "utf8")).scripts.dev);
+    rmSync(empty, { recursive: true });
+
     // The database for development is removed by its command, and only that file.
     mkdirSync(join(out, "data"));
     const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;

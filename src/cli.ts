@@ -22,6 +22,8 @@ import { InvalidInterface } from "./ui.ts";
 
 const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite with screens in React
 
+  vard-app init [folder]    Makes a start app in an empty folder, ready to run: the files of
+                            "new", then "npm install" and "gen". --no-install: only the files.
   vard-app new [folder]     Starts an app in the folder: a small app that runs, to change into
                             yours, with a guide in AGENTS.md. --empty: without the small app.
   vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
@@ -517,6 +519,42 @@ function newApp(args: string[]): number {
   return 0;
 }
 
+/** A start app in an empty folder, from nothing to something that runs. */
+async function init(args: string[]): Promise<number> {
+  const install = !args.includes("--no-install");
+  const rest = args.filter((arg) => arg !== "--no-install");
+  if (rest.length > 1 || rest[0]?.startsWith("-")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(rest[0] ?? ".");
+  // Nothing of anyone's is written over: the folder is new, or has at most a repository in it.
+  const there = existsSync(dir) ? readdirSync(dir).filter((name) => name !== ".git") : [];
+  if (there.length) {
+    console.error(
+      `${dir} is not empty: it has ${there.slice(0, 3).join(", ")}${there.length > 3 ? " and more" : ""}. "vard-app init" makes an app in an empty folder. In a folder with a package.json, "vard-app new" adds what an app needs.`,
+    );
+    return 2;
+  }
+  mkdirSync(dir, { recursive: true });
+  let status = newApp([dir]);
+  if (status !== 0 || !install) return status;
+  console.log("\nnpm install: the first time takes a minute or two.");
+  // npm is a script on Windows, which only a shell runs.
+  status = spawnSync("npm install", { cwd: dir, stdio: "inherit", shell: true }).status ?? 1;
+  if (status !== 0) {
+    console.error('"npm install" failed. Run it again in the folder, and then "npm run gen".');
+    return status;
+  }
+  status = spawnSync("npm run gen", { cwd: dir, stdio: "inherit", shell: true }).status ?? 1;
+  if (status !== 0) return status;
+  const go = relative(process.cwd(), dir);
+  console.log(
+    `\nThe app is ready.${go ? ` In ${go}:` : ""} "npm run dev" runs it, and "npm run check" checks it. AGENTS.md is its guide.`,
+  );
+  return 0;
+}
+
 /**
  * The app for development: the server with the switch for development on, as src/auth.ts
  * describes it, and the screens with Vite when the app has screens. The same on every system: a
@@ -595,6 +633,7 @@ function reset(args: string[]): number {
 
 export async function main(args: string[]): Promise<number> {
   const [command, ...rest] = args;
+  if (command === "init") return init(rest);
   if (command === "new") return newApp(rest);
   if (command === "gen") return flow(rest, false);
   if (command === "check") return flow(rest, true);

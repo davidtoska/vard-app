@@ -12,7 +12,7 @@ The types are a railing, not a cage. Judge a change by whether it makes the righ
 
 ## Where things are
 
-- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `new`, `gen`, `check`, `dev` and `reset`. `guide.ts` is the `AGENTS.md` a new app starts with.
+- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `dev` and `reset`. `guide.ts` is the `AGENTS.md` a new app starts with.
 - `template/`: the small app that `vard-app new` starts an app with: a service, its handlers, tests and a screen. It must stay whole: a test starts an app from it, and runs its `gen`, its types and its tests. Every command of an app is a script in the `package.json` that `startFiles` writes, and `guide.ts` names each of them.
 - `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
