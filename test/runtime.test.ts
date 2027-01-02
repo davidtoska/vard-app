@@ -675,3 +675,88 @@ test("a row with a value that its enum no longer has stops the start, and is nam
   db.exec(`UPDATE "Note" SET "kind" = 'draft' WHERE "kind" = 'letter'`);
   start();
 });
+
+test("a database changed by hand as docs/changing-a-service.md says is one the service starts on", () => {
+  const service = (job: Record<string, any>) =>
+    compile(
+      defineService({
+        service: { id: "jobs", name: "Jobs", version: "1.0.0" },
+        clients: {
+          web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+        },
+        roles: ["member"],
+        entities: [
+          entity("Job", {
+            fields: job,
+            visibility: { row: allow.authenticated(), open: ["title"] },
+          }),
+          entity("Part", {
+            fields: { job_id: f.ref("Job") },
+            visibility: { row: allow.authenticated(), open: ["job_id"] },
+          }),
+        ],
+      }),
+    );
+  const before = service({
+    title: f.string(),
+    note: f.string().nullable(),
+    level: f.int().nullable(),
+  });
+  // A new field that must have a value, a field that is gone, and one that may no longer be null.
+  const after = service({ title: f.string(), priority: f.int(), level: f.int() });
+  const db = new DatabaseSync(":memory:");
+  const start = (doc: typeof before) =>
+    createApp({ doc, db, authenticate: () => null, log: () => {}, handlers: {} });
+  start(before);
+  db.exec(`INSERT INTO "Job" ("id", "created_at", "updated_at", "version", "title", "note", "level")
+      VALUES ('j1', '${AT}', '${AT}', 1, 'One', 'old', NULL), ('j2', '${AT}', '${AT}', 1, 'Two', NULL, 3);
+    INSERT INTO "Part" ("id", "created_at", "updated_at", "version", "job_id")
+      VALUES ('p1', '${AT}', '${AT}', 1, 'j1')`);
+  assert.throws(() => start(after), /Job\.priority is not in the database\./);
+
+  db.exec(`ALTER TABLE "Job" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE "Job" DROP COLUMN "note";`);
+  assert.throws(
+    () => start(after),
+    (err: Error) => {
+      assert.match(err.message, /Job\.level can be empty in the database, and cannot in the/);
+      assert.doesNotMatch(err.message, /priority|note/);
+      return true;
+    },
+  );
+
+  // The table is made again under another name, and given its name last.
+  const created = db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'Job'`).get()?.sql;
+  const wanted = String(created)
+    .replace(`"Job"`, `"Job_new"`)
+    .replace(`"level" INTEGER`, `"level" INTEGER NOT NULL`);
+  db.exec(`PRAGMA foreign_keys = OFF;
+    BEGIN;
+    ${wanted};
+    INSERT INTO "Job_new" ("id", "created_at", "updated_at", "version", "created_by_id", "title", "priority", "level")
+      SELECT "id", "created_at", "updated_at", "version", "created_by_id", "title", "priority", COALESCE("level", 1)
+      FROM "Job";
+    DROP TABLE "Job";
+    ALTER TABLE "Job_new" RENAME TO "Job";`);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  db.exec(`COMMIT; PRAGMA foreign_keys = ON;`);
+
+  start(after);
+  const jobs = db.prepare(`SELECT "id", "priority", "level" FROM "Job" ORDER BY "id"`).all();
+  assert.deepEqual(
+    jobs.map((job) => ({ ...job })),
+    [
+      { id: "j1", priority: 0, level: 1 },
+      { id: "j2", priority: 0, level: 3 },
+    ],
+  );
+  // The rows that refer to the table still do, and to nothing else.
+  assert.throws(
+    () =>
+      db.exec(`INSERT INTO "Part" ("id", "created_at", "updated_at", "version", "job_id")
+        VALUES ('p2', '${AT}', '${AT}', 1, 'no such job')`),
+    /FOREIGN KEY/,
+  );
+  db.exec(`INSERT INTO "Part" ("id", "created_at", "updated_at", "version", "job_id")
+    VALUES ('p3', '${AT}', '${AT}', 1, 'j2')`);
+});

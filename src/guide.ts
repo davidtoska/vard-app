@@ -70,6 +70,25 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
+## Easy to guess wrong
+
+| Guess | What is true |
+|---|---|
+| A command answers with its output | It answers \`{ data, invalidates }\`: the output is in \`.data\` |
+| A view answers with a list | It answers \`{ items, page_info }\`, and \`page_info.total\` only with \`count: true\` in the request |
+| \`ctx.fail(...)\` ends the handler for TypeScript | Write \`return ctx.fail(...)\` |
+| System fields can be read | \`version\`, \`created_at\` and the others must be in \`open\` of the entity, and in \`fields\` of the view |
+| A caller who may not see a row is told \`Forbidden\` | To them the row is not there: \`NotFound\`. \`Forbidden\` is for one who sees the row, and may not run the command |
+| Access is checked first | Validation is: wrong input is \`ValidationError\`, also from one who may not run the command |
+| A command is open to every client | Only to the clients that are \`default_exposed\`, unless it lists \`clients\` |
+| \`exists\` over a relation means "when I may see that row" | It reads stored rows, without rules. Write the rule of the other row again |
+| \`update(id, { field: undefined })\` empties the field | \`undefined\` leaves it as it is. \`null\` empties it |
+| \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
+| A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies and compares |
+| A test with a role the service does not have shows that a rule refuses | It is answered \`Unauthorized\`, and shows nothing. Use a role the service has |
+
+The error codes there are, with what each means, are the type \`ErrorCode\` in \`gen/types.ts\`.
+
 ## Rules
 
 - Never edit \`gen/\`, \`vard.json\`, \`service.ts\` or \`vard-ui.json\` by hand.

@@ -33,21 +33,66 @@ Purple is written by a person or an AI. Green is made by `vard-app gen`, and is 
 mkdir my-app && cd my-app
 npm init -y
 npm install -D github:davidtoska/vard-app
-npx vard-app new         # what package.json lacks, tsconfig.json, .gitignore and AGENTS.md
+npx vard-app new         # a small app that runs, and AGENTS.md: the guide of the app
 npm install
+npm run gen              # writes everything generated
+npm run check            # generated files up to date, types, tests
+npm run dev              # the server on port 3000, the screens on http://localhost:5173
 ```
 
 An app uses npm, which comes with Node.js. npm builds a package from GitHub without asking. pnpm asks for an approval of each one, by the id of its commit.
 
-`AGENTS.md` is the guide of the app, for the person or the AI that writes it. Then:
+`vard-app new` writes a small app that is whole: the four places that are written, already written once, for notes that belong to the one who wrote them. The first round of the eight steps is done, and every later round starts from something that runs. `AGENTS.md` is the guide of the app, for the person or the AI that writes it. Then, for each part of your own app:
 
 1. Write the service in `service.vard.ts`. This is step 1.
-2. `npm run gen`. It writes `vard.json`, `service.ts`, `gen/`, a draft of each handler with a first test, and the start files of the server: steps 2 and 3. There is no `web/` yet.
-3. Write the handlers in `src/handlers/`, and the tests in `test/`. This is step 4.
+2. `npm run gen`. It writes `vard.json`, `service.ts` and `gen/`, and a draft of each new handler with a first test: steps 2 and 3.
+3. Write the handlers in `src/handlers/`, and the tests in `test/`. This is step 4. `npm run check`.
 4. Write the screens in `interface.vard-ui.ts`, with the names in `service.ts`. This is step 5.
-5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`, and the first time `vite.config.ts` and `web/`: steps 6 and 7.
+5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`: steps 6 and 7.
 6. Change the look in `web/styles.css`. This is step 8.
-7. `npm run check`, and look at the app: `npm run dev:api` is the server on port 3000, and `npm run dev:web` the screens on port 5173.
+7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, signed in as the first user.
+
+`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
+
+## The files of an app
+
+```
+my-app/
+  package.json               every command of the app, as a script
+  AGENTS.md                  the guide of the app
+  service.vard.ts         1  the data, the views, the commands, and who may see and do what
+  src/
+    handlers/<group>/     4  what each command does: task.create is in handlers/task/create.ts
+    lib/                     code that several handlers share, when there is any
+    auth.ts                  who is calling: signing in
+    main.ts                  the server: the port, the database, the first user, events
+    ports.ts                 what the commands call outside the service, when it has ports
+  test/                   4  tests of the commands, and of who sees what
+  interface.vard-ui.ts    5  the screens
+  web/
+    styles.css            8  the look
+    App.tsx, main.tsx        the start of the screens
+    dev-sign-in.tsx          the sign-in for development
+    index.html
+  vite.config.ts, tsconfig.json
+
+  vard.json, service.ts, vard-ui.json, gen/     generated, and never edited
+  data/, dist/                                  the database for development, the built screens
+```
+
+The numbers are the steps that are written. Everything in the upper part is the app's own: vard-app writes a file there once, as a start or a draft, and never again. Everything in the lower part is made by a command, and is not in the way of anything written.
+
+| Script | Runs | For |
+|---|---|---|
+| `gen` | `vard-app gen` | Steps 2, 3, 6 and 7 |
+| `check` | `vard-app check`, `tsc`, the tests | Before anything is called done |
+| `test`, `test:watch` | `node --test` | The tests, once or each time a file changes |
+| `typecheck` | `tsc --noEmit` | Every place that does not fit, by file and line |
+| `dev` | `vard-app dev` | The server and the screens together, for development |
+| `dev:api`, `dev:web` | `vard-app dev --api`, `vite` | One of the two alone |
+| `build` | `vite build` | The screens in `dist/web`, which the server serves |
+| `start` | `node src/main.ts` | The server as it runs for real |
+| `db:reset` | `vard-app reset` | An empty database for development |
 
 ## The steps
 
@@ -72,7 +117,9 @@ A new round is not a way back. It starts again at an earlier step, and goes the 
 
 ## The commands
 
-`vard-app gen` does steps 2, 3, 6 and 7 for the app in a folder, in that order, and stops at the first that fails. Nobody who writes an app has to know the order. `vard-app check` does the same and writes nothing: it fails when a generated file is not up to date. In an app they are `npm run gen` and `npm run check`, and `npm run check` also runs the types and the tests. `vard-app dev` runs the server for development, and is `npm run dev:api`.
+`vard-app gen` does steps 2, 3, 6 and 7 for the app in a folder, in that order, and stops at the first that fails. Nobody who writes an app has to know the order. `vard-app check` does the same and writes nothing: it fails when a generated file is not up to date. In an app they are `npm run gen` and `npm run check`, and `npm run check` also runs the types and the tests. `vard-app dev` runs the server and the screens for development, and is `npm run dev`.
+
+After step 2, `gen` says what the change to the service means, from `vard diff` of the document as it was and as it is: a change that is `review` needs a person's approval, and one that is `data` touches rows that are stored. See [changing a service that is in use](changing-a-service.md).
 
 What `vard-app gen` runs, for the one who works on the tool:
 
@@ -81,9 +128,11 @@ What `vard-app gen` runs, for the one who works on the tool:
 | 2 | `vard build service.vard.ts --out vard.json` |
 | 3 | `vard-ui types vard.json --out service.ts`, with `--client web` when the service has a client of that name |
 | 6 | `vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json`, when there is an interface |
+| 3 | `vard-app generate vard.json`, without the screens, when there is an interface |
+| 6 | as above |
 | 3 and 7 | `vard-app generate vard.json`, with `--ui vard-ui.json` when there is an interface |
 
-The application is generated once, last, and with the screens when there are any. Without an interface that is step 3. With one it is steps 3 and 7 in one run, after step 6.
+Step 3 is done before step 6, so that it never waits for a later step: when the screens no longer fit the service, `gen` fails at step 6, and the service is generated all the same. Handlers and tests can then be written and run against the service as it is, and `gen/ui` is of the screens as they were until the interface is changed. `gen` says so when it happens.
 
 So the loop is short:
 
@@ -97,9 +146,9 @@ So the loop is short:
 
 | By | Written every time | Written once, then yours |
 |---|---|---|
-| `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md` |
+| `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
 | `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts` |
-| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens and `web/styles.css` for step 8 |
+| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens, `web/dev-sign-in.tsx` and `web/styles.css` for step 8 |
 
 Each file has one step that writes it. `web/` belongs to step 7: an app without an interface gets no `web/` from the generator. A file that is written once is never overwritten. A file under `gen/` is written again every time, and anything else in `gen/` is removed.
 
@@ -124,9 +173,10 @@ Hiding is three different things, and each has its own step:
 
 ## Where the loop stops for a person
 
-These need a person's approval before the loop goes on. The full list is in [`AGENTS.md`](../AGENTS.md).
+These need a person's approval before the loop goes on. The full list is in [`AGENTS.md`](https://github.com/davidtoska/vard-app/blob/main/AGENTS.md) of vard-app.
 
-- A change to a service that `vard diff` reports as `review`.
+- A change to a service that `vard diff` reports as `review`. `npm run gen` prints it.
+- What becomes of rows that a change leaves without a valid value, and anything that is run on a database people use.
 - Anything that puts a rule in `gen/meta.ts`, which is sent to browsers.
 - An edit by hand under `gen/`, or in a `vard.json`.
 - A key in vard-ui/1 that says who may see or do something, or a place in it for code, markup or CSS.
