@@ -278,7 +278,7 @@ function formatOne(value: unknown, field: FieldMeta, format: Format): string {
     case "json":
       return JSON.stringify(value);
     case "file":
-      return String(at(value, "filename") ?? "");
+      return fileName(at(value, "filename"));
     case "string":
     case "email":
     case "uuid":
@@ -716,6 +716,13 @@ export function outside(value: unknown, field: FieldMeta): Mistake | null {
   if (limits.max !== undefined && above(limits.max)) return { limit: "tooLarge", n: limits.max };
   return null;
 }
+
+/**
+ * The name of a file as it is shown. A character that turns the direction of text is shown as one
+ * that is unknown: with it, a name that ends in ".exe" looks as if it ended in ".png".
+ */
+export const fileName = (name: unknown): string =>
+  String(name ?? "").replace(/[\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
 
 /** A size in bytes as a person reads it: "5 MB". */
 export function formatBytes(bytes: number, language: string): string {

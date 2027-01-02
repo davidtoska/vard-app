@@ -193,7 +193,7 @@ One JSON object on each line, on standard output:
 
 **From a user to the error:** every answer has `X-Request-Id`, and an error in the browser has it as `requestId` of `ApiError`. Every line about that request has it as `request`, and the one with `internal_error` has the whole error with where it came from. The user was only told that something went wrong.
 
-- A request is logged by what it was, and never by what was in it: no body, no address with an id or a search in it, no name of a file, no user and no IP address. The exception is signing in: those lines have `user_id` and `address`, since they are how an attack is found. Decide how long the log is kept.
+- A request is logged by what it was, and never by what was in it: no body, no address with an id or a search in it, no name of a file, no user and no IP address. The exceptions are signing in, where the lines have `user_id` and `address`, and `overloaded`, which has the `address` that holds on to the places: they are how an attack is found. Decide how long the log is kept.
 - Write your own lines with `log("info", "mail_sent", { count: 3 })` from `gen/server.ts`. Never with a name, an email or a text that somebody wrote.
 - **An error from your own code can have what people wrote in it.** `JSON.parse` does, by itself. Catch such an error, and throw another that says what failed and not on what.
 
@@ -209,7 +209,7 @@ One JSON object on each line, on standard output:
 | `not_ready`, `database_changed` | The server cannot be used, and `reason` says why: the database is not the one it opened, or another process does not let go of it | Start the server again, or stop the other process |
 | `events_kept` | The service emits events, and `src/main.ts` has no `onEvent`. They are kept, and none is lost | Nothing, until somebody is to get them. Then write `onEvent`: it is given all of them |
 | `key_as_user` | `otherwise` in `src/auth.ts` let a key in through a client that people sign in through, so the rules take it for a person. Said once | Return the client that the key is for: see "API keys" in [signing-in.md](signing-in.md) |
-| `overloaded` | More than 200 requests at once | Look for what is slow, or who sends them |
+| `overloaded` | More than 200 requests at once | Look for what is slow, or who sends them. With an `address`, that one has sent many half requests, or reads no answers: shut it out in the proxy |
 | `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY`. When it is set: each proxy must add to `X-Forwarded-For`, and nothing may reach the server around them. A question to one of the three addresses of `/health` is not counted |
 | `stop_forced` | Something did not end before the server had to stop: a request, `onEvent`, a job or `background`. It says which | Look at what it waited for |
 
@@ -221,6 +221,7 @@ One JSON object on each line, on standard output:
 | A file | `max_bytes` in the service, within 5 minutes | 413, or 408 |
 | The first lines of a request | 10 seconds | The connection is closed |
 | Requests at once | 200 | 503, and `Retry-After` |
+| Of those, from one address, that wait for the caller to send the rest or to read the answer | 10, when all 200 places are taken | The oldest gives its place to the one that comes. The log has the code `PlaceTaken` |
 | An answer that the caller takes nothing of | 30 seconds. One that is read slowly goes on | The connection is closed. The log has the code `AnswerTimeout` |
 | Requests on one connection | One is answered at a time, and 10 can wait | The connection is closed |
 | Files that arrive at once | 10, and only from those who may send them | 503 |
@@ -235,6 +236,7 @@ Every answer has headers that keep the browser from doing what the app does not 
 
 What it is not made for:
 
+- **An attack from many machines at once.** One or a few that hold on to their requests shut nobody out. Against hundreds of them, something in front of the server must help, such as a service that takes such traffic away.
 - **One server for each database.** Two would wait for each other, and send events twice. Only jobs are done once between them. A bigger machine is the way to grow, and SQLite goes far on one.
 - **Never on a network drive.** SQLite cannot lock a file there, and the database is damaged.
 - **Large files.** They are held in memory and stored in the database: at most 50 MB each, and not many of them.

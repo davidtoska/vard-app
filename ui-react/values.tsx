@@ -9,6 +9,7 @@ import {
   broughtColor,
   broughtLabel,
   type FieldMeta,
+  fileName,
   formatValue,
   holdsNothing,
   isColor,
@@ -59,7 +60,7 @@ function FileValue({ row, path, entity }: { row: Row; path: string; entity?: str
   const [error, setError] = useTheirs<unknown>(null);
   const [busy, setBusy] = useTheirs(false);
   const shown = useShown();
-  const filename = String(at(row, `${path}.filename`) ?? "");
+  const filename = fileName(at(row, `${path}.filename`));
   const parts = path.split(".");
   const field = parts.pop()!;
   const id = at(row, [...parts, "id"].join("."));

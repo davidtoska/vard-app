@@ -3779,6 +3779,21 @@ test("a download that fails after the user has left is said", async () => {
   await close();
 });
 
+test("a file whose name turns the direction of text is shown with its real ending", async () => {
+  const name = "\u202egnp.exe.svg";
+  const api = fakeService({
+    view: () => page([{ id: "t1", attachment: { id: "f1", filename: name } }]),
+  });
+  const list = h(lib.List, {
+    view: "task.list",
+    params: { project_id: "p1" },
+    columns: [{ field: "attachment" }],
+  });
+  const { host, close } = await show(list, api.client);
+  assert.equal(textOf(one(host, ".vui-file-link")), "\ufffdgnp.exe.svg");
+  await close();
+});
+
 // --- The generator, once more ---------------------------------------------------------------------
 
 test("screens whose names only differ in their underscores get components of their own", () => {

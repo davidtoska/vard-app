@@ -2,10 +2,11 @@
 //
 // The file is bundled into the browser, so it is read by anyone. It therefore holds names and
 // types, and never a rule: no visibility, access, invariants, writes, reads, events or ports, no
-// `where` of a view, no `when` of an error, and no field that a view does not return. It does not
-// say who may use what either: no roles, and no clients. An app with an interface has only what the
-// client of that interface is listed for. What the one who is signed in may do, the service answers
-// at POST /caller. An interface is built on this.
+// `where` of a view and no `when` of an error. It has no field that a view does not return, and no
+// enum that nothing in the file is of. It does not say who may use what either: no roles, and no
+// clients. An app with an interface has only what the client of that interface is listed for. What
+// the one who is signed in may do, the service answers at POST /caller. An interface is built on
+// this.
 import {
   CHOICE_FIELDS,
   commandInput,
@@ -95,6 +96,25 @@ const defined = (object: Record<string, unknown>) =>
 
 /** The client edition of a document: with a `client`, only what that one is listed for. */
 export function clientMeta(doc: Doc, client?: string): Record<string, unknown> {
+  const meta = everything(doc, client);
+  // An enum can say what is kept secret, also when the field that has it is not here: that there is
+  // a mark for suspected fraud. So only those that something above names are written.
+  const used = typesIn([meta.views, meta.commands]);
+  const types = Object.entries(meta.types as Doc).filter(([name]) => used.has(name));
+  return { ...meta, types: Object.fromEntries(types) };
+}
+
+/** The type of every field there is in what is written. */
+function typesIn(value: unknown, found = new Set<string>()): Set<string> {
+  if (!value || typeof value !== "object") return found;
+  for (const [key, inner] of Object.entries(value)) {
+    if (key === "type" && typeof inner === "string") found.add(inner);
+    else typesIn(inner, found);
+  }
+  return found;
+}
+
+function everything(doc: Doc, client?: string): Record<string, unknown> {
   const listed = (all: Record<string, any> = {}) =>
     Object.entries<any>(all).filter(
       ([, def]) => client === undefined || (def.clients ?? []).includes(client),

@@ -1267,3 +1267,61 @@ test("more requests than the server takes are answered 503, with when to try aga
     await fetch(new URL("/views/x", url));
     assert.equal(log.filter((e) => e.event === "overloaded").length, 1);
   }));
+
+test("one who sends half a request, or reads no answer, does not keep others out", () => {
+  const held: ServerResponse[] = [];
+  return small(
+    { requests: 6, held: 2, body: 20_000, answer: 20_000, stop: 300 },
+    async ({ url, log }) => {
+      const sockets: Socket[] = [];
+      const open = (text: string, count: number) => {
+        for (let i = 0; i < count; i++) {
+          const socket = connect(Number(url.port), url.hostname, () => socket.write(text)).pause();
+          socket.on("error", () => {});
+          sockets.push(socket);
+        }
+      };
+      // A body of which only the first byte comes.
+      const half = (path: string) =>
+        `POST ${path} HTTP/1.1\r\nHost: x\r\nContent-Length: 20\r\n\r\n{`;
+      const ask = async (path = "/quick") => (await fetch(new URL(path, url))).status;
+      const codes = () => log.filter((e) => e.event === "request").map((e) => e.details?.code);
+      try {
+        // Questions about health hold no place, whatever they wait for.
+        open(half("/health"), 20);
+        await wait(100);
+        assert.equal(await ask(), 200);
+        assert.ok(!codes().includes("PlaceTaken"));
+        for (const text of [half("/half"), "GET /large HTTP/1.1\r\nHost: x\r\n\r\n"]) {
+          log.length = 0;
+          open(text, 20);
+          await wait(200);
+          for (let i = 0; i < 10; i++) assert.equal(await ask(), 200);
+          await wait(50);
+          assert.ok(codes().includes("PlaceTaken"));
+          for (const socket of sockets) socket.destroy();
+          await wait(50);
+        }
+        const said = log.filter((e) => e.event === "overloaded");
+        assert.deepEqual(said, [], "it is said once a minute, and was said the first time");
+        // What the server works on is never ended for another.
+        open("GET /never HTTP/1.1\r\nHost: x\r\n\r\n", 6);
+        await wait(100);
+        assert.equal(held.length, 6);
+        assert.equal(await ask(), 503);
+        assert.ok(held.every((res) => !res.destroyed));
+      } finally {
+        for (const socket of sockets) socket.destroy();
+      }
+      for (let i = 0; i < 100 && (await ask()) !== 200; i++) await wait(20);
+      assert.equal(await ask(), 200, "a place is given back when its connection is gone");
+    },
+    (req, res) => {
+      if (req.url === "/never") held.push(res);
+      else if (req.url === "/large") res.end(LARGE);
+      else if (req.url === "/quick") res.end("ok");
+      else if (req.url === "/health") res.end("{}");
+      else req.resume();
+    },
+  );
+});

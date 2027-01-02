@@ -27,6 +27,7 @@ import {
   errorText,
   type FieldMeta,
   fileKinds,
+  fileName,
   fileRefused,
   fill,
   formatBytes,
@@ -290,11 +291,11 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       )}
       {uploaded && (
         <span className="vui-uploaded">
-          {uploaded.filename}
+          {fileName(uploaded.filename)}
           <button
             type="button"
             className={button("normal", true)}
-            aria-label={`${ui.words.remove}: ${uploaded.filename}`}
+            aria-label={`${ui.words.remove}: ${fileName(uploaded.filename)}`}
             onClick={remove}
           >
             {ui.words.remove}

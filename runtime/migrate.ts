@@ -816,7 +816,17 @@ function repeated(
     const n = count(db, `SELECT COUNT(*) AS n FROM (${same})`);
     if (!n) continue;
     const first = Object.values(db.prepare(`${same} LIMIT 1`).get() as Row);
-    const shown = first.map((value) => JSON.stringify(value)).join(", ");
+    const where = columns.map((x, i) => `${x} = :v${i}`).join(" AND ");
+    const values = Object.fromEntries(first.map((value, i) => [`v${i}`, value]));
+    // A server that does not start writes this in its log, so the rows are named and not the value.
+    const shown =
+      process.env.NODE_ENV === "production"
+        ? `in the rows ${db
+            .prepare(`SELECT "id" FROM ${q(entity)} WHERE ${where} ORDER BY "id" LIMIT 2`)
+            .all(values as Record<string, never>)
+            .map((row) => row.id)
+            .join(" and ")}`
+        : first.map((value) => JSON.stringify(value)).join(", ");
     out.push(
       `${entity}.${names.join(" and ")} must be different in every row, and ${n} ${n === 1 ? "value is" : "values are"} in more than one, such as ${shown}.`,
     );
@@ -840,7 +850,7 @@ function wrongValues(
   for (const name of names) {
     const def = fields[name]!;
     const values: string[] | undefined = doc.types?.[def.type]?.values;
-    // The values of an enum are few and known to everyone, so the message has them.
+    // The values of an enum are few, so the message has them, or a row in production.
     const outside =
       values && !only ? outsideEnum(db, entity, name, column(name), def, values) : undefined;
     if (outside) out.push(...outside);

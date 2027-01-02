@@ -48,7 +48,7 @@ import {
   readRecord,
   shape,
 } from "../runtime/migrate.ts";
-import { addFunctions, schemaSql, useWal } from "../runtime/schema.ts";
+import { addFunctions, schemaSql, unknownValues, useWal } from "../runtime/schema.ts";
 import * as casework from "./conformance/casework/gen/app.ts";
 import * as tasks from "./fixtures/tasks/gen/app.ts";
 
@@ -417,6 +417,33 @@ test("a change that needs a decision is made when the rows show that nothing is 
     /Task\.code must be different in every row, and 1 value is in more than one, such as "A1"\./,
     /npx vard-app migration <name>/,
   );
+});
+
+test("what a server in production says when it is refused has no value that somebody wrote", () => {
+  const db = fresh(service({ code: text }));
+  for (const n of [1, 2]) put(db, "Task", { id: id(n), code: "Kari Nordmann" });
+  const before = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const after = service({ code: { ...text, unique: true } });
+    assert.throws(
+      () => migrateDatabase(db, after, { migrations: NO_MIGRATIONS }),
+      (err: Error) => {
+        assert.ok(!err.message.includes("Kari"), err.message);
+        assert.ok(err.message.includes(`such as in the rows ${id(1)} and ${id(2)}.`), err.message);
+        return true;
+      },
+    );
+    // A database from before vard-app kept a record can have a text where there is an enum now.
+    const level = service({ code: { type: "Level" } });
+    level.types = { Level: { kind: "enum", values: ["low"] } };
+    assert.deepEqual(unknownValues(db, level), [
+      `Task.code has a value that Level does not have in 2 row(s), such as ${id(1)}. Give the rows another value.`,
+    ]);
+  } finally {
+    if (before === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = before;
+  }
 });
 
 test("a server that is refused again and again leaves no backup", () =>

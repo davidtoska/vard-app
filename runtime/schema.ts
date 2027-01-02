@@ -174,7 +174,8 @@ export function unknownValues(db: DatabaseSync, doc: Doc): string[] {
 
 /**
  * The values of one column that an enum does not have, with the number of rows of each. In a list,
- * each of its values is looked at.
+ * each of its values is looked at. The column can have been a text until now, and the log of a
+ * server in production has nothing that somebody wrote: there a row is named, and not the value.
  */
 export function outsideEnum(
   db: DatabaseSync,
@@ -194,6 +195,18 @@ export function outsideEnum(
     : [`t0.${q(column)}`, `${q(entity)} AS t0`];
   const sql = `SELECT ${value} AS "value", COUNT(DISTINCT t0."id") AS "n" FROM ${from} WHERE ${value} IS NOT NULL AND ${value} NOT IN (${known}) GROUP BY ${value}`;
   const params = Object.fromEntries(values.map((v, i) => [`v${i}`, v]));
+  if (process.env.NODE_ENV === "production") {
+    const found = db
+      .prepare(
+        `SELECT COUNT(DISTINCT t0."id") AS "n", MIN(t0."id") AS "id" FROM ${from} WHERE ${value} IS NOT NULL AND ${value} NOT IN (${known})`,
+      )
+      .get(params) as Record<string, any>;
+    return found.n
+      ? [
+          `${entity}.${name} has a value that ${def.type} does not have in ${found.n} row(s), such as ${found.id}. Give the rows another value.`,
+        ]
+      : [];
+  }
   return (db.prepare(sql).all(params) as Record<string, any>[]).map(
     (row) =>
       `${entity}.${name} is ${JSON.stringify(row.value)} in ${row.n} row(s), and ${def.type} has no such value. Give the rows another value.`,

@@ -103,6 +103,29 @@ test("gen/meta.ts of an app with screens has only what their client is listed fo
   assert.ok(Object.hasOwn(clientMeta(doc).views as object, view), "without a client, all of it");
 });
 
+test("gen/meta.ts has no enum that nothing the client is listed for is of", () => {
+  const doc = structuredClone(staff) as any;
+  const client = Object.keys(doc.clients)[0]!;
+  const [view, command] = [Object.keys(doc.views)[0]!, Object.keys(doc.commands)[0]!];
+  const { from } = doc.views[view];
+  doc.types ??= {};
+  for (const name of ["Hidden", "OfAnother", "Shown", "Asked", "Answered"]) {
+    doc.types[name] = { kind: "enum", values: [`${name}_value`] };
+  }
+  for (const name of ["Hidden", "OfAnother", "Shown"]) {
+    doc.entities[from].fields[name.toLowerCase()] = { type: name };
+  }
+  doc.views.another = { ...doc.views[view], fields: ["ofanother"], clients: ["somebody_else"] };
+  doc.views[view].fields.push("shown");
+  doc.commands[command].input = { asked: { type: "Asked" } };
+  doc.commands[command].output = { answered: { type: "Answered" } };
+  const meta = clientMeta(doc, client) as any;
+  const kept = Object.keys(meta.types);
+  for (const name of ["Shown", "Asked", "Answered"]) assert.ok(kept.includes(name), name);
+  const text = JSON.stringify(meta);
+  for (const name of ["Hidden", "OfAnother"]) assert.ok(!text.includes(name), name);
+});
+
 test("gen/meta.ts holds names and types, and no rule", () => {
   const casework = loadApp("casework", "app");
   // It has errors with a condition, totals, and a service with a time zone.
