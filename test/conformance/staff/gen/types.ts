@@ -11,6 +11,29 @@ export interface FileInfo {
 }
 /** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */
 export type FileDescription = Omit<FileInfo, "id">;
+/** A stored file with its content. A text is `new TextDecoder().decode(file.content)`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: `invoice-12.pdf`. */
+  filename: string;
+  /** The type without parameters: `text/csv`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}
 
 export type Role = "employee" | "hr";
 export type ClientName = "web" | "assistant";
@@ -301,8 +324,16 @@ export interface Events {
     salary: string;
   };
 }
-/** The outside services that commands call. Give them to createApp. */
+/** The outside services that commands call. Give them to createApp. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
+/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};
 
 // --- Commands ---------------------------------------------------------------
 

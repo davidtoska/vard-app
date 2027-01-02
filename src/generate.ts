@@ -163,7 +163,16 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
+import type {
+  Handlers,
+  MakesFiles,
+  Ports,
+  ReadsFiles,
+  Role,
+  SignedInClient,
+  StoredRows,
+  SystemRows,
+} from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
@@ -180,8 +189,9 @@ export interface App extends Omit<RuntimeApp, "system"> {
    * the service is set up: \`await app.system((tx) => tx.User.create({ ... }))\`. Everything it
    * writes is stored together, or not at all when the work throws. The work must not be async.
    * Never give it something a request has sent without checking it first: nothing here does.
+   * \`files\` reads the content of stored files, and makes new ones.
    */
-  system<T>(work: (tx: SystemRows) => T): Promise<T>;
+  system<T>(work: (tx: SystemRows, files: ReadsFiles & MakesFiles) => T): Promise<T>;
 }
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
@@ -941,8 +951,11 @@ const APP_TEST = "test/app.test.ts";
 /** The first draft of src/ports.ts: every port of the service, with methods that are not written. */
 function portsDraft(doc: Doc): string {
   const ports = Object.entries<any>(doc.ports ?? {}).map(([port, def]) => {
-    const methods = Object.keys(def.methods ?? {}).map(
-      (method) => `    ${method}(_input) {
+    const methods = Object.entries<any>(def.methods ?? {}).map(
+      ([
+        method,
+        m,
+      ]) => `    ${method}(_input${Object.values<any>(m.input ?? {}).some((f) => f.type === "file") ? ", _files" : ""}) {
       throw new Error("The port ${port}.${method} is not written yet: see src/ports.ts.");
     },`,
     );
@@ -954,6 +967,7 @@ function portsDraft(doc: Doc): string {
 // The type says which ports and methods the service has, and what each gets and gives back. A
 // port is called inside the transaction of its command: what it did outside is not undone if the
 // command then fails. Tests give their own, with createTestApp({ ports: { ... } }).
+// A file in an input is an id: files.read(input.file) gives its name, its type and its content.
 export const ports: Ports = {
 ${ports.join("\n")}
 };

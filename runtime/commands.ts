@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { commandInput, entityFields, invalidatedViews, parseValue } from "vard-format";
 import { type Caller, createCtx, outSql, policySql, TRUE } from "./conditions.ts";
 import { decimal } from "./decimal.ts";
+import { callPort, handlerFiles } from "./files.ts";
 import {
   insertRow,
   loadRow,
@@ -363,19 +364,21 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
   const { doc } = rt;
   const command = doc.commands[name];
   const writes: Record<string, any> = command.writes ?? {};
+  const reads = (entity: string) =>
+    Boolean(writes[entity]) ||
+    (command.reads ?? []).includes(entity) ||
+    command.target?.entity === entity;
+  const files = handlerFiles(rt, caller.now, name, input, reads);
   const tx = storedRows(rt, caller, name, (entity) => ({
-    read:
-      Boolean(writes[entity]) ||
-      (command.reads ?? []).includes(entity) ||
-      command.target?.entity === entity,
+    read: reads(entity),
     create: writes[entity]?.create,
     update: writes[entity]?.update,
     delete: Boolean(writes[entity]?.delete),
   }));
   const ports: Record<string, any> = {};
   for (const port of command.uses_ports ?? []) {
-    if (!rt.ports[port]) throw new Error(`The port ${port} is not set up.`);
-    ports[port] = rt.ports[port];
+    // A port gets no other files than the handler itself may read.
+    ports[port] = callPort(rt, port, files.read);
   }
   return {
     actor: caller.actor,
@@ -384,6 +387,7 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
     input,
     target,
     tx,
+    files,
     ports,
     emit(event: string, payload: Record<string, any>) {
       if (!(command.emits ?? []).includes(event)) throw new Error(`${name} cannot emit ${event}.`);

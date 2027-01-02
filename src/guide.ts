@@ -81,6 +81,12 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 - \`{ status: { in: ["held", "booked"] } }\` is one of these, \`{ status: { not: "gone" } }\` is not, \`not\` takes a list too, and \`{ not: null }\` has a value.
 - What overlaps a period: \`ctx.tx.Booking.find({ room_id, starts_at: { lt: end }, ends_at: { gt: start } })\`.
 
+A file on a row, and in an input, is only its description or its id. The content is in \`ctx.files\`, for a command that reaches a file field:
+
+- \`ctx.files.read(ctx.target.document)\` gives \`{ filename, content_type, size, content }\`. A text is \`new TextDecoder().decode(file.content)\`. It reads the files of the input, and those on rows the command may read.
+- \`ctx.files.create({ filename: "march.csv", content_type: "text/csv", content: lines.join("\\n") })\` makes one, such as an export, and gives the id to write to a file field. Put the field in \`writes\`, and in a view: the screens then offer it as a download.
+- A port whose input has an \`f.file(...)\` gets a reader as its second argument: \`async send(input, files) { const file = files.read(input.file); ... }\`.
+
 ## Signing in, and calling the service
 
 - Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`. Call its enum \`UserRole\`: \`Role\` is taken.

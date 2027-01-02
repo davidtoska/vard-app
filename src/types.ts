@@ -93,6 +93,9 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
 /** Types whose values have an order. Those of an enum are names, and a bool is one of two. */
 const ORDERED = ["int", "float", "decimal", "date", "timestamp", "string", "email", "uuid"];
 
+const hasFile = (fields: Record<string, Field> | undefined) =>
+  Object.values(fields ?? {}).some((field) => field.type === "file");
+
 /** What a handler can ask of each field in a find, as the type of the field allows. */
 function matchLines(fields: Record<string, Field>): string[] {
   return Object.entries(fields).map(([name, field]) => {
@@ -137,6 +140,29 @@ export function emitTypes(doc: Doc): TypesResult {
     "export interface FileInfo {\n  id: string;\n  filename: string;\n  content_type: string;\n  size: number;\n}",
     "/** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */",
     'export type FileDescription = Omit<FileInfo, "id">;',
+    `/** A stored file with its content. A text is \`new TextDecoder().decode(file.content)\`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: \`invoice-12.pdf\`. */
+  filename: string;
+  /** The type without parameters: \`text/csv\`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}`,
     "",
     `export type Role = ${union(doc.roles)};`,
     `export type ClientName = ${union(Object.keys(doc.clients))};`,
@@ -265,13 +291,22 @@ export interface ViewPage<V extends keyof Views> {
         fieldLines(m.output, "input", (f) => Boolean(f.optional)),
         "    ",
       );
-      return `${method}(input: ${input}): ${output} | Promise<${output}>;`;
+      const files = hasFile(m.input) ? ", files: ReadsFiles" : "";
+      return `${method}(input: ${input}${files}): ${output} | Promise<${output}>;`;
     });
     return `${name}: ${object(methods, "  ")};`;
   });
   out.push(
-    "/** The outside services that commands call. Give them to createApp. */",
+    "/** The outside services that commands call. Give them to createApp. A file in an input is an id, and `files.read` gives its content. */",
     `export interface Ports ${object(ports, "")}`,
+    `/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};`,
     "",
     "// --- Commands ---------------------------------------------------------------",
     "",
@@ -381,6 +416,23 @@ interface Deletes {
       "/** The stored rows, without policies. Only what the command declares is here. */",
       `tx: ${object(tx, "  ")};`,
     ];
+    // ctx.files is there when the command reaches a file, and can do what the command can.
+    const readsFile =
+      hasFile(command.input) ||
+      Object.keys(doc.entities).some(
+        (e) => tx.some((line) => line.startsWith(`${e}:`)) && hasFile(doc.entities[e].fields),
+      );
+    const makesFile = Object.entries<any>(writes).some(([e, w]) =>
+      Object.entries<Field>(doc.entities[e].fields).some(
+        ([f, def]) => def.type === "file" && (w.create?.includes(f) || w.update?.includes(f)),
+      ),
+    );
+    if (readsFile) {
+      context.push(
+        "/** The content of the files in the input, and of those on the rows the command may read. */",
+        `files: ReadsFiles${makesFile ? " & MakesFiles" : ""};`,
+      );
+    }
     if (emits.length) {
       context.push(
         "/** Stored with the changes, and delivered after them. */",
@@ -399,7 +451,7 @@ interface Deletes {
     if (usesPorts.length) {
       context.push(
         `ports: ${object(
-          usesPorts.map((p) => `${p}: Ports[${JSON.stringify(p)}];`),
+          usesPorts.map((p) => `${p}: PortCalls[${JSON.stringify(p)}];`),
           "  ",
         )};`,
       );

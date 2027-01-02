@@ -11,6 +11,7 @@ import {
   outSql,
   policySql,
 } from "./conditions.ts";
+import { isFilename, SIGNATURES, systemFiles } from "./files.ts";
 import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
 import { compareText, invalid, isObject, Problem, parseFields, uuidv7 } from "./util.ts";
@@ -81,24 +82,12 @@ export interface App {
    * Reads and writes stored rows as the application itself: without a caller, without policies
    * and outside a command. For what no command can do, such as making the first user when the
    * service is set up. Everything it writes is stored together, or not at all when it throws.
-   * Never give it anything a request has sent without checking it first.
+   * Never give it anything a request has sent without checking it first. `files` reads the content
+   * of stored files, and makes new ones.
    */
-  system<T>(work: (tx: any) => T): Promise<T>;
+  system<T>(work: (tx: any, files: any) => T): Promise<T>;
   runtime: Runtime;
 }
-
-const SIGNATURES: [string, (b: Buffer) => boolean][] = [
-  ["image/jpeg", (b) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))],
-  ["image/png", (b) => b.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))],
-  ["image/gif", (b) => /^GIF8[79]a/.test(b.subarray(0, 6).toString("latin1"))],
-  [
-    "image/webp",
-    (b) =>
-      b.subarray(0, 4).toString("latin1") === "RIFF" &&
-      b.subarray(8, 12).toString("latin1") === "WEBP",
-  ],
-  ["application/pdf", (b) => b.subarray(0, 5).toString("latin1") === "%PDF-"],
-];
 
 const JSON_LIMIT = 1_048_576;
 const mediaType = (req: Request) =>
@@ -122,12 +111,15 @@ export function createApp(options: AppOptions): App {
       return work(storedRows(rt, caller, "authenticate", () => ({ read: true })));
     });
 
-  function system<T>(work: (tx: any) => T): Promise<T> {
+  function system<T>(work: (tx: any, files: any) => T): Promise<T> {
     return rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
       rt.db.exec("BEGIN IMMEDIATE");
       try {
-        const result = work(storedRows(rt, caller, "The application", everything));
+        const result = work(
+          storedRows(rt, caller, "The application", everything),
+          systemFiles(rt, caller.now),
+        );
         if (result instanceof Promise) {
           throw new Error("The work of system must not be async: it is one transaction.");
         }
@@ -355,7 +347,7 @@ export function createApp(options: AppOptions): App {
     try {
       filename = decodeURIComponent(req.headers["vard-filename"] ?? "");
     } catch {}
-    if (!filename || Array.from(filename).length > 255 || /[/\\\p{Cc}]/u.test(filename)) {
+    if (!isFilename(filename)) {
       throw invalid([{ field: "Vard-Filename", message: "Must be a file name." }]);
     }
     const id = uuidv7();

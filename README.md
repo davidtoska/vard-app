@@ -118,6 +118,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 |---|---|
 | `ctx.input`, `ctx.target`, `ctx.actor`, `ctx.now` | Checked input, the row the command is about, the caller, and the time of the request |
 | `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
+| `ctx.files` | `read` gives the content of a file in the input or on a row the command may read, and `create` stores one that the handler made, for a command that writes a file field |
 | `ctx.emit`, `ctx.fail`, `ctx.ports` | Only the events, errors and ports the command declares |
 
 `find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. `count` and `sum` take the same. The comparisons are `gt`, `gte`, `lt`, `lte`, `in` and `not`, as the type of the field allows: an enum has no order, and `not` takes a value, a list or `null`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
@@ -166,7 +167,7 @@ const page = await web.view("project.list", { sort_by: [{ field: "name", dir: "a
 | `t.option(set, key)` | Adds an option to a choice set, and gives its id |
 | `t.events()` | The events that commands have emitted, in order |
 
-In a handler, a file is the id that an upload answered with. On a row it is `{ id, filename, content_type, size }`.
+In a handler, a file is the id that an upload answered with. On a row it is `{ id, filename, content_type, size }`, and `ctx.files.read(...)` gives its content. A port gets `files` as its second argument, for the files that its input names.
 
 ## The apps
 

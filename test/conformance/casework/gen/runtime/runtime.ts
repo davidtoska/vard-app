@@ -37,7 +37,8 @@ export interface RuntimeOptions {
   doc: Doc;
   db: DatabaseSync;
   handlers: Record<string, (ctx: any) => unknown>;
-  ports?: Record<string, Record<string, (input: any) => unknown>>;
+  /** What the commands call outside. A method gets its input, and a reader of the files in it. */
+  ports?: Record<string, Record<string, (input: any, files: any) => unknown>>;
   log?: (entry: LogEntry) => void;
   /** Called after the transaction, at least once per event. Throw to get the event again. */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
@@ -52,7 +53,7 @@ type Row = Record<string, any>;
 type Params = Record<string, any>;
 
 export interface Runtime extends RuntimeOptions {
-  ports: Record<string, Record<string, (input: any) => unknown>>;
+  ports: Record<string, Record<string, (input: any, files: any) => unknown>>;
   log: (entry: LogEntry) => void;
   now: () => string;
   all(sql: string, params?: Params): Row[];
