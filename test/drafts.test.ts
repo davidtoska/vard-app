@@ -1,0 +1,255 @@
+// The drafts of handlers and tests, from a service with the rules that real apps have. Where the
+// document says everything, the draft of the test passes as it is written, so the test here runs
+// them without the mark that lets them fail.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  allow,
+  choiceSet,
+  command,
+  compile,
+  defineService,
+  e,
+  entity,
+  enumType,
+  f,
+  forbid,
+  hasMany,
+  write,
+} from "vard-spec";
+import { writeApp } from "../src/cli.ts";
+import { generate, handlerPath, testPath } from "../src/generate.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+const UserRole = enumType("UserRole", ["tenant", "manager", "owner"]);
+const Status = enumType("Status", ["open", "closed"]);
+const tag = choiceSet("tag", { managed_by_roles: ["owner"] });
+const staff = allow.role("manager", "owner");
+
+const User = entity("User", {
+  fields: {
+    name: f.string(),
+    email: f.email().unique(),
+    role: f.enum(UserRole).default("tenant"),
+    leader_id: f.ref("User").nullable(),
+  },
+  visibility: { row: allow.authenticated(), open: ["name"] },
+});
+const Property = entity("Property", {
+  fields: {
+    name: f.string(),
+    manager_id: f.ref("User").nullable(),
+    closed: f.bool().default(true),
+  },
+  relations: { members: hasMany("Member", "property_id") },
+  visibility: {
+    row: allow.any(allow.role("owner"), allow.owner("manager_id")),
+    open: ["name"],
+  },
+});
+const Member = entity("Member", {
+  fields: { property_id: f.ref(Property), user_id: f.ref("User"), active: f.bool().default(false) },
+  visibility: { row: allow.authenticated(), open: [] },
+});
+const Unit = entity("Unit", {
+  fields: { property_id: f.ref(Property).nullable(), number: f.string() },
+  visibility: { row: allow.authenticated(), open: ["number"] },
+});
+const Case = entity("Case", {
+  fields: {
+    unit_id: f.ref(Unit),
+    title: f.string(),
+    status: f.enum(Status).default("closed"),
+    handler_id: f.ref("User").nullable(),
+  },
+  visibility: {
+    // Through two relations, as in an app where a manager sees the cases of their properties.
+    row: allow.any(
+      allow.owner(),
+      allow.all(
+        allow.role("manager"),
+        allow.where(
+          e.exists("row.unit.property", "p", (p) =>
+            e.and(e.eq(p.manager_id, "actor.id"), e.eq(p.closed, false)),
+          ),
+        ),
+      ),
+    ),
+    open: ["version", "title"],
+  },
+});
+const Ticket = entity("Ticket", {
+  fields: { code: f.string().length(16, 16).unique(), used: f.bool().default(false) },
+  visibility: { row: allow.authenticated(), open: ["used"] },
+});
+const Label = entity("Label", {
+  fields: { ticket_id: f.ref(Ticket), tag_id: f.choice(tag) },
+  visibility: { row: allow.authenticated(), open: [] },
+});
+const MenuPlan = entity("MenuPlan", {
+  fields: { title: f.string(), starts_on: f.date() },
+  visibility: { row: allow.authenticated(), open: ["title"] },
+});
+
+const viaProperty = (path: "target.unit.property") =>
+  allow.where(e.exists(path, "p", (p) => e.eq("actor.id", p.manager_id)));
+
+const doc = compile(
+  defineService({
+    service: { id: "drafts", name: "Drafts", version: "0.1.0" },
+    clients: { web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true } },
+    roles: ["tenant", "manager", "owner"],
+    types: [UserRole, Status],
+    choice_sets: [tag],
+    entities: [User, Property, Member, Unit, Case, Ticket, Label, MenuPlan],
+    views: [],
+    commands: [
+      // The manager of the property of the unit of the case.
+      command("case.rename", {
+        access: {
+          permit: allow.all(allow.role("manager"), viaProperty("target.unit.property")),
+          forbid: forbid.where(e.neq("target.status", "open")),
+        },
+        input: { case_id: f.ref(Case), title: f.string() },
+        target: { entity: Case, by: "case_id" },
+        writes: [write.update(Case, "title")],
+      }),
+      // Not one's own: the row is made by someone else.
+      command("case.approve", {
+        access: { permit: staff, forbid: forbid.owner() },
+        input: { case_id: f.ref(Case), status: f.enum(Status) },
+        target: { entity: Case, by: "case_id" },
+        writes: [write.update(Case, "status")],
+      }),
+      // The same, with a field that can be empty: an empty one refuses too.
+      command("case.close", {
+        access: { permit: allow.role("manager"), forbid: forbid.owner("handler_id") },
+        input: { case_id: f.ref(Case), status: f.enum(Status) },
+        target: { entity: Case, by: "case_id", allow_hidden: true },
+        writes: [write.update(Case, "status")],
+      }),
+      // One who is an active member, which is a row of its own.
+      command("property.rename", {
+        access: allow.where(
+          e.exists("target.members", "m", (m) =>
+            e.and(e.eq(m.user_id, "actor.id"), e.eq(m.active, true)),
+          ),
+        ),
+        input: { property_id: f.ref(Property), name: f.string() },
+        target: { entity: Property, by: "property_id" },
+        writes: [write.update(Property, "name")],
+      }),
+      // The one who leads the user, who is then not the user.
+      command("user.rename", {
+        access: allow.owner("leader_id"),
+        input: { user_id: f.ref(User), name: f.string() },
+        target: { entity: User, by: "user_id" },
+        writes: [write.update(User, "name")],
+      }),
+      command("user.promote", {
+        access: { permit: allow.role("owner"), forbid: forbid.self() },
+        input: { user_id: f.ref(User), role: f.enum(UserRole) },
+        target: { entity: User, by: "user_id" },
+        writes: [write.update(User, "role")],
+      }),
+      command("ticket.checkIn", {
+        access: staff,
+        input: { code: f.string(), used: f.bool() },
+        target: { entity: Ticket, by: "code", field: "code" },
+        writes: [write.update(Ticket, "used")],
+      }),
+      command("ticket.setTags", {
+        access: staff,
+        input: { ticket_id: f.ref(Ticket), tag_ids: f.choice(tag).array() },
+        target: { entity: Ticket, by: "ticket_id" },
+        writes: [write.create(Label, "ticket_id", "tag_id")],
+      }),
+      command("plan.create", {
+        access: staff,
+        input: { title: f.string(), starts_on: f.date() },
+        output: { plan_id: f.uuid() },
+        writes: [write.create(MenuPlan, "title", "starts_on")],
+      }),
+      // The id of something else, which nothing in the command gives.
+      command("plan.copy", {
+        access: staff,
+        input: { title: f.string(), starts_on: f.date() },
+        output: { ticket_id: f.uuid() },
+        writes: [write.create(MenuPlan, "title", "starts_on")],
+      }),
+    ],
+  }),
+);
+
+test("a plain create is a whole handler, also when its output has a name of its own", () => {
+  const { once } = generate(doc);
+  const create = once[handlerPath("plan.create")]!;
+  assert.match(create, /const menuPlanRow = ctx\.tx\.MenuPlan\.create\(/);
+  assert.match(create, /return \{\n {4}plan_id: menuPlanRow\.id,\n/);
+  // The name of another entity is never taken for the one that is made.
+  assert.match(
+    once[handlerPath("plan.copy")]!,
+    /nothing says where the output ticket_id comes from/,
+  );
+});
+
+test("the draft of a test reads the rules, the target and the options of its command", () => {
+  const { alongside } = generate(doc, { scaffold: true });
+  const draft = (name: string) => alongside[testPath(name)]!.text;
+  const rename = draft("case.rename");
+  assert.match(rename, /t\.seed\("User", \{[^}]*role: "manager",/);
+  assert.match(rename, /t\.seed\("Property", \{[^}]*manager_id: userRow\.id,/);
+  assert.match(rename, /t\.seed\("Unit", \{[^}]*property_id: propertyRow\.id,/);
+  assert.match(rename, /t\.seed\("Case", \{[^}]*status: "open",/);
+  assert.match(rename, /role: "manager", client: "web"/);
+  assert.match(draft("case.approve"), /t\.seed\("Case", \{[^}]*created_by_id: otherUserRow\.id,/);
+  assert.match(draft("case.close"), /t\.seed\("Case", \{[^}]*handler_id: otherUserRow\.id,/);
+  assert.match(draft("ticket.checkIn"), /\n {6}code: ticketRow\.code,\n/);
+  assert.match(draft("ticket.setTags"), /\n {6}tag_ids: \[tagOption\],\n/);
+  // A rule that is not read is said, and only then.
+  assert.doesNotMatch(rename, /could not be read in full/);
+  const unread = structuredClone(doc);
+  unread.commands["case.rename"]!.access.forbid = [
+    { op: "lt", left: { var: "target.created_at" }, right: { var: "request.now" } },
+  ];
+  assert.match(
+    generate(unread, { scaffold: true }).alongside[testPath("case.rename")]!.text,
+    /could not be read in full/,
+  );
+});
+
+test("the drafts compile, and pass as they are when the document says everything", () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  try {
+    writeApp(out, generate(doc, { scaffold: true }));
+    const tsc = spawnSync(
+      process.execPath,
+      [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
+      { encoding: "utf8" },
+    );
+    assert.equal(tsc.status, 0, tsc.stdout);
+
+    const files = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    for (const file of files) {
+      writeFileSync(file, readFileSync(file, "utf8").replace(/\{ todo: "[^"]*" \}, /, ""));
+    }
+    const run = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...files],
+      { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+    );
+    const passed = [...run.stdout.matchAll(/^ok \d+ - (\w+\.\w+)$/gm)].map(([, name]) => name);
+    // Two have handlers that are not written, since nothing says what they do.
+    const unfinished = ["plan.copy", "ticket.setTags"];
+    const finished = Object.keys(doc.commands).filter((name) => !unfinished.includes(name));
+    assert.deepEqual(passed.sort(), finished.sort(), run.stdout);
+  } finally {
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
