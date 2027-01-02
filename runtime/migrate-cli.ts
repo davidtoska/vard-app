@@ -345,7 +345,13 @@ function status(file: string, doc: Doc, options: MigrateOptions): number {
         const done = onCopy(file, undefined, (copy) =>
           migrateDatabase(copy, doc, { ...options, backup: false, copyOf: file }),
         );
-        console.log(said(file, done, "The server starts, and first does this, after a backup:"));
+        console.log(
+          said(
+            file,
+            done,
+            "The server starts, and first does this, with a backup if a table changes:",
+          ),
+        );
       } catch (err) {
         if (!(err instanceof DatabaseRefused)) throw err;
         console.log(`The server does not start on it:\n${err.message}`);

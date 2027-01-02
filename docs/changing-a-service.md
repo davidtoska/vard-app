@@ -155,7 +155,7 @@ An app made with vard-app 0.1.2 or older has a database without a record.
 2. While the old server runs, with `DATABASE` set to its file: `node gen/migrate.ts --status`. It says whether the new server will start, and names rows that break a rule.
 3. **Stop the old server**, deploy, and start the new one. It compares the tables with the service, writes a record, and goes on. Never let an old server run beside a new one: it does not notice that the database has changed.
 
-Nothing in `src/main.ts` has to change. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
+Nothing in `src/main.ts` has to change. One thing is worth adding there: let `/health` answer `503` when `vard.databaseFits()` is false, as in a new app, so that what watches the server starts it again. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
 
 If the service has changed since it was last deployed, say what is in use first:
 

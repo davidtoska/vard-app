@@ -178,7 +178,10 @@ test("a service in use is changed: released, drafted, decided, checked, tried an
 
     // Tried on a copy, which changes nothing and leaves nothing.
     const files = readdirSync(a.path("data"));
-    fine(a.migrate("--try"), /On a copy of data\/[\s\S]*\n {2}0001-note-priority: 1 row changed/);
+    fine(
+      a.migrate("--try"),
+      /On a copy of data\/[\s\S]*\n {2}0001-note-priority: 1 change to rows/,
+    );
     assert.deepEqual(readdirSync(a.path("data")).sort(), files.sort());
     no(a.migrate(), /0001-note-priority is not released, so it can still change/);
 
@@ -195,7 +198,7 @@ test("a service in use is changed: released, drafted, decided, checked, tried an
     assert.doesNotMatch(server.text, /at migrateDatabase/);
     fine(
       a.migrate(),
-      /is now generation 2, release 2\.[\s\S]*\n {2}0001-note-priority: 1 row changed[\s\S]*Backup of what it was: data\//,
+      /is now generation 2, release 2\.[\s\S]*\n {2}0001-note-priority: 1 change to rows[\s\S]*Backup of what it was: data\//,
     );
     fine(a.migrate(), /There is nothing to do/);
     const second = db();

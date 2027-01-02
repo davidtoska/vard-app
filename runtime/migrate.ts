@@ -450,7 +450,9 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     watch(db, tables, kept);
     const changes = runMigration(c, running, tables);
     stopWatching(db, tables);
-    c.lines.push(`${running.file.name}: ${rows(changes)} changed`);
+    c.lines.push(
+      `${running.file.name}: ${changes} ${changes === 1 ? "change" : "changes"} to rows`,
+    );
     c.changed = true;
   }
 
