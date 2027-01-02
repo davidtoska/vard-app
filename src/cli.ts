@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 // The vard-app command: from a service and its screens to an application.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { schemaDrift } from "../runtime/schema.ts";
@@ -120,8 +128,30 @@ export function writeApp(out: string, files: Generated): { written: string[]; cr
 }
 
 /**
+ * The code that a handler runs: its own, and that of the files of the app it imports, such as
+ * those in src/lib, without the lines that are comments. Nothing in gen/ is the app's own, and
+ * a type that is imported runs nothing.
+ */
+function codeOf(file: string, gen: string, seen = new Set<string>()): string {
+  if (seen.has(file) || file.startsWith(gen + sep) || !existsSync(file)) return "";
+  if (!statSync(file).isFile()) return "";
+  seen.add(file);
+  const code = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("//"))
+    .join("\n");
+  const imported = code.matchAll(
+    /\b(?:(?:import|export)\s+(?!type\b)(?:[\w*{][^;"']*?\bfrom\s*)?|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g,
+  );
+  return [
+    code,
+    ...[...imported].map(([, path]) => codeOf(resolve(dirname(file), path!), gen, seen)),
+  ].join("\n");
+}
+
+/**
  * Where a handler no longer fits its command: the list at its top, and errors, events and ports
- * that the command declares and the handler never names. The file is not the generator's, so it
+ * that the command declares and neither the handler nor what it imports names. The file is not the generator's, so it
  * is only told.
  */
 export function handlerNotes(out: string, doc: Record<string, any>): string[] {
@@ -142,7 +172,7 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
         `${path}: the list at its top is of ${name} as it was. The command now ${now.join("; ") || "declares nothing"}. Check the handler, and change the list.`,
       );
     }
-    const code = lines.filter((line) => !line.trimStart().startsWith("//")).join("\n");
+    const code = codeOf(join(out, path), join(out, "gen"));
     const unused = (kind: string, names: string[]) => {
       for (const item of names) {
         if (!code.includes(item)) {

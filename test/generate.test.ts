@@ -190,6 +190,55 @@ test("a handler that no longer fits its command is told, and one that does is no
   }
 });
 
+test("what a handler raises through a file it imports is used, and what no file names is not", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    writeApp(out, generate(taskhub, { scaffold: true }));
+    const write = (path: string, text: string) => {
+      mkdirSync(join(out, path, ".."), { recursive: true });
+      writeFileSync(join(out, path), text);
+    };
+    const notes = () => handlerNotes(out, taskhub).filter((n) => n.startsWith("task.create "));
+    // The error is raised two files away, and the event in the second of them. The files import
+    // each other, which must not go on for ever.
+    write(
+      "src/handlers/task/create.ts",
+      `import type { TaskCreateHandler } from "../../../gen/types.ts";
+import {
+  addTask,
+} from "../../lib/tasks.ts";
+export const handler: TaskCreateHandler = (ctx) => addTask(ctx);
+`,
+    );
+    write(
+      "src/lib/tasks.ts",
+      `export * from './people.ts';
+export const addTask = (ctx: any) => ctx.emit("TaskCreated", {});
+`,
+    );
+    write(
+      "src/lib/people.ts",
+      `import "./tasks.ts";
+export const assignee = (ctx: any) => ctx.fail("AssigneeNotFound", "There is no such person.");
+`,
+    );
+    assert.deepEqual(notes(), []);
+
+    // A comment raises nothing, and neither does a type, or the types in gen/ that name them all.
+    write("src/lib/people.ts", `// ctx.fail("AssigneeNotFound")\nexport const nobody = 1;\n`);
+    assert.equal(notes().length, 1);
+    assert.match(notes()[0]!, /declares the error AssigneeNotFound, and .* never uses it/);
+    write("src/lib/codes.ts", `export type Code = "AssigneeNotFound";\n`);
+    write(
+      "src/lib/people.ts",
+      `import type { Code } from "./codes.ts";\nimport { handlers } from "../../gen/types.ts";\n`,
+    );
+    assert.equal(notes().length, 1);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
 test("a handler that no command uses is found, and other files are left alone", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
