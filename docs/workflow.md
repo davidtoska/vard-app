@@ -64,7 +64,7 @@ my-app/
     lib/                     code that several handlers share, when there is any
     auth.ts                  who is calling: signing in
     main.ts                  the server: the port, the database, the first user, events
-    ports.ts                 what the commands call outside the service, when it has ports
+    ports.ts                 what the commands call outside the service, when it has ports: after an event, when it is slow
   test/                   4  tests of the commands, and of who sees what
   interface.vard-ui.ts    5  the screens
   web/

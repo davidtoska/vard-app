@@ -43,6 +43,16 @@ On 1 January 2027 three agents each got one task and only the documentation of t
 - The guide of vard-ui-spec now says what a needed param, a relation to many, a `detail`, `options` with params and an id given by hand mean, and that `service.ts` has names and no types.
 - The README here said that nothing generates screens, left out most of the test tools, and did not say how an app that exists gets its screens shown.
 
+## Twenty apps from the guide of an app
+
+On 1 and 2 January 2027 twenty apps were built from `AGENTS.md` alone. What they lacked in a handler, and what was done:
+
+- **Ranges, days and parts of an amount** were written by each app, in its own way and with its own mistakes around midnight and rounding. **Fixed**: comparisons in `find`, `count` and `sum`, `dates`, and `div`, `percent`, `part` and `split` of `decimal`.
+- **The content of a file** could not be reached from a handler or a port. **Fixed**: `ctx.files`, which reaches as far as the command does.
+- **Nothing could happen by itself**, and "call the port last" did not fit a port whose answer must be stored. **Fixed** with one idea for both: a command with `clients: []` is the application's own. No request reaches it, `vard.schedule` runs it at a time, and `vard.run` after an event. A command that people may run is refused there, so that no rule is gone around.
+- **The guide was silent where a guess fails without an error**: a hidden field that is missing, a `where` over a hidden field, an enum sorted as a text. **Fixed**: each is in "Easy to guess wrong", and `test/guide.test.ts` holds the runtime to it.
+- **Texts for developers were shown in forms.** **Fixed** for the service, in English. An interface in another language still shows them in English: **open**.
+
 ## The formats
 
 ### vard/1 could not say
@@ -53,11 +63,11 @@ On 1 January 2027 three agents each got one task and only the documentation of t
 | Input with lines, such as an order | Nordvik ERP | `json`, checked by hand, without errors for each field. **Open**, in the changelog of vard-format |
 | More than one role for a caller | Nordvik ERP | **Open**, in the changelog |
 | A default order for a view | Nordvik ERP | Rows come by `id`. **Open**, in the changelog |
-| A date compared with now | vetclinic, library | `TYPE_MISMATCH Compares date with timestamp`. The client sends the date as a param. **Open** |
+| A date compared with now | vetclinic, library | `TYPE_MISMATCH Compares date with timestamp`. The client sends the date as a param, or the row stores the moment when it is too late, which `dates` in `gen/runtime` works out. **Open** |
 | Sorting by a field of a related row | vetclinic | **Open** |
 | Sums and computed fields in views | Nordvik ERP | **Open** |
 | A claim of the caller, such as the active organisation | fieldops, helpdesk | A membership entity and `exists` in every policy. Can wait until 1.1 |
-| Time with arithmetic, such as "within seven days" | helpdesk | The handler stores the time limit as a field. **Open** |
+| Time with arithmetic, such as "within seven days" | helpdesk | The handler stores the time limit as a field, and a command that `vard.schedule` runs acts on it. **Open** |
 | A rule over several rows, such as "at most five loans" | library, helpdesk | An invariant cannot use `exists`, so it is code in the handler with an error of its own. **Open** |
 | Which status may follow which | library, helpdesk, vetclinic | A `forbid` for each command, and the rest in the handler. **Open** |
 | A role for a client that is not a person | library | The kiosk carries the role `member`. Nothing says that it must have one. **Open** |

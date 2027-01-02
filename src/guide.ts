@@ -150,7 +150,20 @@ vard.schedule([
 | A caller who may not see a row is told \`Forbidden\` | To them the row is not there: \`NotFound\`. \`Forbidden\` is for one who sees the row, and may not run the command |
 | Access is checked first | Validation is: wrong input is \`ValidationError\`, also from one who may not run the command |
 | A command is open to every client | Only to the clients that are \`default_exposed\`, unless it lists \`clients\` |
-| \`exists\` over a relation means "when I may see that row" | It reads stored rows, without rules. Write the rule of the other row again |
+| A field the caller may not read comes as \`null\` | It is missing from the row: \`undefined\`, and its type is optional. \`null\` is a value that is empty. So test with \`assert.equal("salary" in row, false)\` |
+| The \`where\` of a view reads every row, as \`visibility\` does | It reads only what the caller may see. A condition on a field hidden from them is never true, and the list is empty without a word: a list for managers over \`person.manager_id\` needs \`manager_id\` to be readable for the manager |
+| \`exists\` over a relation means "when I may see that row" | In \`visibility\` and \`access\` it reads stored rows, without rules. Write the rule of the other row again |
+| \`forbid\` can say why | It answers \`Forbidden\` with one fixed text. When the user should know the reason, such as an invoice that is issued, declare an error on the command, check it in the handler and \`return ctx.fail("InvoiceIssued", "The invoice is issued, and cannot be changed.")\` |
+| A condition can ask for today | There is \`request.now\`, a moment, and no date of today. Store the moment when it is too late as a timestamp, \`dates.startOf(dates.addDays(due_on, 1), zone)\`, and compare that. A status that changes with the day is set by a command that runs at a time |
+| \`sort_by: [{ field: "name" }]\` sorts a view | A request must say \`dir\` too: \`"asc"\` or \`"desc"\`. In \`find\` of a handler it may be left out |
+| An enum is sorted in the order it is declared | It is sorted as the text it is: critical, high, low, medium. Store a number beside it, and sort by that |
+| A view can be sorted by a field of a related row | Only by fields of its own entity. Keep a copy of the name on the row, and write it in every command that changes it |
+| A field of an entity can be a list | Only an input can. Make an entity with a row for each value, and replace the rows in the handler |
+| A view can add up | It has no sums. Store the total on the row, and work it out in one function in \`src/lib/\` that every command calls that changes a line |
+| An option of a choice set can have properties | It has a label, a color and an order. When it must carry more, such as whether an absence counts, make it an entity. \`vard.system\` does not reach options either: a person with a role in \`managed_by_roles\` makes them through \`/api/options\`, and \`t.option\` in a test |
+| The service can refuse two rows that overlap | No rule looks at other rows, except \`unique\`. Ask with \`ctx.tx.<Entity>.count\` and a range, in one function in \`src/lib/\` that every command calls that could make an overlap. Commands run one at a time, so nothing comes between |
+| \`.pattern("[A-Z]{3}")\` finds it anywhere in the text | It must match the whole text. Say how it is written with \`.describe("Such as BLT-0042.")\` on the input: the user is told that when it does not fit |
+| \`f.decimal(2).default("0")\` | A default has all its decimals: \`"0.00"\`. \`min\` and \`max\` need not |
 | \`update(id, { field: undefined })\` empties the field | \`undefined\` leaves it as it is. \`null\` empties it |
 | \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
 | A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies, divides and compares. \`percent\` is for VAT, \`part\` for 17 of 31 days and \`split\` for parts that must add up, each rounded once and the way you say: \`decimal.percent(net, "25", 2, "half_up")\` |
