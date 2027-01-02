@@ -114,6 +114,15 @@ const Seat = entity("Seat", {
   visibility: { row: allow.authenticated(), open: [] },
 });
 
+const Slot = entity("Slot", {
+  fields: { starts_at: f.timestamp(), ends_at: f.timestamp(), closes_at: f.timestamp().nullable() },
+  invariants: {
+    ends_after: e.gt("row.ends_at", "row.starts_at"),
+    closes_after: e.gt("row.closes_at", "row.ends_at"),
+  },
+  visibility: { row: allow.authenticated(), open: [] },
+});
+
 const viaProperty = (path: "target.unit.property") =>
   allow.where(e.exists(path, "p", (p) => e.eq("actor.id", p.manager_id)));
 
@@ -124,7 +133,7 @@ const doc = compile(
     roles: ["tenant", "manager", "owner"],
     types: [UserRole, Status],
     choice_sets: [tag],
-    entities: [User, Property, Member, Unit, Case, Ticket, Label, MenuPlan, Booking, Seat],
+    entities: [User, Property, Member, Unit, Case, Ticket, Label, MenuPlan, Booking, Seat, Slot],
     views: [],
     commands: [
       // The manager of the property of the unit of the case.
@@ -231,6 +240,26 @@ const doc = compile(
         },
         writes: [write.update(Booking, "status")],
       }),
+      // An invariant that compares two inputs, and one input with what is stored.
+      command("slot.create", {
+        access: staff,
+        input: { starts_at: f.timestamp(), ends_at: f.timestamp() },
+        output: { slot_id: f.uuid() },
+        writes: [write.create(Slot, "starts_at", "ends_at")],
+      }),
+      command("slot.extend", {
+        access: staff,
+        input: { slot_id: f.ref(Slot), ends_at: f.timestamp(), closes_at: f.timestamp() },
+        target: { entity: Slot, by: "slot_id" },
+        writes: [write.update(Slot, "ends_at", "closes_at")],
+      }),
+      // One output that is known, and one that is not.
+      command("plan.count", {
+        access: staff,
+        input: { title: f.string(), starts_on: f.date() },
+        output: { total: f.int(), plan_id: f.uuid() },
+        writes: [write.create(MenuPlan, "title", "starts_on")],
+      }),
       // The id of something else, which nothing in the command gives.
       command("plan.copy", {
         access: staff,
@@ -251,6 +280,19 @@ test("a plain create is a whole handler, also when its output has a name of its 
   assert.match(
     once[handlerPath("plan.copy")]!,
     /nothing says where the output ticket_id comes from/,
+  );
+});
+
+test("an output that nothing gives leaves the rest of the handler as it was worked out", () => {
+  const draft = handlerDraft(doc, "plan.count");
+  assert.match(draft, /\n {2}const menuPlanRow = ctx\.tx\.MenuPlan\.create\(\{\n {4}title: ctx/);
+  // Only the output that is not known is named, and the one that is has its value.
+  assert.match(draft, /nothing says where the output total comes from\./);
+  assert.match(draft, /\/\/ {3}total: \.\.\.,\n {2}\/\/ {3}plan_id: menuPlanRow\.id,\n/);
+  // It cannot be taken for a handler that is done: "vard-app production" looks for these words.
+  assert.match(
+    draft,
+    /\n {2}throw new Error\("The output total of plan\.count is not written yet\."\);/,
   );
 });
 
@@ -322,8 +364,8 @@ test("the drafts compile, and pass as they are when the document says everything
       { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
     );
     const passed = [...run.stdout.matchAll(/^ok \d+ - (\w+\.\w+)$/gm)].map(([, name]) => name);
-    // Two have handlers that are not written, since nothing says what they do.
-    const unfinished = ["plan.copy", "ticket.setTags"];
+    // Three have handlers that are not finished, since nothing says what they do.
+    const unfinished = ["plan.copy", "plan.count", "ticket.setTags"];
     const finished = Object.keys(doc.commands).filter((name) => !unfinished.includes(name));
     assert.deepEqual(passed.sort(), finished.sort(), run.stdout);
   } finally {

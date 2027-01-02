@@ -42,15 +42,117 @@ An app uses npm, which comes with Node.js. npm builds a package from GitHub with
 
 `vard-app new` writes a small app that is whole: the four places that are written, already written once, for notes that belong to the one who wrote them. The first round of the eight steps is done, and every later round starts from something that runs. `AGENTS.md` is the guide of the app, for the person or the AI that writes it. Then, for each part of your own app:
 
-1. Write the service in `service.vard.ts`. This is step 1.
-2. `npm run gen`. It writes `vard.json`, `service.ts` and `gen/`, and a draft of each new handler with a first test: steps 2 and 3.
-3. Write the handlers in `src/handlers/`, and the tests in `test/`. This is step 4. `npm run check`.
-4. Write the screens in `interface.vard-ui.ts`, with the names in `service.ts`. This is step 5.
-5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`: steps 6 and 7.
-6. Change the look in `web/styles.css`. This is step 8.
-7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md).
+- **Step 1:** write the service in `service.vard.ts`.
+- **Steps 2 and 3:** `npm run gen`. It writes `vard.json`, `service.ts` and `gen/`, and a draft of each new handler with a first test.
+- **Step 4:** write the handlers in `src/handlers/`, and the tests in `test/`. Then `npm run check`.
+- **Step 5:** write the screens in `interface.vard-ui.ts`, with the names in `service.ts`.
+- **Steps 6 and 7:** `npm run gen`. It writes `vard-ui.json` and `gen/ui/`.
+- **Step 8:** change the look in `web/styles.css`.
+
+Then `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md). Without a browser, `AGENTS.md` says what can be checked all the same, and what a person must then look at.
 
 `vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore`, `AGENTS.md` and `vard-review.json`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
+
+## The two languages
+
+Steps 1 and 5 are where most of an app is written, each in a language of its own. This is the smallest app that is whole: what each user has to do, seen by nobody else. Everything else in it is generated, the handler too.
+
+**Step 1**, `service.vard.ts`. The language is in `node_modules/vard-spec/docs/guide.md`:
+
+```ts
+import { allow, command, defineService, entity, f, view, write } from "vard-spec";
+
+const Task = entity("Task", {
+  fields: { title: f.string().length(1, 120), done: f.bool().default(false) },
+  visibility: { row: allow.owner(), open: ["version", "title", "done"] },
+});
+
+export default defineService({
+  service: { id: "tasks", name: "Tasks", version: "0.1.0" },
+  clients: {
+    web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+  },
+  roles: ["member"],
+  entities: [Task],
+  views: [
+    view("task.list", {
+      from: Task,
+      fields: ["id", "version", "title", "done"],
+      sort_by: ["title"],
+    }),
+  ],
+  commands: [
+    command("task.create", {
+      access: allow.authenticated(),
+      input: { title: Task.fields.title },
+      output: { task_id: f.uuid() },
+      writes: [write.create(Task, "title")],
+    }),
+    command("task.setDone", {
+      access: allow.owner(),
+      input: { task_id: f.ref(Task), done: f.bool() },
+      target: { entity: Task, by: "task_id", check_version: true },
+      writes: [write.update(Task, "done")],
+    }),
+  ],
+});
+```
+
+**Step 4**, `test/task.test.ts`:
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createTestApp, ok } from "../gen/testing.ts";
+
+test("a task is seen only by the one who made it", async () => {
+  const t = createTestApp();
+  const person = (name: string) => {
+    const user = t.seed("User", { name, email: `${name}@example.com` });
+    return t.as({ id: user.id, role: "member", client: "web" });
+  };
+  const [ada, bo] = [person("ada"), person("bo")];
+  ok(await ada.command("task.create", { title: "Buy milk" }));
+  assert.equal(ok(await ada.view("task.list")).items[0]?.title, "Buy milk");
+  assert.deepEqual(ok(await bo.view("task.list")).items, []);
+  t.close();
+});
+```
+
+**Step 5**, `interface.vard-ui.ts`, after `npm run gen` has written `service.ts`. The language is in `node_modules/vard-ui-spec/docs/guide.md`:
+
+```ts
+import { field, fixed, group, interfaceFor, screen } from "vard-ui-spec";
+import { type Service, service } from "./service.ts";
+
+const ui = interfaceFor<Service>(service);
+
+export default ui.define({
+  interface: { id: "tasks_web", name: "Tasks", version: "0.1.0" },
+  client: "web",
+  screens: [
+    screen("tasks", {
+      title: "Tasks",
+      show: group([
+        ui.list("task.list", {
+          columns: ["title", "done"],
+          rowActions: [
+            ui.action("task.setDone", {
+              label: "Done",
+              values: {
+                task_id: field("id"),
+                expected_version: field("version"),
+                done: fixed(true),
+              },
+            }),
+          ],
+        }),
+        ui.form("task.create", { title: "New task", fields: ["title"] }),
+      ]),
+    }),
+  ],
+});
+```
 
 ## The files of an app
 
@@ -138,11 +240,13 @@ What `vard-app gen` runs, for the one who works on the tool:
 | Step | Command |
 |---|---|
 | 2 | `vard build service.vard.ts` to a file aside, which becomes `vard.json` when the generator takes it, and then `vard-review.json` |
-| 3 | `vard-ui types vard.json --out service.ts`, with `--client web` when the service has a client of that name |
+| 3 | `vard-ui types vard.json --out service.ts`, with `--client` and the client that the screens are: `web`, or the only one that people sign in through |
 | 6 | `vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json`, when there is an interface |
 | 3 | `vard-app generate vard.json`, without the screens, when there is an interface |
 | 6 | as above |
 | 3 and 7 | `vard-app generate vard.json`, with `--ui vard-ui.json` when there is an interface |
+
+With two such clients and none called `web`, `service.ts` has the names of both. Which one the screens are is first said in step 5, and a step reads nothing of a later one. Step 6 then refuses what the client of the interface may not use.
 
 Step 3 is done before step 6, so that it never waits for a later step: when the screens no longer fit the service, `gen` fails at step 6, and the service is generated all the same. Handlers and tests can then be written and run against the service as it is, and `gen/ui` is of the screens as they were until the interface is changed. `gen` says so when it happens.
 
@@ -159,7 +263,7 @@ So the loop is short:
 | By | Written every time | Written once, then yours |
 |---|---|---|
 | `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
-| `vard-app gen` | `vard.json`, `vard-review.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `review-kept.txt`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
+| `vard-app gen` | `vard.json`, `vard-review.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `review-kept.txt`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts`. A view gets no test: one made from its rule would only say the rule again, and not whether it is the right one |
 | `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
 | `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |
 | `vard-app migration` | | `migrations/<number>-<name>.ts` with its `.json`, and `test/migration.<number>-<name>.test.ts` |

@@ -286,6 +286,33 @@ test("the guide says what a guess about totals, days and conditions gets wrong",
   says("A total can have the name of the field it sums", "NAME_COLLISION");
 });
 
+/** The steps that people write, as a text numbers them. */
+const written = (text: string) => [
+  ...new Set([...text.matchAll(/\*\*Step (\d)\b/g)].map(([, step]) => step)),
+];
+
+test("the steps have the same numbers in everything that is written about them", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.deepEqual(written(appGuide("x")), ["1", "4", "5", "8"]);
+  const start = read("docs/workflow.md").split("## The two languages")[0]!;
+  assert.deepEqual(written(start), ["1", "4", "5", "8"]);
+  const rows = [
+    ...read("README.md").matchAll(/^\| (\d) \| .*`(?:service\.vard|src\/handlers|inter|web)/gm),
+  ];
+  assert.deepEqual(
+    rows.map(([, step]) => step),
+    ["1", "4", "5", "8"],
+  );
+  // What they point to is there.
+  for (const text of [appGuide("x"), appGuide("x", true), read("README.md")]) {
+    for (const [, path] of text.matchAll(
+      /`node_modules\/(vard-(?:spec|ui-spec|format|ui-format)\/[\w./-]+\.md)`/g,
+    )) {
+      assert.ok(read(`node_modules/${path}`).length, path);
+    }
+  }
+});
+
 test("the guide has what an author needs in the order it is needed, and says it once", () => {
   const guide = appGuide("x");
   const headings = [...guide.matchAll(/^## (.*)$/gm)].map(([, heading]) => heading);
@@ -339,4 +366,86 @@ test("every event that the page on running an app names is one that the log has"
     .join("\n")
     .replace(/^\s*(\*|\/\/).*$/gm, "");
   for (const name of named) assert.ok(code.includes(`"${name}"`), name);
+});
+
+test("the guide says what a guess about what comes in and is stored gets wrong", async () => {
+  const Room = entity("Room", {
+    fields: { name: f.string(), email: f.email().unique(), extra: f.json().nullable() },
+    visibility: { row: allow.authenticated(), open: ["name"] },
+  });
+  const Visit = entity("Visit", {
+    fields: { room_id: f.ref(Room) },
+    visibility: { row: allow.authenticated(), open: [] },
+  });
+  const rooms = compile(
+    defineService({
+      service: { id: "rooms", name: "Rooms", version: "1.0.0" },
+      clients: {
+        web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+      },
+      roles: ["member"],
+      entities: [Room, Visit],
+      views: [view("room.list", { from: Room, fields: ["id"] })],
+      commands: [
+        command("room.create", {
+          access: allow.authenticated(),
+          input: { email: f.email(), more: f.json() },
+          writes: [write.create(Room, "name", "email", "extra")],
+        }),
+        command("visit.create", {
+          access: allow.authenticated(),
+          input: { room_id: f.ref(Room) },
+          writes: [write.create(Visit, "room_id")],
+        }),
+      ],
+    }),
+  );
+  let id = "";
+  const ran: string[] = [];
+  const app = createApp({
+    doc: rooms,
+    db: new DatabaseSync(":memory:"),
+    authenticate: () => ({ client: "web", id, role: "member" }),
+    handlers: {
+      "room.create": ({ tx, input }: any) => {
+        ran.push("room.create");
+        tx.Room.create({ name: "x", email: input.email, ...input.more });
+      },
+      "visit.create": ({ tx, input }: any) => {
+        ran.push("visit.create");
+        tx.Visit.create({ room_id: input.room_id });
+      },
+    },
+    log: () => {},
+  });
+  await app.system((tx) => {
+    id = tx.User.create({ name: "Anna", email: "anna@example.com" }).id;
+  });
+  const run = async (command: string, body: unknown) => {
+    const headers = { "content-type": "application/json" };
+    const bytes = Buffer.from(JSON.stringify(body));
+    const path = `/commands/${command}`;
+    const answer = await app.call({ method: "POST", path, headers, body: bytes });
+    return [answer.status, (answer.json as any).code];
+  };
+  assert.equal((await run("room.create", { email: "ada@example.com", more: {} }))[0], 200);
+  assert.equal((await run("room.create", { email: "Ada@example.com", more: {} }))[0], 200);
+  assert.deepEqual(await run("room.create", { email: "ada@example.com", more: {} }), [
+    409,
+    "UniqueConflict",
+  ]);
+  says("`.unique()` on an email sees", "ctx.input.email.toLowerCase()");
+
+  const nowhere = "019b0000-0000-7000-8000-000000000000";
+  assert.deepEqual(await run("visit.create", { room_id: nowhere }), [422, "ReferenceViolation"]);
+  assert.equal(ran.at(-1), "visit.create");
+  says("A reference in an input is checked", "the answer is then `ReferenceViolation`");
+
+  const more = { no_such_field: 1 };
+  assert.deepEqual(await run("room.create", { email: "b@example.com", more }), [
+    500,
+    "InternalError",
+  ]);
+  assert.equal((await run("room.create", { email: "c@example.com", more: { name: 5 } }))[0], 422);
+  says("A `json` input has the shape", "`InternalError`");
 });

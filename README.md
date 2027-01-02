@@ -27,14 +27,16 @@ The first install takes a minute or two: npm builds vard-app and two of its libr
 
 The app starts as a small one that is whole: notes that belong to the one who wrote them, with a service, handlers, tests and a screen. You change it into yours. `vard-app new --empty` starts without it.
 
-You write in four places, in this order, and run `npm run gen` after the first and the third:
+You write in four places, in this order. `npm run gen` does the four steps between, so run it after step 1 and after step 5:
 
-| | You write | In |
-|---|---|---|
-| 1 | The data, the views, the commands, and who may see and do what | `service.vard.ts` |
-| 2 | What each command does, and tests of it | `src/handlers/`, `test/` |
-| 3 | The screens | `interface.vard-ui.ts` |
-| 4 | The look | `web/styles.css` |
+| Step | You write | In | How to write it |
+|---|---|---|---|
+| 1 | The data, the views, the commands, and who may see and do what | `service.vard.ts` | [The guide to vard-spec](https://github.com/davidtoska/vard-spec/blob/main/docs/guide.md), in `node_modules/vard-spec/docs/guide.md` |
+| 4 | What each command does, and tests of it | `src/handlers/`, `test/` | [Handlers](#handlers) and [tests](#tests) below |
+| 5 | The screens | `interface.vard-ui.ts` | [The guide to vard-ui-spec](https://github.com/davidtoska/vard-ui-spec/blob/main/docs/guide.md), in `node_modules/vard-ui-spec/docs/guide.md` |
+| 8 | The look | `web/styles.css` | The values at the top of `gen/ui/lib/ui.css` |
+
+[The two languages](docs/workflow.md#the-two-languages) shows both in the smallest app that is whole.
 
 Every command of an app is a script in its `package.json`:
 
@@ -146,12 +148,12 @@ A command with `clients: []` can be reached by no request, and the application i
 | | |
 |---|---|
 | `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer. A command with `idempotency: "none"` refuses a key |
-| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`, which gets `vard` as its second argument in `src/main.ts`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
+| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`, which gets `vard` as its second argument in `src/main.ts` and in a test. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
 | `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }`, and `stop` is done when the job that runs is. In an app it belongs in `background` in `src/main.ts` |
 
 ## React client & hooks
 
-`gen/client.ts` exposes typed methods for views, commands, choice sets (`options`), file uploads/downloads (`files`), and what the caller can use (`caller`), with zero Node.js imports. `gen/react.tsx` builds on it:
+`gen/client.ts` is the client for every program that uses the service, and not only for the screens. It exposes typed methods for views, commands, choice sets (`options`), file uploads/downloads (`files`), and what the caller can use (`caller`), with zero Node.js imports. `gen/react.tsx` builds on it:
 
 - `<VardProvider client={client}>` — shares the client and automatically refetches subscribed views when a command returns them in `invalidates`.
 - `useVardView(name, request)` — loading/error state, cursor pagination (`loadMore`), and automatic invalidation.
@@ -162,6 +164,8 @@ A command with `clients: []` can be reached by no request, and the application i
 ## What the browser gets
 
 `gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values, choice sets, and which clients may use what. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
+
+`guarded` on a field is for a screen of your own: a row can come without the field, for a caller who may not read it. The generated screens do not need it, since they show what a row has. It does not say who the field is hidden from.
 
 ## User interfaces
 
@@ -208,10 +212,10 @@ The six apps that were here until 1 January 2027 are in the history: `git show 6
 
 The tests do not cover everything, and neither does this generator:
 
-- **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside. A handler that is not done within 30 seconds, with the ports it waits for, is rolled back and answered as an `InternalError`: `handlerTimeoutMs` in `createApp` sets another limit. Since the service would wait for itself, `vard.system`, `vard.run`, `vard.schedule` and `vard.call` throw inside a handler or a port: use `ctx.tx`, or do it in `onEvent`. Several processes can have the same database file on one machine. Only one of them writes at a time, and the others wait for it 10 seconds longer than `handlerTimeoutMs`, so give them all the same limit.
+- **One request at a time.** A command and its transaction run alone, and views wait for it, until they get [a connection of their own](docs/roadmap.md#next-for-the-generator). That is correct, but slow when a handler waits for something outside. A handler that is not done within 30 seconds, with the ports it waits for, is rolled back and answered as an `InternalError`: `handlerTimeoutMs` in `createApp` sets another limit. Since the service would wait for itself, `vard.system`, `vard.run`, `vard.schedule` and `vard.call` throw inside a handler or a port: use `ctx.tx`, or do it in `onEvent`. Several processes can have the same database file on one machine. Only one of them writes at a time, and the others wait for it 10 seconds longer than `handlerTimeoutMs`, so give them all the same limit.
 - **Tables follow the service, and never by a guess.** The server makes the changes that cannot lose anything, in one transaction after a backup. Everything else waits for a migration that someone wrote, and is applied with `node gen/migrate.ts`. A database that does not fit is refused at startup, unchanged, with what differs. See [changing a service that is in use](docs/changing-a-service.md).
 - **Signing in** is made for each app: accounts with a password, sessions, invitations, limits on attempts, and the screens for it. `npm run user add ada@example.com role=admin name=Ada` makes the first administrator. `src/auth.ts` only says through which client people sign in, and which roles may invite others. The role is always that of the stored `User`. [docs/signing-in.md](docs/signing-in.md) says how it works, and how to add API keys or an identity provider.
-- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. When it throws, or does not end within the 30 seconds of `startServer`, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts. A server that stops lets what runs be finished, and begins nothing new.
+- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. Without an `onEvent` they are kept, the log says `events_kept`, and all of them are sent when there is one. When it throws, or does not end within the 30 seconds of `startServer`, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts. A server that stops lets what runs be finished, and begins nothing new.
 - **An `Idempotency-Key`** is remembered for 30 days, with the answer it got. Older ones are removed when a new one is stored.
 - **Uploads** are read when the caller is known and may use the command. So `authenticate` gets the headers of an upload, and no `body`: it can ask for it with `request.read`. The whole file is then held in memory, up to its `max_bytes`, for each upload that is under way.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails, also when the time limit ends it.
@@ -223,6 +227,7 @@ The tests do not cover everything, and neither does this generator:
 pnpm install   # fetches the four packages from GitHub
 pnpm gen       # writes the services of the tests and the apps of the standard again
 pnpm check     # generated files up to date, types, lint, tests
+pnpm release:check  # whether this commit can have the tag of its version
 pnpm vard-app  # the command, from its sources: pnpm vard-app gen <folder>
 ```
 

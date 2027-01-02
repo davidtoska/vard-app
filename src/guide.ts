@@ -1,10 +1,27 @@
 // The guide that an app starts with: AGENTS.md, for the person or the AI that writes the app.
 
-export const appGuide = (name: string) => `# ${name}
+const SMALL_APP = `The app starts as a small one that runs: notes that belong to the one who wrote them, users with a role, and a real sign-in. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.`;
+const NOTHING_YET = `The app is empty: it has no service, no screens and no tests yet. Begin with \`service.vard.ts\`, and \`npm run gen\` makes the rest around it.`;
+
+const FROM_SMALL_APP = `## Changing the small app into yours
+
+- Write your entities, views and commands in \`service.vard.ts\`, and \`npm run gen\`. Each new command gets a draft of its handler and a first test, marked \`todo\`.
+- Keep the \`User\` with its \`role\`, and \`user.create\` and \`user.setRole\`: signing in needs to know the role. A new role goes in \`UserRole\` and in \`roles\`.
+- Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
+- \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.`;
+const FROM_NOTHING = `## Starting from nothing
+
+- The smallest whole app, a service with its screen and its test, is in "The two languages" in \`node_modules/vard-app/docs/workflow.md\`. Write those three files, run \`npm run gen\` and \`npm run check\`, and change them into yours.
+- Each new command gets a draft of its handler and a first test, marked \`todo\`.
+- An app with more than one role needs a \`role\` on its \`User\`, an enum with the roles of the service, and a command that only the highest role may run to set it: signing in reads it there.
+- \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.`;
+
+/** `empty`: the app was made with "vard-app new --empty", and has none of the small app. */
+export const appGuide = (name: string, empty = false) => `# ${name}
 
 An application made with [vard-app](https://github.com/davidtoska/vard-app): a Node.js server on SQLite, and screens in React. You write in four places, and a command makes everything else.
 
-The app starts as a small one that runs: notes that belong to the one who wrote them, users with a role, and a real sign-in. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
+${empty ? NOTHING_YET : SMALL_APP}
 
 ## The commands
 
@@ -35,7 +52,7 @@ Every command is a script in \`package.json\`.
 
 \`\`\`
 service.vard.ts            1  the data, the views, the commands, and who may see and do what
-src/handlers/<group>/      4  what each command does: note.create is in src/handlers/note/create.ts
+src/handlers/<group>/      4  what each command does: ${empty ? "task.create is in src/handlers/task/create.ts" : "note.create is in src/handlers/note/create.ts"}
 test/                      4  tests of the commands and of who sees what
 interface.vard-ui.ts       5  the screens
 web/styles.css             8  the look
@@ -58,27 +75,46 @@ The numbers are the steps you write, in the order you write them. \`npm run gen\
 
 ## The order
 
-1. **The service**, \`service.vard.ts\`. Then \`npm run gen\`.
-2. **The handlers and their tests**, \`src/handlers/\` and \`test/\`. Then \`npm run check\`.
-3. **The screens**, \`interface.vard-ui.ts\`, written with the names in \`service.ts\`. Then \`npm run gen\`.
-4. **The look**, \`web/styles.css\`. Then \`npm run check\`, and \`npm run dev\` to look at it.
+The numbers are those of the files above. They are the same in everything that is written about vard-app.
 
-A change starts in the earliest place that owns it: a field, a view, a command or an access rule in 1, what a command does in 2, what a screen shows in 3, colours and sizes in 4. Everything after it follows from there.
+- **Step 1, the service:** \`service.vard.ts\`. Then \`npm run gen\`, which does steps 2 and 3.
+- **Step 4, the handlers and their tests:** \`src/handlers/\` and \`test/\`. Then \`npm run check\`.
+- **Step 5, the screens:** \`interface.vard-ui.ts\`, written with the names in \`service.ts\`. Then \`npm run gen\`, which does steps 6 and 7.
+- **Step 8, the look:** \`web/styles.css\`. Then \`npm run check\`, and \`npm run dev\` to look at it.
 
-## Changing the small app into yours
+A change starts in the earliest step that owns it: a field, a view, a command or an access rule in step 1, what a command does in step 4, what a screen shows in step 5, colours and sizes in step 8. Everything after it follows from there.
 
-- Write your entities, views and commands in \`service.vard.ts\`, and \`npm run gen\`. Each new command gets a draft of its handler and a first test, marked \`todo\`.
-- Keep the \`User\` with its \`role\`, and \`user.create\` and \`user.setRole\`: signing in needs to know the role. A new role goes in \`UserRole\` and in \`roles\`.
-- Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
-- \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.
+Think of the screens already in step 1. They can show and do only this:
+
+| A screen with | Needs in the service |
+|---|---|
+| One row, such as a customer | A view with a param that narrows it to that row: \`params: { customer_id: f.ref(Customer) }\` and \`where: e.eq("row.id", "param.customer_id")\` |
+| Rows under it that are only read | An \`include\` of them in that view |
+| Rows under it with buttons, filters or pages | A view of their own, with a param for the row they are under |
+| A button on a row, or a form that changes it | \`id\` in the view, \`version\` when the command has \`check_version\`, and each field that the form starts with |
+| A field where the user chooses a row | A view that lists the rows to choose from |
+
+${empty ? FROM_NOTHING : FROM_SMALL_APP}
 
 ## How to write
 
-- The service: \`node_modules/vard-spec/docs/guide.md\`.
+- The service: \`node_modules/vard-spec/docs/guide.md\`. What a type, a field or a limit means is in \`node_modules/vard-format/spec/1-format.md\`, and what happens in which order when a view or a command runs in \`3-execution.md\` beside it.
 - A handler: the type of each is in \`gen/types.ts\`, and says what the command may read and write. \`ctx.fail("Code", "text")\` ends it with an error the service has declared for it.
-- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. \`as\` says who is calling. A test of signing in gives \`createTestApp({ authenticate })\`, and uses \`account\` and \`visitor\`: see \`test/sign-in.test.ts\`. Test each command, and for each rule of access both one who may and one who may not.
-- The screens: \`node_modules/vard-ui-spec/docs/guide.md\`.
+- A test: ${empty ? "the comment at the top of `test/app.test.ts`, which the first `gen` writes, shows the way" : "`test/note.test.ts` shows the way"}, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. \`as\` says who is calling. A test of signing in gives \`createTestApp({ authenticate })\`, and uses \`account\` and \`visitor\`: see \`test/sign-in.test.ts\`. Test each command, and for each rule of access both one who may and one who may not. A view gets no draft of a test: one made from the rule would only say the rule again, and not whether it is the right one.
+- The screens: \`node_modules/vard-ui-spec/docs/guide.md\`. How each kind of value is shown and written is in \`node_modules/vard-ui-format/spec/3-rendering.md\`. A \`json\` input is a field for JSON as text. A stored value that is not among the choices of a field stays, and is shown as it is stored, until the user chooses another.
 - The look: the values at the top of \`gen/ui/lib/ui.css\`, which \`web/styles.css\` gives other values.
+
+**Several files.** When \`service.vard.ts\` gets long, put an area in \`service/<area>.ts\`, with an export for each list, and put the lists together in \`service.vard.ts\`: \`entities: [...sales.entities, ...stock.entities]\`. Screens can go in \`interface/<area>.ts\` in the same way, each file with its own \`const ui = interfaceFor<Service>(service)\`, and \`screens: [...sales, ...stock]\` in \`interface.vard-ui.ts\`. The two files that \`gen\` reads keep their names and their places. Code that several handlers share goes in \`src/lib/\`. Such a function takes only what it reads, and every command that declares it can then give its \`ctx.tx\`:
+
+\`\`\`ts
+import type { BookingRow, Reads } from "../../gen/types.ts";
+export const overlaps = (tx: { Booking: Reads<BookingRow> }, start: string, end: string) =>
+  tx.Booking.count({ starts_at: { lt: end }, ends_at: { gt: start } }) > 0;
+\`\`\`
+
+One that also writes takes the \`tx\` of a command: \`BookingCreateContext["tx"]\`.
+
+**Without a browser** you can still check most of the screens. \`npm run gen\` holds every name in them up against the service, \`npm run typecheck\` and \`npm run build\` say whether they compile, and a test says what each screen gets and may do: \`view\` with the params the screen sends, and \`can\` for each of its buttons. How it looks, and whether it is easy to use, you have not seen. Say so, and ask a person to look at it with \`npm run dev\`.
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
@@ -146,6 +182,8 @@ onEvent: async (event, vard) => {
 },
 \`\`\`
 
+- To test it, give the same function to a test. Put it in \`src/events.ts\` as \`export const onEvent: NonNullable<ServeOptions["onEvent"]> = async (event, vard) => { ... }\`, with \`import type { ServeOptions } from "../gen/server.ts"\`, and give it to \`startServer\` and to \`createTestApp({ ports, onEvent })\`. In the test \`vard\` is the app of the test, with its ports.
+- Without an \`onEvent\`, events are kept, and all are sent when there is one. So leave it out until somebody is to get them: an event it does nothing with is done.
 - When the service gets its first port, \`gen\` writes \`src/ports.ts\`, and \`src/main.ts\` must be given it: \`import { ports } from "./ports.ts";\`, and \`ports,\` in \`startServer({ ... })\`. \`gen\` says so until it is done.
 - An event is given at least once. When \`onEvent\` throws, or does not end within 30 seconds, it is given again after a second, and then after longer and longer, up to five minutes. When the server stopped before it was done, it is given again when one starts. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
 - Throw only for what may go well later, such as a service that is down: the events after this one wait for it. An answer that will never be yes is stored, as \`invoice.refused\` does. Let the port give it as a part of its output.
@@ -224,6 +262,9 @@ background: (vard) =>
 | \`f.decimal(2).default("0")\` | A default has all its decimals: \`"0.00"\`. \`min\` and \`max\` need not |
 | \`update(id, { field: undefined })\` empties the field | \`undefined\` leaves it as it is. \`null\` empties it |
 | \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
+| \`.unique()\` on an email sees \`Ada@example.com\` and \`ada@example.com\` as the same | It compares every letter as it is written, and stores both. Store one form: \`email: ctx.input.email.toLowerCase()\` in every handler that writes it. Only the name people sign in with is made the same by itself |
+| A reference in an input is checked before the handler runs | Only the row of \`target\` is. Whether another id is that of a row is found when it is stored, and the answer is then \`ReferenceViolation\`. To say it in your own words, or to use the row, \`get\` it first and \`return ctx.fail(...)\` with an error the command declares |
+| A \`json\` input has the shape you think of | It is any JSON. Check it in the handler, and take out each value by its name. A wrong value for a field is refused when it is stored, but a key that the entity does not have is a mistake in the handler: \`InternalError\` |
 | A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies, divides and compares. \`percent\` is for VAT, \`part\` for 17 of 31 days and \`split\` for parts that must add up, each rounded once and the way you say: \`decimal.percent(net, "25", 2, "half_up")\` |
 | \`ctx.now.slice(0, 10)\` is today | It is the day in UTC, which is yesterday for an hour or two after midnight in Norway. Give the service a \`time_zone\`, and use \`ctx.today\`, and \`ctx.dayOf(row.ends_at)\` for the day of another moment. \`dates\` in \`gen/runtime/dates.ts\` has \`addDays\`, \`addMonths\`, \`daysBetween\` and the moment a day begins. Do not write the name of the zone a second time |
 | A test with a role the service does not have shows that a rule refuses | It is answered \`Unauthorized\`, and shows nothing. Use a role the service has |

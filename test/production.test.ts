@@ -361,7 +361,7 @@ test("an app with the server of vard-app 0.1.2 goes on, is told, and is moved in
     );
     assert.match(
       readFileSync(join(dir, ".gitignore"), "utf8"),
-      /^node_modules\/\n\*\.db\n\.env\*\n/,
+      /^data\/\r\ndist\/\r\n\.env\*\r\n!\.env\.example\r\n\*\.db-\*\r\n\*\.db\.\*\r\nnode_modules\/\r\n\*\.db$/,
     );
     assert.match(vard(dir, "production", "--files").out, /Nothing was written/);
     assert.ok(readdirSync(dir).includes(".dockerignore"));
@@ -393,6 +393,42 @@ async function answers(dir: string): Promise<string> {
     await ended;
   }
 }
+
+test("events that nobody gets are said, by the server and by vard-app production", async () => {
+  const main = a.read("src/main.ts");
+  const from = main.indexOf("  onEvent: async (event) => {");
+  assert.ok(from > 0);
+  const end = main.indexOf("\n  },\n", from) + 6;
+  const put = (onEvent: string) =>
+    a.write("src/main.ts", main.slice(0, from) + onEvent + main.slice(end));
+  try {
+    assert.match(vard(a.dir, "production").out, /ok +events +src\/main\.ts gives them to onEvent/);
+    put("  // onEvent: async (event, vard) => { ... },\n");
+    assert.match(
+      vard(a.dir, "production").out,
+      /note +events +The service emits Noted[^\n]*has no onEvent\. They are kept/,
+    );
+    const trial = a.run(["gen/ops.ts", "trial"]);
+    assert.equal(trial.code, 0, trial.err);
+    assert.equal(a.run(["gen/ops.ts", "create"], a.production).code, 0);
+    const server = await a.start();
+    const kept = await server.until("events_kept");
+    await server.stop();
+    assert.equal(kept.level, "warn");
+    assert.match(kept.reason, /^Nobody gets the events Noted\b.*has no onEvent/);
+    put("  onEvent: async (_event, _vard) => {},\n");
+    assert.match(
+      vard(a.dir, "production").out,
+      /note +events +.*onEvent in src\/main\.ts does nothing/,
+    );
+  } finally {
+    a.write("src/main.ts", main);
+  }
+  // A new app has no onEvent, and shows in a comment how it is written.
+  const made = generate(shelf(), { scaffold: true }).once["src/main.ts"]!;
+  assert.match(made, /^ {2}\/\/ onEvent: async \(event, vard\) => \{ \.\.\. \},$/m);
+  assert.doesNotMatch(made, /^ {2}onEvent/m);
+});
 
 test("a comment about startServer is not a server that uses it", () => {
   assert.equal(usesServer("// startServer({})\nserve({})"), false);

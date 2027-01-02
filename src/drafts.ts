@@ -49,6 +49,8 @@ interface Stored {
   does: string[];
   /** Fields the command may write and the body does not, since nothing says where from. */
   unset: string[];
+  /** Outputs that nothing says where come from. The rest of the body is there all the same. */
+  open: string[];
 }
 
 /** Why the body of a handler cannot be worked out from the document. */
@@ -132,27 +134,25 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
   if (body.length === 0)
     return { why: "it writes nothing: the document does not say what it does" };
   const output: string[] = [];
+  const open: string[] = [];
   // One row is made, and one id is given back that has the name of nothing else: it is of that
-  // row, as plan_id of a MenuPlan.
+  // row, as plan_id of a MenuPlan. Other outputs that nothing is known of change nothing in that.
   const created = Object.keys(command.writes).filter((entity) => command.writes[entity].create);
   const isOf = (field: string, entity: string) =>
     field === `${snake(entity)}_id` || Object.hasOwn(entityFields(doc, entity), field);
-  const unnamed = Object.entries<any>(command.output ?? {}).filter(
-    ([field, def]) =>
-      !def.optional &&
-      !Object.hasOwn(input, field) &&
-      !Object.keys(rows).some((entity) => isOf(field, entity)),
-  );
-  const [only] = unnamed;
-  const ofCreated =
-    created.length === 1 &&
-    unnamed.length === 1 &&
-    only![0].endsWith("_id") &&
-    only![1].type === "uuid" &&
-    !only![1].array &&
-    !Object.keys(doc.entities).some((entity) => only![0] === `${snake(entity)}_id`)
-      ? only![0]
-      : null;
+  const ids = Object.entries<any>(command.output ?? {})
+    .filter(
+      ([field, def]) =>
+        !def.optional &&
+        def.type === "uuid" &&
+        !def.array &&
+        field.endsWith("_id") &&
+        !Object.hasOwn(input, field) &&
+        !Object.keys(rows).some((entity) => isOf(field, entity)) &&
+        !Object.keys(doc.entities).some((entity) => field === `${snake(entity)}_id`),
+    )
+    .map(([field]) => field);
+  const ofCreated = created.length === 1 && ids.length === 1 ? ids[0] : null;
   for (const [field, def] of Object.entries<any>(command.output ?? {})) {
     const row = Object.entries(rows).find(([entity]) => isOf(field, entity));
     if (field === ofCreated) output.push(`  ${field}: ${rows[created[0]!]}.id,`);
@@ -162,10 +162,11 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
       output.push(`  ${field}: ${row[1]}.${own ? field : "id"},`);
     } else if (Object.hasOwn(input, field)) output.push(`  ${field}: ctx.input.${field},`);
     else if (!def.optional) {
-      return { why: `nothing says where the output ${field} comes from` };
+      open.push(field);
+      output.push(`  ${key(field)}: ...,`);
     }
   }
-  return { body, rows, output, does, unset };
+  return { body, rows, output, does, unset, open };
 }
 
 interface Source {
@@ -304,7 +305,13 @@ export function handlerDraft(doc: Doc, name: string): string {
 
   if (stored) {
     const tail = [...after];
-    if (stored.output.length) tail.push("return {", ...stored.output, "};");
+    const open = stored.open.join(", ");
+    if (stored.output.length) {
+      const answer = ["return {", ...stored.output, "};"];
+      tail.push(...(open ? comment(answer) : answer));
+    }
+    // What is made is thrown away with the command, so nothing is stored by half a handler.
+    if (open) tail.push(`throw new Error("The output ${open} of ${name} is not written yet.");`);
     // A row that nothing after it uses needs no name.
     const used = (row: string) => tail.some((line) => line.includes(`${row}.`));
     const body = stored.body.map((line) => {
@@ -319,6 +326,12 @@ export function handlerDraft(doc: Doc, name: string): string {
     }
     lines.push(
       `// The body below is a draft that ${stored.does.join(", and ")}. Check that it is what you want.`,
+      ...(open
+        ? [
+            `// It is not finished: nothing says where the output ${open} comes from. Write it where the`,
+            "// dots are, and remove the line that throws.",
+          ]
+        : []),
       `export const handler: ${pascal(name)}Handler = ${arrow("ctx")}`,
       ...[...before, ...body, ...tail].map((l) => `  ${l}`),
       "};",

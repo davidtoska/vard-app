@@ -453,7 +453,11 @@ body {
  * writes the screens: without an interface an app has no web/ from the generator.
  */
 export function webScaffold(doc: Doc, language = "en", signsIn = true): Record<string, string> {
-  const name = doc.service.name as string;
+  // The name is any text. In the page it is a text too, and never a part of the page itself.
+  const name = (doc.service.name as string)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
   return {
     "vite.config.ts": `import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -463,7 +467,7 @@ import { defineConfig } from "vite";
 // see where a request comes from, and for which address: that is how the sign-in for development
 // is kept to this machine. Written as only an address, Vite would hide both.
 const server = {
-  target: \`http://127.0.0.1:\${process.env.PORT ?? 3000}\`,
+  target: \`http://127.0.0.1:\${process.env.PORT || 3000}\`,
   changeOrigin: false,
   xfwd: true,
 };

@@ -137,6 +137,7 @@ export const authenticate = defineSignIn({
 
 - Make a key with `randomBytes(32).toString("base64url")`, show it once, and store only its hash. Let no view return the hash.
 - **A key goes on working when the account of its user is closed**, and `otherwise` cannot see that it is. Closing stops the password, the sessions and the link, and a key is a row of your service that the sign-in knows nothing of. So when somebody leaves, remove their keys as well: give the service a command for it, such as `api_key.remove`, and let a manager run it. `otherwise` finds no row from the next request on.
+- **Return the client that the key is for, and never the one of the screens.** What is returned is what the rules see: with `client: "web"` the caller counts as a person, and a rule such as `forbid.actorKind("agent")` no longer holds. `auth: "api_key"` in the service is a word for people, and nothing checks it. The log says `key_as_user` the first time a key comes in as a client that people sign in through.
 - Never decide from a cookie here. Only the session is protected against requests that another site makes the browser send.
 
 An app where no people sign in has a function in `src/auth.ts` instead, which does the same.
@@ -215,7 +216,7 @@ export function App() {
 
 ```ts
 const server = {
-  target: `http://127.0.0.1:${process.env.PORT ?? 3000}`,
+  target: `http://127.0.0.1:${process.env.PORT || 3000}`,
   changeOrigin: false,
   xfwd: true,
 };

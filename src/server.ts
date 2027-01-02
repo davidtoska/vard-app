@@ -56,7 +56,8 @@ export interface ServeOptions
     | "onEvent"
   > {
   /**
-   * Gets each event after the command that emitted it, one at a time and in order. Throw to get it
+   * Left out, the events are kept, and all of them are sent when it is there. It gets each event
+   * after the command that emitted it, one at a time and in order. Throw to get it
    * again later: the ones after it wait. It can come twice. \`vard\` is the app: its ports, and
    * \`run\` for a command that stores what came of it. A stop waits for it.
    */
@@ -285,6 +286,14 @@ async function start(options: ServeOptions): Promise<RunningServer> {
     reason: \`\${doc.service.name} is running at \${server.url}\`,
     details: { version: doc.service.version, port: server.port },
   });
+  const events = Object.keys(doc.events ?? {});
+  if (events.length && !onEvent) {
+    entryLog({
+      level: "warn",
+      event: "events_kept",
+      reason: \`Nobody gets the events \${events.join(", ")}: src/main.ts has no onEvent. They are kept in the database, and all of them are sent, in order, when it has one.\`,
+    });
+  }
   if (mode === "development") await sayWhoToBe(options, app);
   else if (app.auth && !app.auth.hasAccounts()) {
     entryLog({ level: "warn", event: "no_accounts", reason: NOBODY });
@@ -536,12 +545,13 @@ await startServer({
   developmentData: async (vard) => {
 ${users}
   },
-  // Events are stored with the changes, and sent on from here, one at a time and in order. Throw
-  // to get an event again: the ones after it wait. It can come twice, so let that do no harm. One
-  // may take 30 seconds: give what you call a limit, as in
-  // fetch(url, { signal: AbortSignal.timeout(10_000) }). Do not log the payload: it can have
-  // personal data in it.
-  onEvent: async (_event, _vard) => {},
+  // Events are stored with the changes, and are kept as long as there is no onEvent here. Write it
+  // when somebody is to get them, and not before: it is given every event that is kept, and one it
+  // does nothing with is done. They come one at a time and in order. Throw to get an event again:
+  // the ones after it wait. It can come twice, so let that do no harm. One may take 30 seconds:
+  // give what you call a limit, as in fetch(url, { signal: AbortSignal.timeout(10_000) }). Do not
+  // log the payload: it can have personal data in it. See "Ports" in AGENTS.md.
+  // onEvent: async (event, vard) => { ... },
 });
 `;
 }

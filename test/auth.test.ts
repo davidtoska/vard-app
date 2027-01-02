@@ -1250,6 +1250,25 @@ test("a key is asked for only when there is no session", async () => {
   t.close();
 });
 
+test("a key that comes in as a client of people is said once, and is let in as before", async () => {
+  const log: any[] = [];
+  let client = "helper";
+  const { t, cy } = await start(
+    { log: (entry: any) => log.push(entry) },
+    { otherwise: async () => ({ client, id: cy.id, role: "admin" }) },
+  );
+  const call = async () => (await t.request({ path: "/views/note.list", body: {} })).status;
+  const said = () => log.filter((entry) => entry.event === "key_as_user");
+  assert.equal(await call(), 200);
+  assert.deepEqual(said(), []);
+  client = "web";
+  assert.deepEqual([await call(), await call()], [200, 200]);
+  assert.equal(said().length, 1);
+  assert.equal(said()[0].level, "warn");
+  assert.match(said()[0].reason, /returned the client "web".*Return the client.*: helper\.$/);
+  t.close();
+});
+
 test("createTestApp runs a function of the app as well, and says who is calling as before", async () => {
   const user = { name: "Ada", email: "ada@example.com", role: "member" };
   const t = createTestApp({

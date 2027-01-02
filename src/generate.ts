@@ -563,7 +563,7 @@ export function createApp(options: Options): App {
 
 const TESTING = `${HEADER}import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import type { Authenticate, Credentials, Options } from "./app.ts";
+import type { App, Authenticate, Credentials, Options } from "./app.ts";
 import { createApp, doc, migrations, openDatabase } from "./app.ts";
 import {
   type AuthAnswers,
@@ -576,7 +576,7 @@ import {
 import { migrateDatabase } from "./runtime/migrate.ts";
 import { loadMigrations } from "./runtime/migrate-cli.ts";
 import { hashPassword } from "./runtime/password.ts";
-import { createRuntime, insertRow, type Runtime } from "./runtime/runtime.ts";
+import { createRuntime, insertRow, type Runtime, type StoredEvent } from "./runtime/runtime.ts";
 import { uuidv7 } from "./runtime/util.ts";
 import type {
   CallerAnswer,
@@ -670,7 +670,12 @@ export function failed<T, C extends string>(reply: Result<T, C>, code: NoInfer<C
 }
 
 export interface TestOptions
-  extends Partial<Omit<Options, "db" | "authenticate" | "conformance" | "ports">> {
+  extends Partial<Omit<Options, "db" | "authenticate" | "conformance" | "ports" | "onEvent">> {
+  /**
+   * The same function as \`onEvent\` of \`startServer\`: it gets the event, and the app of the test
+   * as \`vard\`, with the ports that the test gives.
+   */
+  onEvent?: (event: StoredEvent, vard: App) => void | Promise<void>;
   /**
    * The ports the test needs. One that is left out throws when a handler calls it, and says so.
    */
@@ -700,8 +705,8 @@ export interface RawRequest {
  * - \`now\`: the clock, as a function that gives a time with a zone: \`() => "2027-03-01T09:00:00.000Z"\`.
  * - \`ports\`: what a handler calls outside the service: \`{ Mail: { send(input) { ... } } }\`.
  * - \`handlers\`: a handler to use instead of the one in src/handlers: \`{ "task.create": (ctx) => ... }\`.
- * - \`onEvent\`: gets each event after its command: \`(event) => { event.name; event.payload }\`. It
- *   has had all of them when the command answers, unless it waits for something outside the app.
+ * - \`onEvent\`: gets each event after its command: \`(event, vard) => { ... }\`, as in src/main.ts.
+ *   It has had all of them when the command answers, unless it waits for something outside the app.
  * - \`authenticate\`: the one of src/auth.ts, when the test is of signing in: see \`visitor\`.
  * - \`log\`: gets what the application reports: \`(entry) => { entry.event; entry.reason }\`.
  */
@@ -734,10 +739,12 @@ function testApp(db: DatabaseSync, options: TestOptions) {
   const emitted: { name: string; payload: Record<string, unknown> }[] = [];
   // Why a request ended as an InternalError. Only the log knows, so it is kept for the test.
   const causes: string[] = [];
-  const app = createApp({
+  const { onEvent } = options;
+  const app: App = createApp({
     // What a test does must not depend on where it runs.
     publicUrl: "http://localhost:3000",
     ...options,
+    onEvent: onEvent && ((event) => onEvent(event, app)),
     log: (entry) => {
       if (entry.event === "internal_error" || entry.event === "command_timeout") {
         const err = entry.error;

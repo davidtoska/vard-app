@@ -735,6 +735,7 @@ async function small(
     log: LogEntry[];
     server: Awaited<ReturnType<typeof openServer>>;
     db: DatabaseSync;
+    app: ReturnType<typeof createApp>;
   }) => Promise<void>,
   listener?: (req: IncomingMessage, res: ServerResponse) => void,
 ) {
@@ -768,7 +769,13 @@ async function small(
     limits,
   });
   try {
-    await work({ url: new URL(server.url.replace("localhost", "127.0.0.1")), log, server, db });
+    await work({
+      url: new URL(server.url.replace("localhost", "127.0.0.1")),
+      log,
+      server,
+      db,
+      app,
+    });
   } finally {
     await server.stop();
   }
@@ -782,6 +789,28 @@ const closedAfter = (url: URL, text: string) =>
     socket.resume();
     socket.on("close", () => done(performance.now() - began));
   });
+
+test("a server that another process keeps from storing anything is not ready", () =>
+  small({ locked: 100 }, async ({ server, log, app }) => {
+    const other = new DatabaseSync(a.path("run/small.db"));
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      // A lock that is in nobody's way is not known.
+      assert.equal(server.ready(), true);
+      await assert.rejects(app.runtime.transaction("write", () => {}, 0));
+      assert.equal(server.ready(), true);
+      await wait(120);
+      assert.equal(server.ready(), false);
+      assert.equal(server.ready(), false);
+      const said = log.filter((entry) => entry.event === "not_ready");
+      assert.equal(said.length, 1);
+      assert.match(String(said[0]!.reason), /^Nothing can be stored: another process has the lock/);
+      other.exec("COMMIT");
+      assert.equal(server.ready(), true);
+    } finally {
+      other.close();
+    }
+  }));
 
 test("a request that arrives too slowly is cut off", () =>
   small({ headers: 300, body: 300 }, async ({ url, log }) => {
@@ -1160,6 +1189,32 @@ test("a test of an app has every event of a command when the command has answere
   ok(await broken.create());
   assert.equal(thrown, 1);
   broken.t.close();
+});
+
+test("the onEvent of an app is tested as it is, with the app of the test as its second argument", async () => {
+  const { createTestApp, ok } = await import(pathToFileURL(a.path("gen/testing.ts")).href);
+  const seen: unknown[] = [];
+  const t = createTestApp({
+    onEvent: async (event: { name: string }, vard: any) => {
+      seen.push(
+        event.name,
+        vard.system((tx: any) => tx.User.count()),
+      );
+      assert.equal(vard, t.app);
+    },
+    handlers: {
+      "note.create": (ctx: any) => {
+        ctx.emit("Noted", { note_id: uuidv7() });
+        return { note_id: uuidv7() };
+      },
+    },
+  });
+  const user = t.seed("User", { name: "Ada", email: "ada@example.com" });
+  const ada = t.as({ id: user.id, role: "member", client: "web" });
+  ok(await ada.command("note.create", { text: "x" }));
+  assert.equal(seen[0], "Noted");
+  assert.equal(await seen[1], 1);
+  t.close();
 });
 
 test("a server of the app's own gives its answer to one who is still sending", async () => {

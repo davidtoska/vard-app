@@ -74,6 +74,13 @@ function both(a: Answer, b: Answer): Answer | null {
   };
 }
 
+/** An invariant, asked of where each field of the row comes from. */
+const from = (rule: unknown, place: (field: string) => string): any =>
+  JSON.parse(JSON.stringify(rule), (key, value) => {
+    const name = key === "var" ? /^row\.(\w+)$/.exec(value)?.[1] : undefined;
+    return name === undefined ? value : `${place(name)}.${name}`;
+  });
+
 const all = (lists: Answer[][]): Answer[] =>
   lists.reduce<Answer[]>(
     (so, list) =>
@@ -291,17 +298,39 @@ class Reader {
 
   /**
    * The ways past the errors with a condition, which are all false, for a row that keeps the
-   * invariants of its entity. An invariant that is not read is left to the one who writes the test.
+   * invariants of its entity, and an input that keeps them in what the command stores. An invariant
+   * that is not read is left to the one who writes the test.
    */
-  past(errors: Doc | undefined, scope: Scope): Answer[] {
-    const whens = Object.values<any>(errors ?? {}).filter((error) => error.when);
-    const entity = scope.target ? this.doc.entities[scope.target] : undefined;
-    const kept = Object.values<any>(entity?.invariants ?? {})
+  past(command: Doc, scope: Scope): Answer[] {
+    const whens = Object.values<any>(command.errors ?? {}).filter((error) => error.when);
+    const invariants = (entity: string) =>
+      Object.values<any>(this.doc.entities[entity].invariants ?? {});
+    const rules = scope.target
+      ? invariants(scope.target).map((rule) => from(rule, () => "target"))
+      : [];
+    for (const [entity, w] of Object.entries<any>(command.writes ?? {})) {
+      const sent = (fields: string[], name: string) =>
+        fields.includes(name) && own(this.input, name) !== undefined;
+      for (const rule of invariants(entity)) {
+        // A new row has nothing but what is sent: what is not, is not known here.
+        if (w.create) {
+          rules.push(from(rule, (name) => (sent(w.create, name) ? "input" : "unknown")));
+        }
+        // One that is changed keeps the rest.
+        if (w.update && scope.target === entity) {
+          rules.push(from(rule, (name) => (sent(w.update, name) ? "input" : "target")));
+        }
+      }
+    }
+    const kept = rules
       .map((rule) => {
-        const ways = this.ways(rule, true, { row: scope.target! });
+        const ways = this.ways(rule, true, scope);
         // An empty field breaks no invariant, so it is left empty when nothing else fills it.
-        const empty = [...JSON.stringify(rule).matchAll(/"row\.(\w+)"/g)].some(
-          ([, name]) => entity!.fields[name!]?.nullable,
+        const empty = [...JSON.stringify(rule).matchAll(/"((?:target|input)\.\w+)"/g)].some(
+          ([, name]) => {
+            const at = this.field({ var: name }, scope);
+            return at && (at.entity === "input" ? at.def.optional : at.def.nullable);
+          },
         );
         return empty ? [NOTHING, ...ways] : ways;
       })
@@ -331,7 +360,7 @@ export function neededFor(doc: Doc, name: string, client: string, roles: string[
     const reader = new Reader(doc, name, role, doc.clients[client].actor_kind);
     const scope = { target: target?.entity ?? null, input: "input" };
     const run = reader.through(command.access, scope);
-    const go = reader.past(command.errors, scope);
+    const go = reader.past(command, scope);
     const see =
       target && !target.allow_hidden
         ? reader.through(doc.entities[target.entity].visibility.row, { row: target.entity })
@@ -348,5 +377,5 @@ export function neededBySystem(doc: Doc, name: string): Omit<Needed, "role"> {
   const command = doc.commands[name];
   const scope = { target: command.target?.entity ?? null, input: "input" };
   const { orders: _, ...unread } = UNREAD;
-  return first(new Reader(doc, name).past(command.errors, scope)) ?? unread;
+  return first(new Reader(doc, name).past(command, scope)) ?? unread;
 }

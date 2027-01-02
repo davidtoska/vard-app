@@ -237,6 +237,26 @@ export const assignee = (ctx: any) => ctx.fail("AssigneeNotFound", "There is no 
       `import type { Code } from "./codes.ts";\nimport { handlers } from "../../gen/types.ts";\n`,
     );
     assert.equal(notes().length, 1);
+
+    // Nor does a comment of several lines, or one after code. An address in a text is no comment.
+    const people = (comment: string) =>
+      write("src/lib/people.ts", `${comment}\nexport const nobody = 1;\n`);
+    for (const comment of [
+      '/**\n * Is never given here:\n   ctx.fail("AssigneeNotFound", "x")\n */',
+      'const a = 1; // ctx.fail("AssigneeNotFound")',
+      'const a = /["/*]/; /* "AssigneeNotFound" */',
+    ]) {
+      people(comment);
+      assert.equal(notes().length, 1, comment);
+    }
+    for (const code of [
+      'const a = "https://x.example/*"; ctx.fail("AssigneeNotFound", "x");',
+      "const a = `//`; ctx.fail('AssigneeNotFound', 'x');",
+      'const a = /[/"]\\/\\//; ctx.fail("AssigneeNotFound", "x");',
+    ]) {
+      people(code);
+      assert.deepEqual(notes(), [], code);
+    }
   } finally {
     rmSync(out, { recursive: true });
   }
@@ -741,4 +761,195 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   assert.equal(after.devDependencies.typescript, "^6.0.0");
   assert.ok(after.devDependencies["vard-spec"]);
   assert.ok(after.dependencies.hono);
+});
+
+test("the name of a service is a text in the page, whatever is in it", () => {
+  const name = "R&D </title><script>alert(1)</script> &amp;";
+  const ui = JSON.parse(readFileSync(join(root, "test/fixtures/tasks/vard-ui.json"), "utf8"));
+  const tasks = JSON.parse(readFileSync(join(root, "test/fixtures/tasks/vard.json"), "utf8"));
+  tasks.service.name = name;
+  const page = generate(tasks, { ui, scaffold: true }).once["web/index.html"]!;
+  assert.match(
+    page,
+    /<title>R&amp;D &lt;\/title&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp;amp;<\/title>/,
+  );
+  // An empty PORT is no port, and the server then listens on 3000.
+  const vite = generate(tasks, { ui, scaffold: true }).once["vite.config.ts"]!;
+  assert.match(vite, /\$\{process\.env\.PORT \|\| 3000\}/);
+});
+
+test("vard-app new gives git the lines it lacks, before what is there", async () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const { log, error } = console;
+  let said = "";
+  try {
+    writeFileSync(join(out, ".gitignore"), "/node_modules\r\n!keep.db\r\n.env*");
+    writeFileSync(join(out, ".gitattributes"), "*   text=auto  eol=lf\n*.db binary\n");
+    console.log = console.error = (line = "") => {
+      said += `${line}\n`;
+    };
+    assert.equal(await main(["new", out]), 0);
+    Object.assign(console, { log, error });
+    assert.match(said, /changed: \.gitignore, with data\/, dist\/, /);
+    assert.doesNotMatch(said, /changed: \.gitattributes/);
+    assert.equal(
+      readFileSync(join(out, ".gitignore"), "utf8"),
+      "data/\r\ndist/\r\n*.db\r\n*.db-*\r\n*.db.*\r\n/node_modules\r\n!keep.db\r\n.env*",
+    );
+    spawnSync("git", ["init", "-q"], { cwd: out });
+    const ignored = (path: string) =>
+      spawnSync("git", ["check-ignore", "-q", path], { cwd: out }).status === 0;
+    assert.deepEqual(
+      ["data/a.db", "dist/web/index.html", "a.db-wal", ".env", "keep.db"].map(ignored),
+      [true, true, true, true, false],
+    );
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("service.ts is of the client that people sign in through, whatever it is called", async () => {
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  const service = (
+    clients: string,
+  ) => `import { allow, command, defineService, f } from "vard-spec";
+export default defineService({
+  service: { id: "kiosks", name: "Kiosks", version: "0.1.0" },
+  clients: { ${clients} },
+  roles: ["member"],
+  entities: [],
+  views: [],
+  commands: [
+    command("desk.open", { clients: ["desk"], access: allow.authenticated(), input: { a: f.int() } }),
+    command("robot.run", { clients: ["robot"], access: allow.authenticated(), input: { b: f.int() } }),
+  ],
+});
+`;
+  const person = (name: string) =>
+    `${name}: { label: "x", auth: "session", actor_kind: "user", default_exposed: true }`;
+  const robot =
+    'robot: { label: "x", auth: "api_key", actor_kind: "service", default_exposed: false }';
+  const names = async (clients: string) => {
+    writeFileSync(join(out, "service.vard.ts"), service(clients));
+    assert.equal(await main(["gen", out]), 0);
+    return readFileSync(join(out, "service.ts"), "utf8");
+  };
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out, "--empty"]), 0);
+    const one = await names(`${person("desk")}, ${robot}`);
+    assert.match(one, /desk\.open/);
+    assert.doesNotMatch(one, /robot\.run/);
+    // With two of them nothing says yet which one the screens are.
+    assert.match(await names(`${person("desk")}, ${person("phone")}, ${robot}`), /robot\.run/);
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("the smallest app in docs/workflow.md is whole, and an empty app is told of that one", async () => {
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  const page = readFileSync(join(root, "docs/workflow.md"), "utf8");
+  const shown = (file: string) => {
+    const from = page.indexOf("```ts\n", page.indexOf(`, \`${file}\``));
+    return page.slice(from + 6, page.indexOf("```\n", from + 6));
+  };
+  const write = (path: string, text: string) => {
+    mkdirSync(join(out, path, ".."), { recursive: true });
+    writeFileSync(join(out, path), text);
+  };
+  const quiet = async (...args: string[]) => {
+    console.log = console.error = () => {};
+    try {
+      return await main([...args, out]);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+  const compiles = () => {
+    const tsc = join(root, "node_modules/typescript/bin/tsc");
+    const done = spawnSync(process.execPath, [tsc, "--noEmit", "-p", out], { encoding: "utf8" });
+    assert.equal(done.status, 0, done.stdout);
+  };
+  try {
+    assert.equal(await quiet("new", "--empty"), 0);
+    const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
+    assert.match(guide, /"The two languages" in `node_modules\/vard-app\/docs\/workflow\.md`/);
+    assert.doesNotMatch(guide, /\bnotes? that\b|\bthe notes\b|note\.|handlers\/note/);
+
+    write("service.vard.ts", shown("service.vard.ts"));
+    assert.equal(await quiet("gen"), 0);
+    write("test/task.test.ts", shown("test/task.test.ts"));
+    write("interface.vard-ui.ts", shown("interface.vard-ui.ts"));
+    assert.equal(await quiet("gen"), 0);
+    assert.equal(await quiet("check"), 0);
+    compiles();
+    // What the guide says shows how a test is written does so in an app without the notes.
+    assert.match(
+      readFileSync(join(out, "test/app.test.ts"), "utf8"),
+      /^\/\/ .*const t = createTestApp\(\);$/m,
+    );
+    const files = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    const run = spawnSync(process.execPath, ["--test", "--test-reporter=tap", ...files], {
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    });
+    assert.equal(run.status, 0, run.stdout);
+    // The handlers are drafts that are whole.
+    assert.match(readFileSync(join(out, "src/handlers/task/create.ts"), "utf8"), /return \{/);
+
+    // In several files, as the guide says, and a function that two commands can share.
+    const before = readFileSync(join(out, "vard.json"), "utf8");
+    const screens = readFileSync(join(out, "vard-ui.json"), "utf8");
+    const service = shown("service.vard.ts");
+    const list = (name: string) =>
+      new RegExp(`\\n  ${name}: (\\[[\\s\\S]*?\\n?(?:  )?\\]),\\n(?=  \\w|\\}\\))`).exec(
+        service,
+      )![1]!;
+    const entity = /const Task = [\s\S]*?\n\}\);\n/.exec(service)![0];
+    write(
+      "service/tasks.ts",
+      `import { allow, command, entity, f, view, write } from "vard-spec";\n${entity}
+export const entities = [Task];\nexport const views = ${list("views")};\nexport const commands = ${list("commands")};\n`,
+    );
+    let whole = service
+      .replace(entity, "")
+      .replace(
+        /import .*;/,
+        'import { defineService } from "vard-spec";\nimport * as tasks from "./service/tasks.ts";',
+      );
+    for (const name of ["views", "commands"])
+      whole = whole.replace(list(name), `[...tasks.${name}]`);
+    write("service.vard.ts", whole.replace("[Task]", "[...tasks.entities]"));
+    const ui = shown("interface.vard-ui.ts");
+    const [, screen] = /screens: (\[[\s\S]*\n {2}\]),\n\}\)/.exec(ui)!;
+    const head = ui.slice(0, ui.indexOf("export default"));
+    write(
+      "interface/tasks.ts",
+      `${head.replace("./service.ts", "../service.ts")}export const tasks = ${screen};\n`,
+    );
+    write(
+      "interface.vard-ui.ts",
+      `import { interfaceFor } from "vard-ui-spec";\nimport { tasks } from "./interface/tasks.ts";\nimport { type Service, service } from "./service.ts";\nconst ui = interfaceFor<Service>(service);\n${ui.slice(ui.indexOf("export default")).replace(screen!, "[...tasks]")}`,
+    );
+    write(
+      "src/lib/tasks.ts",
+      `import type { Reads, TaskCreateContext, TaskRow } from "../../gen/types.ts";
+export const open = (tx: { Task: Reads<TaskRow> }) => tx.Task.count({ done: false });
+export const add = (tx: TaskCreateContext["tx"], title: string) => tx.Task.create({ title });
+export const both = (ctx: TaskCreateContext) => [open(ctx.tx), add(ctx.tx, "x")];
+`,
+    );
+    assert.equal(await quiet("gen"), 0);
+    compiles();
+    assert.equal(readFileSync(join(out, "vard.json"), "utf8"), before);
+    assert.equal(readFileSync(join(out, "vard-ui.json"), "utf8"), screens);
+  } finally {
+    Object.assign(console, { log, error });
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
 });

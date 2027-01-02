@@ -20,11 +20,11 @@ export interface LogEntry {
    *
    * From sign-in, with `user_id` and `address`: `signed_in`, `sign_in_failed`, `sign_in_limited`,
    * `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`.
-   * `unknown_address` and `wrong_public_url` are mistakes in how the app is set up. An entry
+   * `unknown_address`, `wrong_public_url` and `key_as_user` are mistakes in how the app is set up. An entry
    * never has a password, a session or a link.
    *
    * From `startServer`: `request`, `started`, `stopping`, `stopped`, `stop_forced`, `not_ready`,
-   * `overloaded`, `proxy_not_counted`, `no_accounts`, `backup_made`, `backup_failed`, `uncaught`.
+   * `overloaded`, `proxy_not_counted`, `no_accounts`, `events_kept`, `backup_made`, `backup_failed`, `uncaught`.
    */
   event: string;
   /** The name of what was asked for, such as `command note.create`. Never an address. */

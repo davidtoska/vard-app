@@ -683,8 +683,27 @@ export function openSignIn(
     }
     const who = await find(req);
     if (who === "ended") throw ended();
-    if (who === null) return settings.otherwise ? settings.otherwise(req, read) : null;
+    if (who === null) {
+      const other = (await settings.otherwise?.(req, read)) ?? null;
+      if (people.includes(other?.client ?? "")) keyAsUser(other!.client);
+      return other;
+    }
     return { client: settings.client, id: who.user.id, role: roleFor(who) };
+  }
+
+  let keySaid = false;
+  /** What was sent is no session, and the rules take the caller for a person. Said once. */
+  function keyAsUser(client: string): void {
+    if (keySaid) return;
+    keySaid = true;
+    const others = Object.keys(doc.clients).filter(
+      (name) => !people.includes(name) && doc.clients[name].auth !== "none",
+    );
+    rt.log({
+      level: "warn",
+      event: "key_as_user",
+      reason: `"otherwise" in src/auth.ts returned the client ${JSON.stringify(client)}, which people sign in through. A rule for a service or an AI agent does not hold for that caller. Return the client that the key is for: ${others.join(", ") || "the service has none yet, so give it one in service.vard.ts"}.`,
+    });
   }
 
   function roleNow(req: Request): string | undefined {

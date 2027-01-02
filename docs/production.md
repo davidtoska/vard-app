@@ -174,10 +174,14 @@ The server makes one every day in `BACKUP_DIR` while it runs, and the log says `
 | Address | What it says |
 |---|---|
 | `/health/live` | The server answers. When it does not, start it again |
-| `/health/ready` | It can be used: 503 while it starts or stops, when the database does not answer, and when the file was moved or changed under it |
+| `/health/ready` | It can be used: 503 while it starts or stops, when the database does not answer, when the file was moved or changed under it, and when another process has kept it from storing anything for 5 seconds |
 | `/health` | The same, with the name of the service |
 
-Let something outside the machine ask `/health/ready` every minute, and tell a person when it fails. And let something tell a person about a line in the log with the level `error`.
+Let something outside the machine ask `/health/ready` every minute, and tell a person when it fails. And let something tell a person about a line in the log with the level `error`: a question about health cannot see everything. `ready` does not see
+
+- a table that somebody removed or changed by hand. It looks at what vard-app has recorded about the tables, and does not read them;
+- a disk that is full, a port that is down, or a mistake in one handler. The requests that meet it fail, and the others do not;
+- a lock that nobody has met yet. It is found by the first command that must wait for it, or the first job.
 
 ### The log
 
@@ -202,7 +206,9 @@ One JSON object on each line, on standard output:
 | `scheduled_run_failed` | A job failed, and nothing of it is stored. It is tried again after a minute, and then after longer and longer, up to an hour, and always at its next time | Read the error |
 | `database_migrated` | The tables were changed when the server started, after a backup when a row could be touched | Nothing. It says what was done |
 | `backup_failed` | There is no backup from today | At once. It is tried again each hour |
-| `not_ready`, `database_changed` | The database is not the one the server opened | Start the server again |
+| `not_ready`, `database_changed` | The server cannot be used, and `reason` says why: the database is not the one it opened, or another process does not let go of it | Start the server again, or stop the other process |
+| `events_kept` | The service emits events, and `src/main.ts` has no `onEvent`. They are kept, and none is lost | Nothing, until somebody is to get them. Then write `onEvent`: it is given all of them |
+| `key_as_user` | `otherwise` in `src/auth.ts` let a key in through a client that people sign in through, so the rules take it for a person. Said once | Return the client that the key is for: see "API keys" in [signing-in.md](signing-in.md) |
 | `overloaded` | More than 200 requests at once | Look for what is slow, or who sends them |
 | `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY`. When it is set: each proxy must add to `X-Forwarded-For`, and nothing may reach the server around them. A question to one of the three addresses of `/health` is not counted |
 | `stop_forced` | Something did not end before the server had to stop: a request, `onEvent`, a job or `background`. It says which | Look at what it waited for |

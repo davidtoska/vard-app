@@ -38,7 +38,7 @@ import {
   releaseFrom,
   waitingFor,
 } from "./migration.ts";
-import { production, usesServer, writeDeployFiles } from "./production.ts";
+import { addLines, KEPT_OUT, production, usesServer, writeDeployFiles } from "./production.ts";
 import { CSS_TARGET } from "./react.ts";
 import {
   APPROVE,
@@ -64,7 +64,8 @@ import {
   withRules,
   withService,
 } from "./review.ts";
-import { ROLE_DRAFT } from "./sign-in.ts";
+import { peopleClients, ROLE_DRAFT } from "./sign-in.ts";
+import { withoutComments } from "./source.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -184,17 +185,14 @@ export function writeApp(out: string, files: Generated): { written: string[]; cr
 
 /**
  * The code that a handler runs: its own, and that of the files of the app it imports, such as
- * those in src/lib, without the lines that are comments. Nothing in gen/ is the app's own, and
+ * those in src/lib, without the comments. Nothing in gen/ is the app's own, and
  * a type that is imported runs nothing.
  */
 function codeOf(file: string, gen: string, seen = new Set<string>()): string {
   if (seen.has(file) || file.startsWith(gen + sep) || !existsSync(file)) return "";
   if (!statSync(file).isFile()) return "";
   seen.add(file);
-  const code = readFileSync(file, "utf8")
-    .split(/\r?\n/)
-    .filter((line) => !line.trimStart().startsWith("//"))
-    .join("\n");
+  const code = withoutComments(readFileSync(file, "utf8"));
   const imported = code.matchAll(
     /\b(?:(?:import|export)\s+(?!type\b)(?:[\w*{][^;"']*?\bfrom\s*)?|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g,
   );
@@ -271,7 +269,7 @@ export function portNotes(out: string, doc: Record<string, any>): string[] {
   const main = join(out, "src/main.ts");
   const ports = Object.keys(doc.ports ?? {});
   if (ports.length === 0 || !existsSync(main)) return [];
-  const code = readFileSync(main, "utf8").replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+  const code = withoutComments(readFileSync(main, "utf8"));
   if (/\bports\b/.test(code)) return [];
   return [
     `the service has ${ports.length === 1 ? `the port ${ports[0]}` : `the ports ${ports.join(", ")}`}, and src/main.ts does not give the app any. Add this line at its top: import { ports } from "./ports.ts"; and give "ports," to startServer({ ... }) there. What each method does is written in src/ports.ts.`,
@@ -638,8 +636,11 @@ async function flow(args: string[], check: boolean): Promise<number> {
     console.error(`not up to date: ${REVIEW_FILE}\nRun "vard-app gen" again.`);
     return 1;
   }
-  // Step 3: the names of the service, for the client of the browser when it is called web.
-  const client = service.clients?.web ? ["--client", "web"] : [];
+  // Step 3: the names of the service, for the client that the screens are. No interface is there
+  // yet to say which one it is: it is web, or the only one that people sign in through.
+  const people = service.clients ? peopleClients(service) : [];
+  const shown = service.clients?.web ? "web" : people.length === 1 ? people[0]! : null;
+  const client = shown === null ? [] : ["--client", shown];
   status = run("vard-ui-spec", "types", "vard.json", ...client, "--out", "service.ts");
   if (status !== 0) return status;
   const hasScreens = existsSync(join(dir, "interface.vard-ui.ts"));
@@ -662,7 +663,7 @@ async function flow(args: string[], check: boolean): Promise<number> {
             "The service was generated, and the screens were not:",
             "  vard.json, service.ts and gen/ are of the service as it is now. Handlers and tests can be written and run against it.",
             "  vard-ui.json and gen/ui are of the screens as they were, until interface.vard-ui.ts fits the service again.",
-            '  "npx tsc --noEmit" names the places in interface.vard-ui.ts that use a name the service no longer has.',
+            '  "npx tsc --noEmit" names the places in interface.vard-ui.ts that use a name service.ts does not have. What is wrong in another way, such as a command that the client of the interface may not run, is only in the lines above.',
           ].join("\n"),
         );
         await reportDatabase(dir, service);
@@ -891,7 +892,7 @@ function newApp(args: string[]): number {
   const files: Record<string, string> = {
     ...startFiles(name, "0.1.0"),
     ...DEPLOY_FILES,
-    "AGENTS.md": appGuide(name),
+    "AGENTS.md": appGuide(name, empty),
     [REVIEW_FILE]: newReview(),
     ...(empty ? {} : templateFiles(basename(dir))),
   };
@@ -900,6 +901,11 @@ function newApp(args: string[]): number {
   if (existsSync(manifest)) {
     writeFileSync(manifest, withStart(readFileSync(manifest, "utf8"), files["package.json"]!));
     console.log("  changed: package.json");
+  }
+  // So does what git is told. Without these lines the database for development is committed.
+  for (const path of KEPT_OUT) {
+    const added = addLines(join(dir, path), files[path]!);
+    if (added.length) console.log(`  changed: ${path}, with ${added.join(", ")}`);
   }
   for (const [path, text] of Object.entries(files)) {
     if (existsSync(join(dir, path))) continue;

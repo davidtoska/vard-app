@@ -112,6 +112,30 @@ test("everything that writes waits for another process, and the rest of this one
   assert.deepEqual(s.a.logged, []);
 });
 
+test("a lock of another process that lasts is known, and so is that it is gone", async (t) => {
+  const s = two(t, {});
+  const locked = () => s.a.app.runtime.lockedFor();
+  assert.equal(locked(), 0);
+  let met = 0;
+  await s.whileLocked(async () => {
+    const waiting = s.a.post("/commands/booking.probe", { room: "r" });
+    await sleep(40);
+    met = locked();
+    return waiting;
+  });
+  assert.ok(met >= 20, `${met}`);
+  assert.equal(locked(), 0);
+  // Long after, another lock is another one: the time between is not a part of it.
+  await s.whileLocked(async () => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3_600_000 });
+    await assert.rejects(s.a.app.runtime.transaction("write", () => {}, 0));
+    assert.equal(locked(), 0);
+    t.mock.timers.tick(6000);
+    assert.equal(locked(), 6000);
+    t.mock.timers.reset();
+  });
+});
+
 test("the same key in two processes runs the command once, and both get its answer", async (t) => {
   let ran = 0;
   const handler = async ({ tx, now, input }: any) => {

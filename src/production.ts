@@ -10,6 +10,7 @@ import { startFiles } from "./generate.ts";
 import { releaseCheck } from "./migration.ts";
 import { APPROVE, approvalOf, REVIEW_FILE } from "./review.ts";
 import { peopleClients, ROLE_DRAFT } from "./sign-in.ts";
+import { withoutComments } from "./source.ts";
 
 type Doc = Record<string, any>;
 
@@ -74,7 +75,7 @@ function files(dir: string): Check {
 
 /** Whether src/main.ts leaves the server to gen/server.ts. */
 export const usesServer = (main: string): boolean =>
-  /\bstartServer\s*\(/.test(main.replace(/\/\/.*$/gm, ""));
+  /\bstartServer\s*\(/.test(withoutComments(main));
 
 function server(dir: string): Check {
   const main = read(join(dir, "src/main.ts"));
@@ -86,6 +87,28 @@ function server(dir: string): Check {
     );
   }
   return { id: "server", problems, fine: "src/main.ts uses startServer" };
+}
+
+/** Whether somebody gets the events that the service has. */
+function events(dir: string, doc: Doc): Check {
+  const names = Object.keys(doc.events ?? {});
+  const check: Check = { id: "events", problems: [], fine: "the service has none" };
+  if (!names.length) return check;
+  const main = withoutComments(read(join(dir, "src/main.ts")) ?? "");
+  const about = `The service emits ${names.join(", ")}, and`;
+  if (!/\bonEvent\b/.test(main)) {
+    const notes = [
+      `${about} src/main.ts has no onEvent. They are kept in the database, and all of them are sent when it gets one`,
+    ];
+    return { ...check, notes, fine: "they are kept, and nobody gets them yet" };
+  }
+  if (/\bonEvent\s*(?::\s*(?:async\s*)?\([^)]*\)\s*=>|\([^)]*\))\s*\{\s*\}/.test(main)) {
+    const notes = [
+      `${about} onEvent in src/main.ts does nothing, so each is marked as sent and nobody has got it. Remove onEvent until it is written: then they are kept`,
+    ];
+    return { ...check, notes, fine: "they are given to onEvent" };
+  }
+  return { ...check, fine: "src/main.ts gives them to onEvent" };
 }
 
 function drafts(dir: string): Check {
@@ -365,6 +388,38 @@ const BY_HAND = [
   "It is decided for how long backups keep what somebody has asked to have deleted",
 ];
 
+/** What git is told in an app. A file that is there gets what it lacks. */
+export const KEPT_OUT = [".gitignore", ".gitattributes"];
+
+/**
+ * Adds the lines of `wanted` that a file for git lacks, and gives them. They come first, since the
+ * last line that fits is the one that holds: what somebody wrote still does. Nothing is done when
+ * there is no such file.
+ */
+export function addLines(path: string, wanted: string): string[] {
+  const text = read(path);
+  if (text === null) return [];
+  // node_modules, /node_modules and node_modules/ keep the same out.
+  const plain = (line: string) =>
+    line
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/^\/|\/$/g, "");
+  const have = new Set(text.split(/\r?\n/).map(plain));
+  const lacks: string[] = [];
+  for (const [i, line] of wanted.split("\n").entries()) {
+    if (line === "" || have.has(plain(line))) continue;
+    // A line with ! opens what the line before it closes, and does nothing before one further down.
+    if (line.startsWith("!") && !lacks.includes(wanted.split("\n")[i - 1]!)) continue;
+    lacks.push(line);
+  }
+  if (lacks.length) {
+    const end = text.includes("\r\n") ? "\r\n" : "\n";
+    writeFileSync(path, lacks.map((line) => line + end).join("") + text);
+  }
+  return lacks;
+}
+
 /** Writes the files and the scripts that an app from before lacks, and nothing over another. */
 export function writeDeployFiles(dir: string): string[] {
   const done: string[] = [];
@@ -392,14 +447,13 @@ export function writeDeployFiles(dir: string): string[] {
     }
   }
   const ignore = join(dir, ".gitignore");
-  const ignored = (read(ignore) ?? "").split(/\r?\n/);
-  const lacks = [".env*", "!.env.example", "*.db", "*.db-*", "*.db.*"].filter(
-    (line) => !ignored.includes(line),
-  );
-  if (lacks.length) {
-    const before = ignored.join("\n").trimEnd();
-    writeFileSync(ignore, `${before ? `${before}\n` : ""}${lacks.join("\n")}\n`);
-    done.push(`changed: .gitignore, with ${lacks.join(" ")}`);
+  const wanted = startFiles("app", "0.0.0")[".gitignore"]!;
+  if (existsSync(ignore)) {
+    const lacks = addLines(ignore, wanted);
+    if (lacks.length) done.push(`changed: .gitignore, with ${lacks.join(" ")}`);
+  } else {
+    writeFileSync(ignore, wanted);
+    done.push("new: .gitignore");
   }
   return done;
 }
@@ -409,6 +463,7 @@ export async function production(dir: string, doc: Doc, url?: string): Promise<n
   const checks: Check[] = [
     files(dir),
     server(dir),
+    events(dir, doc),
     drafts(dir),
     signIn(dir, doc),
     approval(dir),

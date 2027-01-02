@@ -21,6 +21,8 @@ export interface Limits {
   body: number;
   /** Without one byte of an answer that the caller has taken, in milliseconds. */
   answer: number;
+  /** That another process has kept this one from writing, before the server is not ready. */
+  locked: number;
   /** Requests that wait on one connection, for the answer to the one before them. */
   waiting: number;
   /** For the requests that run when the server is told to stop, in milliseconds. */
@@ -35,6 +37,7 @@ export const LIMITS: Limits = {
   headers: 10_000,
   body: 30_000,
   answer: 30_000,
+  locked: 5000,
   waiting: 10,
   stop: 25_000,
   stopBody: 5000,
@@ -213,7 +216,11 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
       return "The database file was moved, removed or replaced while the server was running. Start the server again.";
     }
     try {
-      return app.databaseFits() ? null : "The tables were changed. Start the server again.";
+      if (!app.databaseFits()) return "The tables were changed. Start the server again.";
+      if (app.runtime.lockedFor() >= limits.locked) {
+        return "Nothing can be stored: another process has the lock of the database, and does not let it go. Find out what has the file open, and stop it.";
+      }
+      return null;
     } catch (err: any) {
       return `The database does not answer: ${err?.message ?? err}`;
     }
