@@ -115,6 +115,11 @@ export interface Runtime extends RuntimeOptions {
    * `waitMs` is for the lock, as in `whenFree`.
    */
   transaction<T>(kind: "read" | "write", work: () => T | Promise<T>, waitMs?: number): Promise<T>;
+  /**
+   * For how many milliseconds nothing could be written, since another process has the lock. 0 when
+   * something can. It is known from the first write that had to wait, and is then looked at again.
+   */
+  lockedFor(): number;
   /** Whether the tables are still those that the server started on. */
   databaseFits(): boolean;
   /** Throws inside the work of `exclusive`, where waiting for more of it would never end. */
@@ -152,6 +157,8 @@ export const isChanged = (err: unknown): boolean =>
 /** How much longer than one handler a write waits, in milliseconds: others may be before it. */
 const EXTRA_WAIT = 10_000;
 const BETWEEN_TRIES = 5;
+/** A lock that nobody has met for this long, in milliseconds, is not the one that is met now. */
+const SAME_LOCK = 120_000;
 
 /** How many statements are kept ready. The SQL of an operation is the same each time it runs. */
 const KEPT = 500;
@@ -249,6 +256,27 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   let sending: string | null = null;
   let hung = 0;
   let hungSaid = Number.NEGATIVE_INFINITY;
+  /** Since when the database is locked by another process, and when that was last met. */
+  let locked: { since: number; seen: number } | null = null;
+  /** Does the work, and keeps whether another process was in its way. It waits for nothing. */
+  const unlessLocked = <T>(work: () => T): T => {
+    // SQLite would wait by stopping the whole process.
+    db.exec("PRAGMA busy_timeout = 0;");
+    try {
+      const result = work();
+      locked = null;
+      return result;
+    } catch (err) {
+      if (isBusy(err)) {
+        const now = Date.now();
+        const since = locked && now - locked.seen < SAME_LOCK ? locked.since : now;
+        locked = { since, seen: now };
+      }
+      throw err;
+    } finally {
+      db.exec(`PRAGMA busy_timeout = ${timeout};`);
+    }
+  };
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
@@ -294,14 +322,10 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     },
     async whenFree(work, waitMs = handlerTimeoutMs + EXTRA_WAIT) {
       for (const end = Date.now() + waitMs; ; ) {
-        // SQLite would wait by stopping the whole process.
-        db.exec("PRAGMA busy_timeout = 0;");
         try {
-          return work();
+          return unlessLocked(work);
         } catch (err) {
           if (!isBusy(err) || Date.now() >= end) throw err;
-        } finally {
-          db.exec(`PRAGMA busy_timeout = ${timeout};`);
         }
         await new Promise((done) => setTimeout(done, BETWEEN_TRIES));
       }
@@ -321,6 +345,16 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         if (db.isOpen && db.isTransaction) db.exec("ROLLBACK");
         throw err;
       }
+    },
+    lockedFor() {
+      // In a transaction of our own the lock is ours.
+      if (!locked || db.isTransaction) return 0;
+      try {
+        unlessLocked(() => db.exec("BEGIN IMMEDIATE; ROLLBACK;"));
+      } catch (err) {
+        if (!isBusy(err)) throw err;
+      }
+      return locked ? locked.seen - locked.since : 0;
     },
     databaseFits: () => generationOf(db) === started.generation,
     refuseInside() {
