@@ -175,6 +175,8 @@ const TAKEN = Symbol("another process did it");
  * after longer and longer, up to an hour. It is always tried at its next time.
  */
 export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule {
+  // Its timer would belong to that command, and so would every run of it.
+  rt.refuseInside();
   const all = jobs.map((job) => planned(rt, job));
   for (const [i, { name }] of all.entries()) {
     if (all.findIndex((job) => job.name === name) !== i) {
@@ -283,7 +285,11 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
   sleep(0);
 
   return {
-    runDue: async () => (await once()).ran,
+    async runDue() {
+      // A pass waits for the one before it, and that one may be waiting for who asks here.
+      rt.refuseInside();
+      return (await once()).ran;
+    },
     stop() {
       stopped = true;
       clearTimeout(timer);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -512,6 +512,74 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
     assert.equal(await quiet(() => main(["new", out])), 2);
   } finally {
     // On Windows a file that was just written can still be held for a moment.
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("the server goes on when a handler forgets an await", async () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out]), 0);
+    assert.equal(await main(["gen", out]), 0);
+  } finally {
+    Object.assign(console, { log, error });
+  }
+  writeFileSync(
+    join(out, handlerPath("note.create")),
+    `export const handler = (ctx) => {
+      const later = async () => {
+        await new Promise((done) => setTimeout(done, 20));
+        ctx.tx.Note.create({ title: "late" });
+      };
+      later();
+      return { note_id: ctx.tx.Note.create({ title: ctx.input.title }).id };
+    };`,
+  );
+  const server = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", join(out, "src/main.ts")],
+    { cwd: out, env: { ...process.env, PORT: "0", HOST: "127.0.0.1", VARD_DEV_AUTH: "1" } },
+  );
+  const ended = new Promise((done) => server.once("close", done));
+  let said = "";
+  for (const stream of [server.stdout, server.stderr]) {
+    stream.on("data", (data) => {
+      said += data;
+    });
+  }
+  /** Waits until the server has said it, and fails when it has ended or takes too long. */
+  const hears = async (text: RegExp) => {
+    for (const end = Date.now() + 20_000; !text.test(said); ) {
+      if (server.exitCode !== null || Date.now() > end) assert.fail(`${text} is not in:\n${said}`);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    return text.exec(said)!;
+  };
+  try {
+    const [, port] = await hears(/running at http:\/\/localhost:(\d+)/);
+    const at = `http://127.0.0.1:${port}`;
+    const { users } = (await (await fetch(`${at}/dev/users`)).json()) as any;
+    const actor = JSON.stringify({ client: "web", id: users[0].id, role: "member" });
+    const headers = { "content-type": "application/json", "vard-dev-actor": actor };
+    const create = await fetch(`${at}/api/commands/note.create`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ title: "first" }),
+    });
+    assert.equal(create.status, 200, await create.text());
+    await hears(/unhandled_rejection Error: note\.create has ended/);
+    const list = await fetch(`${at}/api/views/note.list`, { method: "POST", headers, body: "{}" });
+    const { items } = (await list.json()) as any;
+    assert.deepEqual(
+      items.map((note: any) => note.title),
+      ["first"],
+    );
+  } finally {
+    server.kill();
+    await ended;
     rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });

@@ -1,7 +1,7 @@
 // The HTTP protocol of vard/1: chapter 4 of the standard.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { commandInput, entityFields, entityRelations, parseValue } from "vard-format";
-import { checkKey, runCommand, storedRows } from "./commands.ts";
+import { checkKey, during, runCommand, settle, startLife, storedRows } from "./commands.ts";
 import {
   type Caller,
   canEverAllow,
@@ -14,7 +14,15 @@ import { isFilename, SIGNATURES, systemFiles, systemPorts } from "./files.ts";
 import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
 import { type Job, runAsSystem, type Schedule, schedule } from "./system.ts";
-import { compareText, invalid, isObject, Problem, parseFields, uuidv7 } from "./util.ts";
+import {
+  compareText,
+  invalid,
+  isObject,
+  Problem,
+  parseFields,
+  UNKNOWN_TYPE,
+  uuidv7,
+} from "./util.ts";
 import { runView } from "./views.ts";
 
 export interface Request {
@@ -27,6 +35,13 @@ export interface Request {
   /** True when the body was cut off because it was larger than the operation accepts. */
   truncated?: boolean;
 }
+
+/** Reads at most one byte more than `limit`, to know that there was more. */
+export type ReadBody = (limit: number) => Promise<{ body: Uint8Array; truncated: boolean }>;
+
+/** What `ReadBody` throws when the sender went away. Nobody gets the answer, and it is no error here. */
+export const bodyStopped = () =>
+  new Problem(400, "BadRequest", "The connection was closed before the whole body had come.");
 
 export interface Response {
   status: number;
@@ -56,7 +71,8 @@ export interface AppOptions extends RuntimeOptions {
   /**
    * Finds out who is calling. Return `null` when the request has no credentials, and throw
    * `new Problem(401, "Unauthorized", ...)` when they are not valid. `read` gives the stored
-   * rows, for a session, a key or the role of a user that is kept there.
+   * rows, for a session, a key or the role of a user that is kept there. The request of an upload
+   * has no `body` here: it is read when the caller is known, and may use the command.
    */
   authenticate: (
     request: Request,
@@ -72,8 +88,11 @@ export interface AppOptions extends RuntimeOptions {
 }
 
 export interface App {
-  /** Answers one request, without a network. */
-  call(request: Request): Promise<Response>;
+  /**
+   * Answers one request, without a network. With `readBody` the body is read when it is needed,
+   * and not at all for an upload from someone who may not use the command.
+   */
+  call(request: Request, readBody?: ReadBody): Promise<Response>;
   /** For `http.createServer`. */
   handle(req: IncomingMessage, res: ServerResponse): void;
   /** Maximum accepted request body size in bytes for a route, or `null` if unknown. */
@@ -117,19 +136,24 @@ export function createApp(options: AppOptions): App {
   const read: ReadStored = (work) =>
     rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: rt.now() };
-      return work(storedRows(rt, caller, "authenticate", () => ({ read: true })));
+      const life = startLife("authenticate", false);
+      const tx = storedRows(rt, caller, "authenticate", () => ({ read: true }), life);
+      return settle(rt, life, () => work(tx));
     });
 
   function system<T>(work: (tx: any, files: any) => T): Promise<T> {
     return rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
+      const life = startLife("The application", true);
       rt.db.exec("BEGIN IMMEDIATE");
       try {
         const result = work(
-          storedRows(rt, caller, "The application", everything),
-          systemFiles(rt, caller.now),
+          storedRows(rt, caller, "The application", everything, life),
+          during(rt, life, "files.", systemFiles(rt, caller.now)),
         );
         if (result instanceof Promise) {
+          // What it still does fails, and nobody waits for it.
+          result.catch(() => {});
           throw new Error("The work of system must not be async: it is one transaction.");
         }
         rt.db.exec("COMMIT");
@@ -137,6 +161,8 @@ export function createApp(options: AppOptions): App {
       } catch (err) {
         if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
         throw storageProblem(err) ?? err;
+      } finally {
+        life.ended = true;
       }
     });
   }
@@ -331,7 +357,12 @@ export function createApp(options: AppOptions): App {
 
   // --- Files ------------------------------------------------------------------------------------
 
-  async function upload(req: Request, commandName: string, inputName: string): Promise<Response> {
+  async function upload(
+    req: Request,
+    readBody: () => Promise<void>,
+    commandName: string,
+    inputName: string,
+  ): Promise<Response> {
     const def = doc.commands[commandName];
     const rule = def.input[inputName].file;
     const caller = await authenticate(req, def.clients);
@@ -339,11 +370,13 @@ export function createApp(options: AppOptions): App {
     if (!canEverAllow(createCtx(doc, caller), def.access)) {
       throw new Problem(403, "Forbidden", "You cannot do this.");
     }
+    // Everything above needs only the headers: a stranger cannot make the server hold a file.
+    await readBody();
     const bytes = Buffer.from(req.body ?? []);
     if (req.truncated || bytes.length > rule.max_bytes) {
       throw new Problem(413, "FileTooLarge", `At most ${rule.max_bytes} bytes.`);
     }
-    const declared = mediaType(req);
+    const declared = mediaType(req) || UNKNOWN_TYPE;
     const detected = SIGNATURES.find(([, test]) => test(bytes))?.[0];
     const checked = SIGNATURES.some(([type]) => type === declared) || detected !== undefined;
     const accepted = rule.accept.includes("*/*") || rule.accept.includes(declared);
@@ -393,19 +426,21 @@ export function createApp(options: AppOptions): App {
       .filter((v) => shows(v, v.from, entity, field))
       .flatMap((v) => v.clients as string[]);
     const caller = await authenticate(req, clients);
+    const known = parseValue({ type: "uuid" }, id);
+    if (!known.ok) throw new Problem(404, "NotFound", "There is no such file.");
     return rt.exclusive((): Response => {
       const c = createCtx(doc, caller);
       const rows = { row: { alias: "t0", entity } };
       const row = policySql(c, doc.entities[entity].visibility.row, { known: c.base, rows });
       const cell = fieldReadable(c, entity, "t0", field);
-      const sql = `SELECT f."content", f."content_type", f."filename" FROM ${q(entity)} AS t0 JOIN "_vard_files" AS f ON f."id" = t0.${q(field)} WHERE t0."id" = ${c.binder.bind(id)} AND ${outSql(row)} AND ${outSql(cell)}`;
+      const sql = `SELECT f."content", f."content_type", f."filename" FROM ${q(entity)} AS t0 JOIN "_vard_files" AS f ON f."id" = t0.${q(field)} WHERE t0."id" = ${c.binder.bind(known.value)} AND ${outSql(row)} AND ${outSql(cell)}`;
       const file = rt.get(sql, c.binder.params);
       if (!file) throw new Problem(404, "NotFound", "There is no such file.");
       return {
         status: 200,
         bytes: file.content,
         headers: {
-          "Content-Type": file.content_type,
+          "Content-Type": file.content_type || UNKNOWN_TYPE,
           "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "private, no-store",
@@ -499,11 +534,11 @@ export function createApp(options: AppOptions): App {
 
   // --- Addresses --------------------------------------------------------------------------------
 
+  /** Does a request. An operation with `callerFirst` reads the body itself, with `readBody`. */
+  type Run = (req: Request, readBody: () => Promise<void>) => Promise<Response>;
+
   /** The operation behind an address, and how large a body it accepts. */
-  function route(
-    method: string,
-    path: string,
-  ): { limit: number; run: (req: Request) => Promise<Response> } {
+  function route(method: string, path: string): { limit: number; run: Run; callerFirst?: boolean } {
     let parts: string[];
     try {
       parts = path.split("/").slice(1).map(decodeURIComponent);
@@ -512,7 +547,7 @@ export function createApp(options: AppOptions): App {
     }
     const [area, ...rest] = parts as [string, ...string[]];
     const one = rest.length === 1;
-    const only = (wanted: string, run: (req: Request) => Promise<Response>, limit = JSON_LIMIT) => {
+    const only = (wanted: string, run: Run, limit = JSON_LIMIT) => {
       if (method !== wanted) throw new Problem(405, "MethodNotAllowed", `Use ${wanted}.`);
       return { limit, run };
     };
@@ -535,7 +570,8 @@ export function createApp(options: AppOptions): App {
         ? doc.commands[rest[0]!].input?.[rest[1]!]
         : undefined;
       if (input?.type === "file") {
-        return only("POST", (req) => upload(req, rest[0]!, rest[1]!), input.file.max_bytes);
+        const run: Run = (req, readBody) => upload(req, readBody, rest[0]!, rest[1]!);
+        return { ...only("POST", run, input.file.max_bytes), callerFirst: true };
       }
     }
     if (area === "files" && rest.length === 3) {
@@ -562,9 +598,21 @@ export function createApp(options: AppOptions): App {
     };
   }
 
-  async function call(req: Request): Promise<Response> {
+  function call(req: Request, readBody?: ReadBody): Promise<Response> {
+    // Thrown, and not answered: the one who is told is the author of the handler.
+    rt.refuseInside();
+    return answer(req, readBody);
+  }
+
+  async function answer(given: Request, readBody?: ReadBody): Promise<Response> {
+    const req = { ...given };
     try {
-      return await route(req.method, req.path).run(req);
+      const operation = route(req.method, req.path);
+      const read = async () => {
+        if (readBody) Object.assign(req, await readBody(operation.limit));
+      };
+      if (!operation.callerFirst) await read();
+      return await operation.run(req, read);
     } catch (err) {
       return failure(err, `${req.method} ${req.path}`);
     }
@@ -578,35 +626,29 @@ export function createApp(options: AppOptions): App {
       for (const [name, value] of Object.entries(req.headers)) {
         headers[name] = Array.isArray(value) ? value.join(", ") : value;
       }
-      let reply: Response;
-      try {
-        if (prefix && !url.startsWith(`${prefix}/`)) {
-          throw new Problem(404, "UnknownOperation", "There is nothing at this address.");
-        }
-        const path = url.slice(prefix.length);
-        const operation = route(method, path);
-        // Read at most one byte more than the operation accepts, to know that there was more.
+      const readBody: ReadBody = async (limit) => {
         const chunks: Buffer[] = [];
         let size = 0;
         let truncated = false;
-        for await (const chunk of req) {
-          if (truncated) continue;
-          size += chunk.length;
-          if (size > operation.limit + 1) truncated = true;
-          else chunks.push(chunk);
+        try {
+          for await (const chunk of req) {
+            if (truncated) continue;
+            size += chunk.length;
+            if (size > limit) truncated = true;
+            else chunks.push(chunk);
+          }
+        } catch {
+          throw bodyStopped();
         }
-        truncated ||= size > operation.limit;
-        reply = await operation.run({
-          method,
-          path,
-          headers,
-          body: Buffer.concat(chunks),
-          truncated,
-        });
-      } catch (err) {
-        req.resume();
-        reply = failure(err, `${method} ${url}`);
-      }
+        return { body: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), truncated };
+      };
+      // An address outside the prefix is one that no operation has.
+      const inside = !prefix || url.startsWith(`${prefix}/`);
+      const path = inside ? url.slice(prefix.length) : "";
+      const reply = await answer({ method, path, headers }, readBody);
+      // What was not read is thrown away as it comes, and is never held. A connection that is closed
+      // while the sender is still sending would take the answer with it.
+      req.resume();
       const body =
         reply.bytes ?? (reply.json === undefined ? undefined : JSON.stringify(reply.json));
       res.writeHead(reply.status, reply.headers).end(body);

@@ -1,17 +1,19 @@
 // What every part of the runtime shares: the document, the database, and how rows are stored.
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
 import { type Caller, compile, createCtx } from "./conditions.ts";
 import { explain, inUse, missing, pointsNowhere, ruleBroken, taken } from "./messages.ts";
 import { fromDb, prepareDatabase, q, toDb } from "./schema.ts";
-import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
+import { type Doc, type FieldDef, Problem, UNKNOWN_TYPE, uuidv7 } from "./util.ts";
 
 export interface LogEntry {
   level: "info" | "error";
   /**
-   * `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`, and `unknown_caller`
-   * when what `authenticate` gave names no client, role or user of the service. `invariant_broken`
-   * is information, and has the name of the invariant.
+   * `internal_error`, `not_found`, `event_delivery_failed`, `scheduled_run_failed`,
+   * `unknown_actor`, `late_use` when a handler uses its `ctx` after the command has ended, and
+   * `unknown_caller` when what `authenticate` gave names no client, role or user of the service.
+   * `invariant_broken` is information, and has the name of the invariant.
    */
   event: string;
   operation?: string;
@@ -52,6 +54,12 @@ export interface RuntimeOptions {
    * the clock. What it gives is checked, and stored in UTC with milliseconds.
    */
   now?: () => string;
+  /**
+   * How long a handler may take, with the ports it waits for, in milliseconds. The service does
+   * one thing at a time, so everyone waits meanwhile. After this the command is rolled back and
+   * answered as an InternalError. Default: 30000. `Infinity` turns it off.
+   */
+  handlerTimeoutMs?: number;
 }
 
 /** How long to wait, in milliseconds, before an event that failed is delivered again. */
@@ -65,11 +73,14 @@ export interface Runtime extends RuntimeOptions {
   ports: Record<string, Record<string, (input: any, files: any) => unknown>>;
   log: (entry: LogEntry) => void;
   now: () => string;
+  handlerTimeoutMs: number;
   all(sql: string, params?: Params): Row[];
   get(sql: string, params?: Params): Row | undefined;
   run(sql: string, params?: Params): void;
   /** Runs one request at a time, so that nobody reads what a running command has not saved. */
   exclusive<T>(work: () => T | Promise<T>): Promise<T>;
+  /** Throws inside the work of `exclusive`, where waiting for more of it would never end. */
+  refuseInside(): void;
   files: {
     describe(id: string | null): Omit<FileInfo, "id"> | null;
     info(id: string | null): FileInfo | null;
@@ -99,20 +110,32 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       }
     }
   }
+  const handlerTimeoutMs = options.handlerTimeoutMs ?? 30_000;
+  if (!(handlerTimeoutMs > 0)) {
+    throw new Error("handlerTimeoutMs must be more than 0. Infinity turns the time limit off.");
+  }
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
   /** The next attempt, while one is planned. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let wait = FIRST_WAIT;
+  /** Whether a delivery has been tried since the start. */
+  let tried = false;
+  // Which work of `exclusive` the running code belongs to, also after an await. It is over when
+  // `running` is false: what a handler left behind may then use the service as anyone else.
+  const turns = new AsyncLocalStorage<{ running: boolean } | undefined>();
+  const log =
+    options.log ??
+    ((entry: LogEntry) => {
+      if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
+    });
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
-    log:
-      options.log ??
-      ((entry) => {
-        if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
-      }),
+    // Nothing waits for the log, so it may use the service, also when a handler is running.
+    log: (entry) => turns.run(undefined, () => log(entry)),
+    handlerTimeoutMs,
     // Times are compared as texts, so a clock that gives another form would answer wrong.
     now: () => {
       const given = clock();
@@ -128,15 +151,29 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     get: (sql, params = {}) => db.prepare(sql).get(used(sql, params)) as Row | undefined,
     run: (sql, params = {}) => void db.prepare(sql).run(used(sql, params)),
     exclusive(work) {
-      const result = queue.then(work);
+      rt.refuseInside();
+      const turn = { running: true };
+      const result = queue
+        .then(() => turns.run(turn, work))
+        .finally(() => {
+          turn.running = false;
+        });
       queue = result.catch(() => {});
       return result;
+    },
+    refuseInside() {
+      if (!turns.getStore()?.running) return;
+      throw new Error(
+        "The service was called from inside a handler, a port or other work that it is running. It does one thing at a time, so that call would wait for itself. In a handler, use ctx.tx, and give a port what it needs as input. Do the rest before the command, or after it in onEvent.",
+      );
     },
     files: {
       info(id) {
         if (id === null) return null;
         const sql = `SELECT "id", "filename", "content_type", "size" FROM "_vard_files" WHERE "id" = :id`;
-        return (rt.get(sql, { id }) as FileInfo | undefined) ?? null;
+        const file = rt.get(sql, { id }) as FileInfo | undefined;
+        // A file that was stored before a missing type got one.
+        return file ? { ...file, content_type: file.content_type || UNKNOWN_TYPE } : null;
       },
       describe(id) {
         const info = rt.files.info(id);
@@ -154,7 +191,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     deliverEvents() {
       if (!rt.onEvent || delivering || !db.isOpen) return;
       delivering = true;
-      void deliver();
+      tried = true;
+      // onEvent is outside the turn of the command, so it may use the service.
+      void turns.run(undefined, deliver);
     },
   };
 
@@ -207,7 +246,11 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     retry.unref();
   }
   // What an earlier run did not deliver. Not at once: onEvent may use the app that is being made.
-  if (rt.onEvent) deliverLater(0);
+  // When a command has come first, all that waits was tried after it, and this is not one more try.
+  if (rt.onEvent) {
+    const first = () => tried || rt.deliverEvents();
+    setTimeout(() => void rt.exclusive(first), 0).unref();
+  }
   return rt;
 }
 
@@ -254,6 +297,23 @@ function storable(rt: Runtime, name: string, def: FieldDef, value: any, current:
     throw new Problem(422, "ConstraintViolation", `${name}: ${why}`);
   }
   return toDb(def, parsed.value);
+}
+
+/**
+ * Does all of the work on a row, or none of it. A handler may catch the error and go on, and what
+ * was refused must then not be stored with the rest.
+ */
+function whole<T>(rt: Runtime, work: () => T): T {
+  rt.db.exec("SAVEPOINT vard_row");
+  try {
+    const result = work();
+    rt.db.exec("RELEASE vard_row");
+    return result;
+  } catch (err) {
+    // SQLite ends the transaction itself for some errors, such as a full disk.
+    if (rt.db.isTransaction) rt.db.exec("ROLLBACK TO vard_row; RELEASE vard_row");
+    throw err;
+  }
 }
 
 function write(rt: Runtime, sql: string, params: Params): void {
@@ -313,7 +373,10 @@ function checkInvariants(rt: Runtime, entity: string, id: string): void {
   }
 }
 
-export function insertRow(rt: Runtime, caller: Caller, entity: string, values: Row): Row {
+export const insertRow = (rt: Runtime, caller: Caller, entity: string, values: Row): Row =>
+  whole(rt, () => insert(rt, caller, entity, values));
+
+function insert(rt: Runtime, caller: Caller, entity: string, values: Row): Row {
   const fields = entityFields(rt.doc, entity) as Record<string, FieldDef>;
   const row: Row = { id: uuidv7(), created_at: caller.now, updated_at: caller.now, version: 1 };
   for (const [name, def] of Object.entries(fields)) {
@@ -380,7 +443,10 @@ function namedReference(
   return err;
 }
 
-export function updateRow(rt: Runtime, now: string, entity: string, id: string, patch: Row): Row {
+export const updateRow = (rt: Runtime, now: string, entity: string, id: string, patch: Row): Row =>
+  whole(rt, () => update(rt, now, entity, id, patch));
+
+function update(rt: Runtime, now: string, entity: string, id: string, patch: Row): Row {
   const fields = entityFields(rt.doc, entity) as Record<string, FieldDef>;
   const current = loadRow(rt, entity, id);
   if (!current) throw new Error(`There is no ${entity} ${id} to update.`);
@@ -411,10 +477,19 @@ export function updateRow(rt: Runtime, now: string, entity: string, id: string, 
 export function removeRow(rt: Runtime, now: string, entity: string, id: string): void {
   // A cascade may delete rows that refer to each other, so references are checked at the end.
   rt.db.exec("PRAGMA defer_foreign_keys = ON;");
+  try {
+    whole(rt, () => remove(rt, now, entity, id));
+  } finally {
+    // What is written after this is checked at once again, so that the handler is told.
+    rt.db.exec("PRAGMA defer_foreign_keys = OFF;");
+  }
+}
+
+function remove(rt: Runtime, now: string, entity: string, id: string): void {
   const seen = new Set<string>();
   // Rows that lost a reference. Each is one change, however many of its fields became null.
   const emptied = new Map<string, { entity: string; id: string }>();
-  const remove = (name: string, rowId: string) => {
+  const removeOne = (name: string, rowId: string) => {
     const key = `${name}:${rowId}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -427,7 +502,7 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
         for (const referrer of rt.all(sql, { id: rowId })) {
           const referrerKey = `${other}:${referrer.id}`;
           if (seen.has(referrerKey)) continue;
-          if (def.on_delete === "cascade") remove(other, referrer.id);
+          if (def.on_delete === "cascade") removeOne(other, referrer.id);
           else if (def.on_delete === "set_null") {
             // This counts as a change of that row: one change, the first time.
             const first = !emptied.has(referrerKey);
@@ -449,7 +524,7 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
       rt.run(`DELETE FROM "_vard_files" WHERE "id" = :file`, { file: row[field] });
     }
   };
-  remove(entity, id);
+  removeOne(entity, id);
   // The invariants must hold for the row as it ends, and a cascade may have deleted it since.
   for (const [key, row] of emptied) {
     if (!seen.has(key)) checkInvariants(rt, row.entity, row.id);

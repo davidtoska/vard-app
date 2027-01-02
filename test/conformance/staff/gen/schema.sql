@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS "_vard_events" (
   "created_at" TEXT NOT NULL,
   "delivered_at" TEXT
 ) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_events_waiting" ON "_vard_events" ("seq") WHERE "delivered_at" IS NULL;
 
 CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "slot" TEXT PRIMARY KEY,

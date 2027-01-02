@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS "_vard_events" (
   "created_at" TEXT NOT NULL,
   "delivered_at" TEXT
 ) STRICT;
+CREATE INDEX IF NOT EXISTS "_vard_events_waiting" ON "_vard_events" ("seq") WHERE "delivered_at" IS NULL;
 
 CREATE TABLE IF NOT EXISTS "_vard_replies" (
   "slot" TEXT PRIMARY KEY,
@@ -64,7 +65,8 @@ export function schemaSql(doc: Doc): string {
       if (field.choice_set) column += ` REFERENCES "_vard_options" ("id")`;
       if (field.type === "file") column += ` REFERENCES "_vard_files" ("id")`;
       columns.push(column);
-      if (field.references || field.choice_set) {
+      // Without an index, deleting what is referred to reads the whole table.
+      if (field.references || field.choice_set || field.type === "file") {
         indexes.push(
           `CREATE INDEX IF NOT EXISTS ${q(`${entity}_${name}`)} ON ${q(entity)} (${q(name)});`,
         );
