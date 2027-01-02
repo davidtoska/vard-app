@@ -74,6 +74,13 @@ When the editor or \`npm run gen\` says no, change what you wrote, and never wha
 
 In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A file in an input is the id that the upload answered with.
 
+\`find\`, \`count\` and \`sum\` take the same question, and the database answers it. Never read every row to compare in the handler:
+
+- \`{ status: "booked" }\` is equal to, and \`{ ended_at: null }\` has no value.
+- \`{ total: { gte: "100", lt: "200" } }\` is a range: \`gt\`, \`gte\`, \`lt\` and \`lte\`, for numbers, decimals, dates, times and texts.
+- \`{ status: { in: ["held", "booked"] } }\` is one of these, \`{ status: { not: "gone" } }\` is not, \`not\` takes a list too, and \`{ not: null }\` has a value.
+- What overlaps a period: \`ctx.tx.Booking.find({ room_id, starts_at: { lt: end }, ends_at: { gt: start } })\`.
+
 ## Signing in, and calling the service
 
 - Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`. Call its enum \`UserRole\`: \`Role\` is taken.

@@ -171,10 +171,14 @@ interface FindOptions {
 }
 
 const COMPARE: Record<string, string> = { gt: ">", gte: ">=", lt: "<", lte: "<=" };
+/** The types whose values have an order. Those of an enum would be compared by their letters. */
+const ORDERED = ["int", "float", "decimal", "date", "timestamp", "string", "email", "uuid"];
 
 /**
- * The WHERE of a find. A value means "is equal to", and `{ gt, gte, lt, lte, ne, in }` compares.
+ * The WHERE of a find. A value means "is equal to", and `{ gt, gte, lt, lte, in, not }` compares.
+ * `not` takes a value, `null` or a list. `ne` is the older name of `not` with one value.
  * A value that is `undefined` is a mistake in the handler: leaving it out would match every row.
+ * So is a comparison with nothing in it, such as a `Date`.
  * Every value is put in the form it is stored in, so that a time with another zone, or without
  * milliseconds, compares as the time it is. A value of the wrong type is a mistake too.
  */
@@ -204,10 +208,16 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
     if (!def) throw new Error(`${entity} has no field ${field}.`);
     const column = q(field);
     if (value === undefined) throw new Error(`A find on ${entity} got undefined for ${field}.`);
+    // A value that is an object itself can only be asked for as it is, or for being there.
+    const whole = def.type === "json" || def.type === "file" || def.array;
     if (value === null) parts.push(`${column} IS NULL`);
-    else if (!isObject(value) || def.type === "json" || def.type === "file" || def.array) {
-      parts.push(`${column} = ${bind(field, def, value)}`);
-    } else {
+    else if (whole && isObject(value) && isThere(value)) parts.push(`${column} IS NOT NULL`);
+    else if (!isObject(value) || whole) parts.push(`${column} = ${bind(field, def, value)}`);
+    else {
+      if (Object.keys(value).length === 0) {
+        const what = value instanceof Date ? "a Date. Give the time as a text" : "{}";
+        throw new Error(`A find on ${entity} got nothing to compare ${field} with: ${what}.`);
+      }
       for (const [op, operand] of Object.entries<any>(value)) {
         if (operand === undefined) {
           throw new Error(`A find on ${entity} got undefined for ${field}.${op}.`);
@@ -216,11 +226,19 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
           if (!Array.isArray(operand)) throw new Error(`${field}.in must be a list.`);
           const list = operand.map((v) => bind(field, def, v)).join(", ");
           parts.push(operand.length ? `${column} IN (${list})` : "0");
-        } else if (op === "ne") {
+        } else if (op === "not" && Array.isArray(operand)) {
+          const list = operand.map((v) => bind(field, def, v)).join(", ");
+          // A row without a value has none of them.
+          if (operand.length) parts.push(`(${column} IS NULL OR ${column} NOT IN (${list}))`);
+        } else if (op === "not" || op === "ne") {
           parts.push(
             operand === null
               ? `${column} IS NOT NULL`
               : `${column} IS NOT ${bind(field, def, operand)}`,
+          );
+        } else if (COMPARE[op] && !ORDERED.includes(def.type)) {
+          throw new Error(
+            `${entity}.${field} is ${def.type}, which has no order to compare by. Name the values: { in: [...] }.`,
           );
         } else if (COMPARE[op] && operand !== null) {
           parts.push(
@@ -234,6 +252,12 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
   }
   return { where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
 }
+
+/** `{ not: null }`: has a value, whatever it is. */
+const isThere = (value: Record<string, any>) => {
+  const keys = Object.keys(value);
+  return keys.length === 1 && ["not", "ne"].includes(keys[0]!) && value[keys[0]!] === null;
+};
 
 /** What may be done with the rows of one entity. A list names the fields that may be written. */
 export interface Rights {

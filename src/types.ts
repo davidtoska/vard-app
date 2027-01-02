@@ -90,6 +90,22 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
   return object(lines, indent);
 }
 
+/** Types whose values have an order. Those of an enum are names, and a bool is one of two. */
+const ORDERED = ["int", "float", "decimal", "date", "timestamp", "string", "email", "uuid"];
+
+/** What a handler can ask of each field in a find, as the type of the field allows. */
+function matchLines(fields: Record<string, Field>): string[] {
+  return Object.entries(fields).map(([name, field]) => {
+    const value = tsType({ ...field, nullable: false }, "row");
+    const given = field.type === "file" ? `${value} | string` : value;
+    const compares =
+      field.array || field.type === "file" || field.type === "json"
+        ? "HasValue"
+        : `${ORDERED.includes(field.type) ? "Compare" : "Among"}<${value}>`;
+    return `${key(name)}?: ${given}${field.nullable ? " | null" : ""} | ${compares};`;
+  });
+}
+
 const required = (field: Field) => !field.nullable && field.default === undefined;
 
 /** The fields of an entity that can be added up. */
@@ -158,6 +174,8 @@ export function emitTypes(doc: Doc): TypesResult {
         fieldLines(def.fields, "write", () => false),
         "",
       )}`,
+      `/** What a find, a count or a sum can ask of ${entity}. */`,
+      `export interface ${entity}Match ${object(matchLines(fields), "")}`,
       `/** A new ${entity}: the fields it must have, and the ones that get a default or null. */`,
       `export interface ${entity}Values ${object(
         fieldLines(def.fields, "write", (f) => !required(f)),
@@ -257,34 +275,51 @@ export interface ViewPage<V extends keyof Views> {
     "",
     "// --- Commands ---------------------------------------------------------------",
     "",
-    `/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+    `/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * \`null\`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of \`not\` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * \`{ gte: from, lt: to }\` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. \`null\`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** \`{ not: null }\`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
 }
 /** A value means "is equal to", and \`null\` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless \`limit\` is given. They come in
    * the order of \`sort_by\` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: \`find({ starts_at: { lt: end }, ends_at: { gt: start } })\`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -318,7 +353,7 @@ interface Deletes {
       const reads =
         declared || (command.reads ?? []).includes(entity) || command.target?.entity === entity;
       if (!reads) continue;
-      const parts = [`Reads<${entity}Row, ${numbers(doc, entity)}>`];
+      const parts = [`Reads<${entity}Row, ${numbers(doc, entity)}, ${entity}Match>`];
       if (declared?.create) {
         const fields = doc.entities[entity].fields as Record<string, Field>;
         const listed: string[] = declared.create;
@@ -425,7 +460,7 @@ export interface CommandResult<C extends keyof Commands> {
     )}`,
     "/** The stored rows of every entity, without policies, for reading. */",
     `export interface StoredRows ${object(
-      Object.keys(doc.entities).map((e) => `${e}: Reads<${e}Row, ${numbers(doc, e)}>;`),
+      Object.keys(doc.entities).map((e) => `${e}: Reads<${e}Row, ${numbers(doc, e)}, ${e}Match>;`),
       "",
     )}`,
     `/** The stored rows as the application itself uses them, outside a command: see \`system\` in gen/app.ts. */

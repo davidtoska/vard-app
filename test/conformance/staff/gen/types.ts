@@ -45,6 +45,15 @@ export interface UserWrite {
   email: string;
   name: string;
 }
+/** What a find, a count or a sum can ask of User. */
+export interface UserMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  email?: string | Compare<string>;
+  name?: string | Compare<string>;
+}
 /** A new User: the fields it must have, and the ones that get a default or null. */
 export interface UserValues {
   email: string;
@@ -64,6 +73,16 @@ export interface DepartmentWrite {
   name: string;
   code: string;
   manager_id: string | null;
+}
+/** What a find, a count or a sum can ask of Department. */
+export interface DepartmentMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  name?: string | Compare<string>;
+  code?: string | Compare<string>;
+  manager_id?: string | null | Compare<string>;
 }
 /** A new Department: the fields it must have, and the ones that get a default or null. */
 export interface DepartmentValues {
@@ -102,6 +121,24 @@ export interface EmployeeWrite {
   confidential: boolean;
   national_id: string | null;
 }
+/** What a find, a count or a sum can ask of Employee. */
+export interface EmployeeMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  user_id?: string | Compare<string>;
+  department_id?: string | Compare<string>;
+  name?: string | Compare<string>;
+  title?: string | null | Compare<string>;
+  phone?: string | null | Compare<string>;
+  salary?: string | Compare<string>;
+  hired_on?: string | Compare<string>;
+  active?: boolean | Among<boolean>;
+  confidential?: boolean | Among<boolean>;
+  national_id?: string | null | Compare<string>;
+}
 /** A new Employee: the fields it must have, and the ones that get a default or null. */
 export interface EmployeeValues {
   user_id: string;
@@ -129,6 +166,16 @@ export interface PayslipWrite {
   employee_id: string;
   period: string;
   amount: string;
+}
+/** What a find, a count or a sum can ask of Payslip. */
+export interface PayslipMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  employee_id?: string | Compare<string>;
+  period?: string | Compare<string>;
+  amount?: string | Compare<string>;
 }
 /** A new Payslip: the fields it must have, and the ones that get a default or null. */
 export interface PayslipValues {
@@ -259,34 +306,51 @@ export interface Ports {}
 
 // --- Commands ---------------------------------------------------------------
 
-/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * `null`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of `not` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * `{ gte: from, lt: to }` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. `null`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** `{ not: null }`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless `limit` is given. They come in
    * the order of `sort_by` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: `find({ starts_at: { lt: end }, ends_at: { gt: start } })`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -325,7 +389,7 @@ export interface EmployeeUpdateProfileContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "phone">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "phone">;
   };
 }
 export type EmployeeUpdateProfileHandler = (
@@ -355,7 +419,7 @@ export interface EmployeeChangeSalaryContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "salary">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "salary">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
@@ -393,7 +457,7 @@ export interface EmployeeHireContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
   };
   /**
      * Stops the command: it throws, and nothing is stored. `detail` is the text the user reads.
@@ -425,7 +489,7 @@ export interface DepartmentRenameContext {
   target: DepartmentRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Department: Reads<DepartmentRow, "version"> & Updates<DepartmentRow, DepartmentWrite, "name">;
+    Department: Reads<DepartmentRow, "version", DepartmentMatch> & Updates<DepartmentRow, DepartmentWrite, "name">;
   };
 }
 export type DepartmentRenameHandler = (
@@ -451,7 +515,7 @@ export interface ProbeOverreachContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeOverreachHandler = (
@@ -477,7 +541,7 @@ export interface ProbeCreateOutsideWritesContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeCreateOutsideWritesHandler = (
@@ -505,7 +569,7 @@ export interface ProbeSetTitleContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeSetTitleHandler = (
@@ -530,7 +594,7 @@ export interface ProbeFailAfterWriteContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
@@ -562,7 +626,7 @@ export interface ProbeUndeclaredErrorContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeUndeclaredErrorHandler = (
@@ -690,10 +754,10 @@ export interface FileInputs {}
 export interface FileFields {}
 /** The stored rows of every entity, without policies, for reading. */
 export interface StoredRows {
-  User: Reads<UserRow, "version">;
-  Department: Reads<DepartmentRow, "version">;
-  Employee: Reads<EmployeeRow, "version" | "salary">;
-  Payslip: Reads<PayslipRow, "version" | "amount">;
+  User: Reads<UserRow, "version", UserMatch>;
+  Department: Reads<DepartmentRow, "version", DepartmentMatch>;
+  Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch>;
+  Payslip: Reads<PayslipRow, "version" | "amount", PayslipMatch>;
 }
 /** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
 export type SystemRows = {

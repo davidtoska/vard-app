@@ -120,7 +120,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 | `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
 | `ctx.emit`, `ctx.fail`, `ctx.ports` | Only the events, errors and ports the command declares |
 
-`find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. The comparisons are `gt`, `gte`, `lt`, `lte`, `ne` and `in`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
+`find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. `count` and `sum` take the same. The comparisons are `gt`, `gte`, `lt`, `lte`, `in` and `not`, as the type of the field allows: an enum has no order, and `not` takes a value, a list or `null`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
 
 The types stop a handler that writes a field it may not, and the runtime stops it again if the types are cast away. When a command only stores its input, the draft that vard-app writes is already the whole handler.
 

@@ -44,6 +44,14 @@ export interface UserRow {
 export interface UserWrite {
   name: string;
 }
+/** What a find, a count or a sum can ask of User. */
+export interface UserMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  name?: string | Compare<string>;
+}
 /** A new User: the fields it must have, and the ones that get a default or null. */
 export interface UserValues {
   name: string;
@@ -74,6 +82,22 @@ export interface CaseWrite {
   category_id: string | null;
   owner_id: string | null;
 }
+/** What a find, a count or a sum can ask of Case. */
+export interface CaseMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  title?: string | Compare<string>;
+  status?: CaseStatus | Among<CaseStatus>;
+  resolution?: string | null | Compare<string>;
+  priority?: number | Compare<number>;
+  public?: boolean | Among<boolean>;
+  public_from?: string | null | Compare<string>;
+  category_id?: string | null | Compare<string>;
+  owner_id?: string | null | Compare<string>;
+}
 /** A new Case: the fields it must have, and the ones that get a default or null. */
 export interface CaseValues {
   title: string;
@@ -101,6 +125,17 @@ export interface CasePhotoWrite {
   caption: string;
   image: string;
 }
+/** What a find, a count or a sum can ask of CasePhoto. */
+export interface CasePhotoMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  case_id?: string | Compare<string>;
+  caption?: string | Compare<string>;
+  image?: FileInfo | string | HasValue;
+}
 /** A new CasePhoto: the fields it must have, and the ones that get a default or null. */
 export interface CasePhotoValues {
   case_id: string;
@@ -120,6 +155,16 @@ export interface CaseNoteRow {
 export interface CaseNoteWrite {
   case_id: string;
   text: string;
+}
+/** What a find, a count or a sum can ask of CaseNote. */
+export interface CaseNoteMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  case_id?: string | Compare<string>;
+  text?: string | Compare<string>;
 }
 /** A new CaseNote: the fields it must have, and the ones that get a default or null. */
 export interface CaseNoteValues {
@@ -210,34 +255,51 @@ export interface Ports {}
 
 // --- Commands ---------------------------------------------------------------
 
-/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * `null`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of `not` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * `{ gte: from, lt: to }` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. `null`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** `{ not: null }`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless `limit` is given. They come in
    * the order of `sort_by` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: `find({ starts_at: { lt: end }, ends_at: { gt: start } })`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -273,7 +335,7 @@ export interface CaseReportContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "CaseReported">(event: E, payload: Events[E]): void;
@@ -306,8 +368,8 @@ export interface CaseAddPhotoContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority">;
-    CasePhoto: Reads<CasePhotoRow, "version"> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+    CasePhoto: Reads<CasePhotoRow, "version", CasePhotoMatch> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
   };
 }
 export type CaseAddPhotoHandler = (
@@ -336,7 +398,7 @@ export interface CaseCloseContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
   };
 }
 export type CaseCloseHandler = (
@@ -363,8 +425,8 @@ export interface CaseAddNoteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority">;
-    CaseNote: Reads<CaseNoteRow, "version"> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+    CaseNote: Reads<CaseNoteRow, "version", CaseNoteMatch> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
   };
 }
 export type CaseAddNoteHandler = (
@@ -389,7 +451,7 @@ export interface CaseDeleteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Deletes;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Deletes;
   };
 }
 export type CaseDeleteHandler = (
@@ -415,7 +477,7 @@ export interface CaseFlagContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "priority">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Updates<CaseRow, CaseWrite, "priority">;
   };
 }
 export type CaseFlagHandler = (
@@ -481,10 +543,10 @@ export interface FileFields {
 }
 /** The stored rows of every entity, without policies, for reading. */
 export interface StoredRows {
-  User: Reads<UserRow, "version">;
-  Case: Reads<CaseRow, "version" | "priority">;
-  CasePhoto: Reads<CasePhotoRow, "version">;
-  CaseNote: Reads<CaseNoteRow, "version">;
+  User: Reads<UserRow, "version", UserMatch>;
+  Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+  CasePhoto: Reads<CasePhotoRow, "version", CasePhotoMatch>;
+  CaseNote: Reads<CaseNoteRow, "version", CaseNoteMatch>;
 }
 /** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
 export type SystemRows = {
