@@ -145,8 +145,11 @@ export interface AppProps {
    * new for each user too, and nothing that was typed or shown is left.
    */
   client: VardClient;
-  /** Lets the user sign in, when the service answers that they must. */
-  onSignIn?: () => void;
+  /**
+   * Lets the user sign in, when the service answers that they must. `someoneElse` is when they
+   * are signed in already, and want to be another user.
+   */
+  onSignIn?: (someoneElse?: boolean) => void;
   /**
    * The language the application wants, such as the one of a profile. Without it, the screens
    * are in the language the user chose here before, or in the one of the browser.

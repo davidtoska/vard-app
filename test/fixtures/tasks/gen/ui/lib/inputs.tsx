@@ -109,7 +109,7 @@ export function Failure(props: {
         {errorText(props.error, words, props.label, ui?.ownError)}
       </span>
       {code === "Unauthorized" && ui?.onSignIn && (
-        <button type="button" className={button("normal", true)} onClick={ui.onSignIn}>
+        <button type="button" className={button("normal", true)} onClick={() => ui.onSignIn?.()}>
           {words.signIn}
         </button>
       )}

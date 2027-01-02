@@ -30,7 +30,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 
 ## The screens
 
-`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. With the sign-in for development there is also a line above the screens, where you choose who to be.
+`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. The menu follows the role when it is changed, as the rest of the screens do. With the sign-in for development there is also a line above the screens, where you choose who to be.
 
 | Of `SignIn` | For |
 |---|---|
@@ -179,6 +179,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 - **Attempts.** 10 in 15 minutes for a login from one address, 50 for a login from all addresses, and 100 for an address. They are counted before the password is checked. Changing a password counts in the same way. Otherwise those who are signed in notice nothing.
 - **What an answer tells.** A user name that nobody has, a wrong password and a closed account give the same answer, after the same work.
 - **When a session ends**, the screens say so, and "Sign in" shows the sign-in in front of them. What the same user had typed is there afterwards, and so are the rows they had read, which are then asked for again. When somebody signs out, or another user signs in, the screens are gone at once.
+- **Somebody who can use no screen** is told so. "Sign in" there lets them be another user, and `onSignIn` is then given `true`. `ask` of `SignIn` takes it as it is.
 - **The log** gets `signed_in`, `sign_in_failed`, `sign_in_limited`, `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`, with `user_id` and `address`. Never a password, a link or a session. They are in the log of the server with everything else, and are the only lines there that say who somebody is.
 
 ### The addresses

@@ -93,7 +93,7 @@ async function start(options: { developmentSignIn?: boolean } = {}) {
 }
 
 /** In place of the screens of an interface: a view, a field that is typed in, and a way to sign in. */
-function Screens({ client, ask, who }: { client: any; ask(): void; who: string }) {
+function Screens({ client, ask, who }: { client: any; ask(other?: boolean): void; who: string }) {
   const [said, setSaid] = useState("");
   const [typed, setTyped] = useState("");
   useEffect(() => {
@@ -114,6 +114,7 @@ function Screens({ client, ask, who }: { client: any; ask(): void; who: string }
       onChange: (e: any) => setTyped(e.target.value),
     }),
     h("button", { type: "button", onClick: ask }, "Ask"),
+    h("button", { type: "button", onClick: () => ask(true) }, "Ask for another"),
   );
 }
 
@@ -294,6 +295,25 @@ test("when somebody else has signed in in the same browser, the page says so", a
   await page.press("Continue as Cy");
   await page.says("Screens of Cy");
   assert.equal(page.text().includes("Screens of Ada"), false);
+  await page.close();
+  app.close();
+});
+
+test("somebody who is signed in can sign in as someone else, or go back", async () => {
+  const app = await start();
+  const page = await mount();
+  await signIn(page, app.ada.login);
+  await page.says("seen");
+  await page.press("Ask for another");
+  await page.says("You are signed in as Ada. Sign in as someone else.");
+  assert.equal(page.field("User name")!.value, "");
+  await page.press("Cancel");
+  await page.says("Screens of Ada");
+  assert.equal(page.field("User name"), undefined);
+  await page.press("Ask for another");
+  await page.says("You are signed in as Ada.");
+  await signIn(page, app.cy.login);
+  await page.says("Screens of Cy");
   await page.close();
   app.close();
 });

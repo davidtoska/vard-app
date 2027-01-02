@@ -75,8 +75,11 @@ export interface SignedIn<C> {
   key: string;
   /** The client, made once for each time somebody signs in. */
   client: C;
-  /** Lets the user sign in again, over the screens, which keep what is typed in them. */
-  ask(): void;
+  /**
+   * Lets the user sign in again, over the screens, which keep what is typed in them. With
+   * `someoneElse`, the one who is signed in wants to be another user.
+   */
+  ask(someoneElse?: boolean): void;
   user: { id: string; name: string; role: string };
 }
 
@@ -230,7 +233,14 @@ function SignInForm(props: {
   own: SignInWords;
   name: string;
   /** Somebody is signed in, and the screens wait behind this. */
-  over?: { login: string | null; other: Session | null; take(): void; leave(): void };
+  over?: {
+    login: string | null;
+    other: Session | null;
+    /** The name of the one who is signed in, and wants to be another user. */
+    instead: string | null;
+    take(): void;
+    leave(): void;
+  };
   onDone(answer: Answer): void;
 }) {
   const { own, over } = props;
@@ -260,9 +270,14 @@ function SignInForm(props: {
       }
     });
   };
+  const title = over ? (over.instead === null ? own.again : words.signIn) : props.name;
+  const why = () => {
+    if (over?.other) return fill(own.other, { name: over.other.name });
+    return over?.instead ? fill(own.someoneElse, { name: over.instead }) : own.endedKept;
+  };
   return (
-    <Front title={over ? own.again : props.name} onClose={over?.leave}>
-      {over && <p>{over.other ? fill(own.other, { name: over.other.name }) : own.endedKept}</p>}
+    <Front title={title} onClose={over?.leave}>
+      {over && <p>{why()}</p>}
       <Problem text={form.text} />
       <FormLayout
         onSubmit={start}
@@ -449,6 +464,8 @@ function Accounts(props: {
   headers: Headers_;
   onLeave(): void;
   onEnded(): void;
+  /** The server says that this user does not manage accounts. */
+  onRefused(): void;
 }) {
   const { own, me, headers } = props;
   const { words, language, notify } = useBase();
@@ -460,8 +477,8 @@ function Accounts(props: {
   /** What is being asked about one user: the login of a new account, or whether to close it. */
   const [asking, setAsking] = useState<{ account: Account; what: "invite" | "close" } | null>(null);
   const form = useSend(own);
-  const ended = useRef(props.onEnded);
-  ended.current = props.onEnded;
+  const told = useRef(props);
+  told.current = props;
   const failed = useRef(form.send);
   failed.current = form.send;
 
@@ -471,7 +488,8 @@ function Accounts(props: {
       try {
         return await request<T>(name, headers, body);
       } catch (error) {
-        if (errorCode(error) === "Unauthorized") ended.current();
+        if (errorCode(error) === "Unauthorized") told.current.onEnded();
+        if (errorCode(error) === "Forbidden") told.current.onRefused();
         throw error;
       }
     },
@@ -644,8 +662,11 @@ function Inside<C>(props: SignInProps<C>) {
   /** Counts the times somebody signed in: each has a client of its own, which asks again. */
   const [round, setRound] = useState(0);
   const [place, setPlace] = useState<"screens" | "password" | "accounts">("screens");
-  /** The sign-in is shown over the screens, which wait. `other` has signed in meanwhile. */
-  const [over, setOver] = useState<{ other: Session | null } | null>(null);
+  /**
+   * The sign-in is shown over the screens, which wait. `other` has signed in meanwhile. `instead` is
+   * when the user is signed in, and wants to be somebody else.
+   */
+  const [over, setOver] = useState<{ other: Session | null; instead?: boolean } | null>(null);
   // Read when this starts, and taken out of the address afterwards: React starts twice while
   // developing, and the second time would find nothing.
   const [token, setToken] = useState<string | null>(linkToken);
@@ -736,8 +757,8 @@ function Inside<C>(props: SignInProps<C>) {
 
   const latest = useRef({ headers, me });
   latest.current = { headers, me };
-  /** The service said that the user must sign in. It may be that only this request was too late. */
-  const ask = useCallback(async () => {
+  /** Who the server says is signed in. Not `same`: the page is for another one since it was asked. */
+  const whoNow = async () => {
     const before = latest.current.me?.user_id;
     const { "Vard-User": _, ...who } = latest.current.headers;
     let session: Session | null = null;
@@ -746,11 +767,25 @@ function Inside<C>(props: SignInProps<C>) {
     } catch {
       // The sign-in says what is wrong, when it is tried.
     }
-    if (latest.current.me?.user_id !== before) return;
-    if (session && session.user_id === before) {
-      setMe(session);
-      setRound((n) => n + 1);
-    } else setOver({ other: session });
+    return { session, same: latest.current.me?.user_id === before };
+  };
+  /** The service said that the user must sign in. It may be that only this request was too late. */
+  const ask = useCallback(async (someoneElse?: boolean) => {
+    const { same, session } = await whoNow();
+    if (!same) return;
+    if (session === null || session.user_id !== latest.current.me?.user_id) {
+      setOver({ other: session });
+      return;
+    }
+    setMe(session);
+    // A button may give what it was pressed with.
+    if (someoneElse === true) setOver({ other: null, instead: true });
+    else setRound((n) => n + 1);
+  }, []);
+  /** The role of the user may be another one: what they can do with the accounts follows it. */
+  const changed = useCallback(async () => {
+    const { same, session } = await whoNow();
+    if (same && session && session.user_id === latest.current.me?.user_id) setMe(session);
   }, []);
 
   const [leaving, setLeaving] = useState(false);
@@ -825,8 +860,9 @@ function Inside<C>(props: SignInProps<C>) {
     return {
       account: <AccountMenu name={me.name} items={items} onSignOut={real ? signOut : undefined} />,
       take,
+      changed: () => void changed(),
     };
-  }, [me, real, own, take, unsaved]);
+  }, [me, real, own, take, unsaved, changed]);
 
   const small = (label: string, onClick: () => void, busy = false) => (
     <Button size="small" label={label} busy={busy} onClick={onClick} />
@@ -857,8 +893,9 @@ function Inside<C>(props: SignInProps<C>) {
         own={own}
         name={name}
         over={{
-          login: me.login,
+          login: over.instead ? null : me.login,
           other: over.other,
+          instead: over.instead ? me.name : null,
           take: () => over.other && arrived({ session: over.other, development: false }),
           leave: () => setOver(null),
         }}
@@ -874,6 +911,7 @@ function Inside<C>(props: SignInProps<C>) {
         headers={headers}
         onLeave={() => setPlace("screens")}
         onEnded={() => void ask()}
+        onRefused={() => void changed()}
       />
     );
   }
@@ -1004,7 +1042,7 @@ function Inside<C>(props: SignInProps<C>) {
               {props.children({
                 key: me.user_id,
                 client,
-                ask: () => void ask(),
+                ask: (someoneElse) => void ask(someoneElse),
                 user: { id: me.user_id, name: me.name, role: me.role },
               })}
             </InFront.Provider>

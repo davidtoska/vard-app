@@ -235,6 +235,47 @@ test("a role that is taken away is seen at the first no of the server", async (c
   assert.equal(app.t.db.prepare(`SELECT count(*) AS n FROM "Site"`).get()!.n, 2);
 });
 
+test("the way to the accounts follows the role, and so does the page of them", async (ctx) => {
+  const app = await start(ctx);
+  const page = await app.open();
+  await page.signIn(app.cy);
+  await page.says("New site");
+  const ways = async (name: string) => {
+    await press(page.host, `Account: ${name}`);
+    const found = all(page.host, '[role="menuitem"]').map(textOf);
+    await press(page.host, `Account: ${name}`);
+    return found;
+  };
+  assert.ok((await ways("Cy")).includes("Accounts"));
+  await write(fieldOf(page.host, "Name"), "West");
+  app.roles.set("Cy", "member");
+  await page.send("Add the site");
+  await page.says("You can no longer do this.");
+  await settle(20);
+  assert.deepEqual(await ways("Cy"), ["Change password", "Sign out"]);
+
+  // The role is given back while the page is open: the next answer about the user brings it back.
+  app.roles.set("Cy", "admin");
+  dom.window.location.hash = `#/site?site_id=${app.north}`;
+  await page.says("Stay");
+  await press(dom.document.body, "Leave");
+  await page.says("Paint");
+  await page.until("the menu is the old one", () => page.menu().includes("Costs"));
+  await settle(20);
+  assert.ok((await ways("Cy")).includes("Accounts"));
+
+  // The page of the accounts hears the no of the server itself.
+  await press(page.host, "Account: Cy");
+  await click(all(page.host, '[role="menuitem"]')[0]!);
+  await page.says("ada@example.com");
+  app.roles.set("Cy", "member");
+  await write(fieldOf(page.host, "Search"), "ada");
+  await page.says("You cannot");
+  await settle(20);
+  await press(page.host, "Back");
+  assert.deepEqual(await ways("Cy"), ["Change password", "Sign out"]);
+});
+
 test("buttons of a row follow the row, for a member and for an admin", async (ctx) => {
   const app = await start(ctx);
   const page = await app.open(`/site?site_id=${app.north}`);

@@ -26,6 +26,9 @@ import {
   InRow,
   inRow,
   RowName,
+  useHeld,
+  useWritten,
+  Written,
   wraps,
 } from "./base.tsx";
 import { Skeleton } from "./basic.tsx";
@@ -348,7 +351,12 @@ function Closed() {
           </a>
         )}
         {signIn && (
-          <button type="button" className={button()} onClick={onSignIn}>
+          // Nothing is open to the one who is signed in: asking for the same one again helps nobody.
+          <button
+            type="button"
+            className={button()}
+            onClick={() => onSignIn(rights.answer?.actor.id != null)}
+          >
             {words.signIn}
           </button>
         )}
@@ -384,14 +392,27 @@ function Shell(
       >
         {!known && rights.state === "failed" && <RightsFailure error={rights.error} />}
         {!known && rights.state !== "failed" && <Waiting />}
-        {known && closed && <Closed />}
-        {known && !closed && Component && (
-          <ScreenChecks>
+        {known && Component && (
+          <Opened closed={closed}>
             <Component params={ui.here.params ?? {}} />
-          </ScreenChecks>
+          </Opened>
         )}
       </AppShell>
     </div>
+  );
+}
+
+/**
+ * The screen of the address. One that closes while the user has written something in it stays, and
+ * so does what they wrote: it says itself that it can no longer be sent.
+ */
+function Opened({ closed, children }: { closed: boolean; children: ReactNode }) {
+  const { held, tell } = useHeld();
+  if (closed && !held) return <Closed />;
+  return (
+    <Written.Provider value={tell}>
+      <ScreenChecks>{children}</ScreenChecks>
+    </Written.Provider>
   );
 }
 
@@ -465,8 +486,22 @@ export function Screen({ children, ...head }: ScreenProps) {
     <>
       <PageHeader {...head} />
       {holds === "waiting" && <Waiting />}
-      {holds === "empty" && <p className="vui-empty">{ui.words.nothingToDo}</p>}
-      {children}
+      <NothingToDo when={holds === "empty"}>{children}</NothingToDo>
+    </>
+  );
+}
+
+/**
+ * Says that the user can do nothing here, above what is there. A form that holds what they have
+ * written is there too, and says it itself.
+ */
+function NothingToDo({ when, children }: { when: boolean; children: ReactNode }) {
+  const { words } = useUi();
+  const { held, tell } = useHeld();
+  return (
+    <>
+      {when && !held && <p className="vui-empty">{words.nothingToDo}</p>}
+      <Written.Provider value={tell}>{children}</Written.Provider>
     </>
   );
 }
@@ -1212,6 +1247,7 @@ export const Form = /* @__PURE__ */ isPart(
     const unreadable = unread !== null && <RightsFailure error={unread} />;
     // What the user has written stays, also when it can no longer be sent.
     const holds = Object.keys(typed).length > 0 || running.error !== null;
+    useWritten(holds);
     if (!folded) {
       return (
         <>
@@ -1391,18 +1427,23 @@ export const Group = /* @__PURE__ */ holdsParts(function Group({
   const ui = useUi();
   const id = useId();
   const [holds] = useHolds([{ children, uses }]);
+  const { held, tell } = useHeld();
   const closed = holds !== "shown";
   const titled = title !== undefined && !closed;
   return (
     // It is the same group when it is closed, so that what the user typed in it is not lost.
     <section
-      className={`vui-group vui-${layout}${closed ? " vui-closed" : ""}`}
+      className={`vui-group vui-${layout}${closed && !held ? " vui-closed" : ""}`}
       aria-labelledby={titled ? id : undefined}
     >
       {titled && <Heading id={id}>{ui.t(title)}</Heading>}
       <div className="vui-children">
         <InClosed value={closed}>
-          <Below titled={title !== undefined}>{holds === "closed" ? null : children}</Below>
+          <Written.Provider value={tell}>
+            <Below titled={title !== undefined}>
+              {holds === "closed" && !held ? null : children}
+            </Below>
+          </Written.Provider>
         </InClosed>
       </div>
     </section>
@@ -1503,11 +1544,10 @@ export const Tabs = /* @__PURE__ */ holdsParts(function Tabs({ name, title, chil
             aria-labelledby={`${id}-tab-${index}`}
             hidden={index !== open}
           >
-            {index === open && holds[index] !== "shown" && (
-              <p className="vui-empty">{ui.words.nothingToDo}</p>
-            )}
-            {/* The name of a tab is the title of what is in it. */}
-            {(seen.includes(index) || index === open) && <Below titled>{tab}</Below>}
+            <NothingToDo when={index === open && holds[index] !== "shown"}>
+              {/* The name of a tab is the title of what is in it. */}
+              {(seen.includes(index) || index === open) && <Below titled>{tab}</Below>}
+            </NothingToDo>
           </div>
         ))}
       </Below>

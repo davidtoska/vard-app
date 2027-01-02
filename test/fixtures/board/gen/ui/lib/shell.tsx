@@ -365,7 +365,9 @@ export interface AccountMenuProps {
 export function AccountMenu({ name, onSignIn, ...props }: AccountMenuProps) {
   const { words } = useBase();
   if (name === undefined) {
-    return onSignIn ? <Button label={words.signIn} size="small" onClick={onSignIn} /> : null;
+    return onSignIn ? (
+      <Button label={words.signIn} size="small" onClick={() => onSignIn()} />
+    ) : null;
   }
   return <SignedIn name={name} {...props} />;
 }

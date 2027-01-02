@@ -284,6 +284,14 @@ test("a caller who can use nothing is told so, and can sign in as someone else",
   await press(one(host, "main"), "Sign in");
   assert.equal(asked, 1);
   await close();
+
+  // Somebody who is signed in already wants to be another one, and not the same once more.
+  const known = serviceOf({ known: { actor: { id: "u1" } } });
+  const as: unknown[][] = [];
+  const guest = await app(screens, known.client, { onSignIn: (...why: unknown[]) => as.push(why) });
+  await press(one(guest.host, "main"), "Sign in");
+  assert.deepEqual(as, [[true]]);
+  await guest.close();
 });
 
 test("another user gets their own answer, and sees nothing of the one before", async () => {
@@ -759,6 +767,105 @@ test("a tab that closes while the user is in it stays until they leave it", asyn
   await press(host, "Two");
   assert.deepEqual(all(host, '[role="tab"]').map(textOf), ["Two"]);
   await close();
+});
+
+/** A service that says no to everything from the first command on, and yes again when it is told. */
+function takesAway() {
+  const now = { allowed: true };
+  const api = serviceOf({
+    caller: () => (now.allowed ? everything : { views: ["task.list"] }),
+    command: () => {
+      now.allowed = false;
+      throw problem("Forbidden", "No.");
+    },
+  });
+  return { api, now };
+}
+const renaming = { command: "task.rename", submit: "Save", fields: [{ input: "title" }] };
+
+test("what was typed in a group of a tab is still there when its command closes", async () => {
+  const { api } = takesAway();
+  const uses = { commands: ["task.rename"] };
+  // As the generator writes a group with the layout "tabs".
+  const { host, close } = await show(
+    h(
+      lib.Tabs,
+      null,
+      h(
+        lib.Tab,
+        { key: "a", title: "Order", uses },
+        h(
+          lib.Group,
+          { uses },
+          h(lib.Text, { text: "Give it a name." }),
+          h(lib.Group, { uses }, h(lib.Form, renaming)),
+        ),
+      ),
+      h(lib.Tab, { key: "b", title: "About" }, h(lib.Text, { text: "Only words." })),
+    ),
+    api.client,
+  );
+  await write(fieldOf(host, "Title"), "A long story");
+  await submit(host);
+  await settle();
+  const typed = fieldOf(host, "Title");
+  assert.equal(typed.value, "A long story");
+  assert.equal(alerts(host).length, 1);
+  assert.match(textOf(host), /You can no longer do this\./);
+  assert.doesNotMatch(textOf(host), /There is nothing here that you can do\./);
+  assert.equal(host.querySelector(".vui-closed"), null, "it is in sight");
+  assert.deepEqual(pressable(host), ["Order", "About"]);
+  await close();
+});
+
+test("a screen that closes stays while it holds what was typed, and only then", async () => {
+  const { api } = takesAway();
+  const only = (title: string): ScreenDef => ({
+    component: () => h(lib.Screen, { title }, h(lib.Form, renaming)),
+    params: {},
+    uses: { commands: ["task.rename"] },
+  });
+  const both = { ...screens, home: only("Home"), admin: only("Admin") };
+  const { host, close } = await app(both, api.client);
+  await write(fieldOf(host, "Title"), "A long story");
+  await submit(host);
+  await settle();
+  assert.equal(heading(host), "Home");
+  assert.equal(fieldOf(host, "Title").value, "A long story");
+  assert.match(textOf(host), /You can no longer do this\./);
+  assert.doesNotMatch(textOf(host), /There is nothing here|You cannot use this page/);
+  // It is gone when the user leaves it, which they are asked about first.
+  await go("#/admin");
+  await press(dom.document.body, "Leave");
+  await settle();
+  assert.match(textOf(one(host, "main")), /You cannot use this page\./);
+  await go("#/home");
+  assert.match(textOf(one(host, "main")), /You cannot use this page\./);
+  await close();
+
+  // A screen that holds nothing closes at once.
+  const other = takesAway();
+  const empty = await app(
+    {
+      ...screens,
+      home: {
+        component: () =>
+          h(
+            lib.Screen,
+            { title: "Home" },
+            h(lib.Form, renaming),
+            h(lib.Action, { command: "task.drop", label: "Drop" }),
+          ),
+        params: {},
+        uses: { commands: ["task.rename"] },
+      },
+    },
+    other.api.client,
+  );
+  await press(empty.host, "Drop");
+  await settle();
+  assert.match(textOf(one(empty.host, "main")), /You cannot use this page\./);
+  await empty.close();
 });
 
 // --- For screens by hand -------------------------------------------------------------------------

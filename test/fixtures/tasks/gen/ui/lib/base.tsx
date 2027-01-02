@@ -4,9 +4,12 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import { type Go, offered, type Text } from "./core.ts";
@@ -93,6 +96,8 @@ export interface SignedInHere {
   account: ReactNode;
   /** Says that a header shows it, until what is returned is called. */
   take(): () => void;
+  /** What the user can do is another than before: so may what they can do with the accounts. */
+  changed(): void;
 }
 export const AccountPlace = createContext<SignedInHere | null>(null);
 
@@ -114,6 +119,36 @@ export function Heading({ id, children }: { id?: string; children: ReactNode }) 
 export function Below({ titled, children }: { titled: boolean; children: ReactNode }) {
   const level = useContext(Level);
   return <Level.Provider value={titled ? level + 1 : level}>{children}</Level.Provider>;
+}
+
+// --- What the user has written ------------------------------------------------------------------
+
+/**
+ * Tells what is around that something in it holds what the user has written, or why it was not
+ * taken. What is returned says that it does no longer.
+ */
+export const Written = createContext<(() => () => void) | null>(null);
+
+/** Says to what is around whether this holds something the user has written. */
+export function useWritten(holds: boolean): void {
+  const tell = useContext(Written);
+  useLayoutEffect(() => (holds && tell ? tell() : undefined), [holds, tell]);
+}
+
+/**
+ * For what goes away when the service says that the user can use nothing in it: whether something
+ * inside holds what they have written. Then it stays, until they leave it or it is sent. Give
+ * `tell` to `Written` around what is inside.
+ */
+export function useHeld(): { held: boolean; tell: () => () => void } {
+  const [count, setCount] = useState(0);
+  const tell = useCallback(() => {
+    setCount((n) => n + 1);
+    return () => setCount((n) => n - 1);
+  }, []);
+  // What is around this one must stay too.
+  useWritten(count > 0);
+  return { held: count > 0, tell };
 }
 
 // --- What is said to the user -------------------------------------------------------------------

@@ -12,7 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BaseContext, Today, useBase, Ways } from "./base.tsx";
+import { AccountPlace, BaseContext, Today, useBase, useHeld, Ways, Written } from "./base.tsx";
 import {
   address,
   at,
@@ -179,7 +179,7 @@ interface Shared extends Format {
    * stays until the user closes it. `what` is what they asked for.
    */
   report(what: string, error: unknown, retry?: () => void): void;
-  onSignIn?: () => void;
+  onSignIn?: (someoneElse?: boolean) => void;
   /** What the service answered about the caller, and about each check. */
   rights: Rights;
   /** The screens the caller can use, or `null` when nobody has said. */
@@ -355,8 +355,11 @@ export interface ProviderProps {
   meta: ServiceMeta;
   ui: Interface;
   screens: Record<string, ScreenDef>;
-  /** Lets the user sign in. How is up to the application. */
-  onSignIn?: () => void;
+  /**
+   * Lets the user sign in. How is up to the application. `someoneElse` is when they are signed in
+   * already, and want to be another user.
+   */
+  onSignIn?: (someoneElse?: boolean) => void;
   /**
    * The language the application wants, such as the one of a profile. It comes before the one the
    * user chose here earlier, and before the ones of the browser.
@@ -492,6 +495,15 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     return () => rights.stop();
   }, [rights]);
   const lists = useSyncExternalStore(rights.subscribe, rights.lists, rights.lists);
+  // Who is signed in may have another role by now. The sign-in around the screens asks about it.
+  const account = useContext(AccountPlace);
+  const heard = useRef<{ rights: Rights; lists: string } | null>(null);
+  useEffect(() => {
+    if (rights.answer === null) return;
+    const before = heard.current;
+    heard.current = { rights, lists };
+    if (before?.rights === rights && before.lists !== lists) account?.changed();
+  }, [rights, lists]);
   const open = useMemo(
     () => (rights.answer ? openScreens(screens, rights.answer) : null),
     [rights, lists, screens],
@@ -512,10 +524,20 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     [open, screens],
   );
   const first = home ?? ui.start;
-  const here = useMemo(
-    () => readAddress(hash, screens) ?? { screen: first },
-    [hash, screens, first],
-  );
+  // An address without a screen is the first one the caller can use. That may be another one by
+  // now: what the user has written in the one they are at is not taken from them.
+  const { held, tell } = useHeld();
+  const holds = useRef(held);
+  holds.current = held;
+  const stood = useRef<{ who: object; hash: string; here: Go } | null>(null);
+  const here = useMemo(() => {
+    const before = stood.current;
+    const stays = before?.who === who && before.hash === hash && holds.current;
+    return readAddress(hash, screens) ?? (stays ? before.here : { screen: first });
+  }, [who, hash, screens, first]);
+  useEffect(() => {
+    stood.current = { who, hash, here };
+  }, [who, hash, here]);
 
   const go = useCallback((to: Go) => {
     if (offered(to)) window.location.hash = address(to);
@@ -627,7 +649,9 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     <BaseContext.Provider value={mine}>
       <Ways.Provider value={leads}>
         <Today.Provider value={today}>
-          <Context.Provider value={shared}>{children}</Context.Provider>
+          <Written.Provider value={tell}>
+            <Context.Provider value={shared}>{children}</Context.Provider>
+          </Written.Provider>
         </Today.Provider>
       </Ways.Provider>
     </BaseContext.Provider>
