@@ -1162,4 +1162,4 @@ No other value is in an attribute. Change the colours of a badge in pairs, and s
 
 ## In a row
 
-A form in a row, or among the actions of a detail, is a button that opens it in a dialog. A row has room for two buttons. With more actions than that, the rest are in a menu that is named after the row. One with the emphasis `danger` is then always in the menu, so that it is at the same place in every row.
+A form in a row, or among the actions of a detail, is a button that opens it in a dialog. A row has room for two buttons. With more actions than that, the rest are in a menu that is named after the row. One with the emphasis `danger` is then always in the menu, so that it is at the same place in every row. This holds for a `Button` and an `IconButton` of your own too, such as one that opens a dialog. What opens beside its button, a `Popover` or a `MenuButton`, stays in the row.

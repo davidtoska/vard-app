@@ -197,7 +197,9 @@ export function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Ro
   }
   // A value the service did not have when the screens were made is shown as it is, as a text.
   if (known?.length && !Array.isArray(value)) return <Badge text={formatValue(value, field, ui)} />;
-  return <>{formatValue(value, field, ui)}</>;
+  const said = formatValue(value, field, ui);
+  // A text is shown with the lines it was written in.
+  return /[\r\n]/.test(said) ? <span className="vui-lines">{said}</span> : said;
 }
 
 /** A field to show: its path in the row, and the label when it is not made from the name. */

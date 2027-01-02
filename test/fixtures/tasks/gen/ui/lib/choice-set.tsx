@@ -249,7 +249,7 @@ function Manager({ set }: { set: string }) {
     try {
       await done(update(set, { id: option.id, active }));
       if (active) {
-        ui.announce(`${words.bringBack}: ${option.label}`);
+        ui.announce(`${words.broughtBack}: ${option.label}`);
         return;
       }
       ui.announce(null);
@@ -260,7 +260,7 @@ function Manager({ set }: { set: string }) {
           label: words.undo,
           onAction: () => {
             done(update(set, { id: option.id, active: true })).then(
-              () => ui.announce(`${words.bringBack}: ${option.label}`),
+              () => ui.announce(`${words.broughtBack}: ${option.label}`),
               (error) => ui.report(`${words.bringBack}: ${option.label}`, error),
             );
           },

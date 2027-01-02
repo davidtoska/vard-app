@@ -15,6 +15,7 @@ import {
 } from "../ui-react/core.ts";
 import { clientMeta } from "./meta.ts";
 import { ROOT } from "./self.ts";
+import { roleSource } from "./sign-in.ts";
 
 type Doc = Record<string, any>;
 
@@ -527,11 +528,11 @@ function withoutOption(doc: Doc, service: Doc): string[] {
  * The screens of a document, and the application around them. It checks nothing: `generateUi` does
  * that first.
  */
-export function writeScreens(doc: Doc): Record<string, string> {
+export function writeScreens(doc: Doc, service?: Doc): Record<string, string> {
   const components = screenComponents(Object.keys(doc.screens));
   const gen: Record<string, string> = {
     "gen/ui/app.tsx": appFile(doc, components),
-    "gen/ui/sign-in.tsx": signInFile(doc),
+    "gen/ui/sign-in.tsx": signInFile(doc, service),
   };
   for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
     gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
@@ -540,15 +541,18 @@ export function writeScreens(doc: Doc): Record<string, string> {
 }
 
 /** gen/ui/sign-in.tsx: the sign-in, with the name and the languages of the interface. */
-function signInFile(ui: Doc): string {
+function signInFile(ui: Doc, service?: Doc): string {
+  // The roles of the people are the values of a field. Its labels are what they are called.
+  const stored = service && roleSource(service)?.from === "field";
+  const roles = stored && ui.enums?.[service.entities.User.fields.role.type];
   return `${HEADER}import { SignIn as Screens, type SignInProps } from "./lib/sign-in.tsx";
 import "./lib/ui.css";
 
 const languages: string[] = ${js(ui.languages)};
-
+${roles ? `const roleNames: SignInProps<unknown>["roleNames"] = ${js(roles)};\n` : ""}
 /** Shows what is inside to the one who is signed in, and the sign-in to everybody else. */
 export function SignIn<C>(props: Omit<SignInProps<C>, "name" | "languages">) {
-  return <Screens<C> name={${js(ui.interface.name)}} languages={languages} {...props} />;
+  return <Screens<C> name={${js(ui.interface.name)}} languages={languages}${roles ? " roleNames={roleNames}" : ""} {...props} />;
 }
 `;
 }
@@ -562,7 +566,7 @@ export function generateUi(
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
   const doc = ui as Doc;
-  const gen = writeScreens(doc);
+  const gen = writeScreens(doc, service);
   for (const file of readdirSync(LIB).sort()) {
     const text = readFileSync(new URL(file, LIB), "utf8");
     gen[`gen/ui/lib/${file}`] = file.endsWith(".css")

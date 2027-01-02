@@ -10,8 +10,8 @@ export interface RowItem {
   label: string;
   icon?: string;
   danger?: boolean;
-  /** Why it cannot be used. */
-  why?: string;
+  /** It cannot be used, and why when that is known. */
+  disabled?: boolean | string;
   /** Its command runs. */
   busy?: boolean;
   onSelect?(): void;
@@ -43,12 +43,12 @@ export function useRowMenu(item: RowItem | null): InMenu | null {
   useLayoutEffect(() => {
     const now = latest.current;
     if (!put || !now) return;
-    const { label, icon, danger, why, busy = false, to } = now;
+    const { label, icon, danger, disabled, busy = false, to } = now;
     const shown = {
       label,
       icon: icon as MenuItem["icon"],
       emphasis: danger ? ("danger" as const) : undefined,
-      disabled: why,
+      disabled: disabled || undefined,
     };
     put(id, {
       index,

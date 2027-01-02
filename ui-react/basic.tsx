@@ -9,6 +9,8 @@ import {
   type Ref,
   useContext,
   useId,
+  useImperativeHandle,
+  useRef,
   useState,
 } from "react";
 import {
@@ -24,6 +26,7 @@ import {
 } from "./base.tsx";
 import type { Text } from "./core.ts";
 import type { IconName } from "./icons.ts";
+import { InRowMenu, useRowMenu } from "./row-menu.ts";
 import { Tooltip } from "./tooltip.tsx";
 
 // --- Buttons ------------------------------------------------------------------------------------
@@ -72,6 +75,26 @@ function useStopped({ busy, disabled, onClick }: AnyButton) {
   };
 }
 
+/**
+ * In a row without room for it, the button is a line of the menu of the row, and is pressed from
+ * there. It is still in the page, unseen: what it does is done where it stands. `null` otherwise.
+ */
+function useInMenu(all: AnyButton & { label: Text; icon?: IconName }, props: object) {
+  const { label, icon, emphasis, size, busy, disabled, onClick, ref, ...rest } = all;
+  const { t } = useBase();
+  const own = useRef<HTMLButtonElement>(null);
+  const menu = useRowMenu({
+    label: t(label),
+    icon,
+    danger: emphasis === "danger",
+    disabled: typeof disabled === "object" ? t(disabled) : disabled,
+    busy,
+    onSelect: () => own.current?.click(),
+  });
+  useImperativeHandle(menu ? ref : null, () => own.current!);
+  return menu && <button type="button" {...rest} {...props} ref={own} hidden />;
+}
+
 /** A button. Without a `type` it never sends a form. */
 export function Button(all: ButtonProps) {
   const { label, icon, emphasis, size, busy, disabled, onClick, ...rest } = all;
@@ -79,6 +102,8 @@ export function Button(all: ButtonProps) {
   const { reason, props } = useStopped(all);
   const said = t(label);
   const look = button(emphasis, size === "small", said);
+  const inMenu = useInMenu(all, props);
+  if (inMenu) return inMenu;
   // It is the same button with and without a reason, so that it keeps the keyboard.
   return (
     <Tooltip text={reason || undefined}>
@@ -102,6 +127,8 @@ export function IconButton(all: IconButtonProps) {
   const { t } = useBase();
   const { reason, props } = useStopped(all);
   const name = t(label);
+  const inMenu = useInMenu(all, props);
+  if (inMenu) return inMenu;
   return (
     <Tooltip text={reason ? `${name}: ${reason}` : name} named={!reason}>
       <button
@@ -239,7 +266,11 @@ export function Alert({ tone = "information", title, children, actions, onClose 
         {children !== undefined && <div>{children}</div>}
         {actions && <div className="vui-actions">{actions}</div>}
       </div>
-      {onClose && <IconButton icon="close" size="small" label={words.close} onClick={onClose} />}
+      {onClose && (
+        <InRowMenu.Provider value={null}>
+          <IconButton icon="close" size="small" label={words.close} onClick={onClose} />
+        </InRowMenu.Provider>
+      )}
     </div>
   );
 }

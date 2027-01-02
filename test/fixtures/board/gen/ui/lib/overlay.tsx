@@ -261,8 +261,16 @@ function OpenButton({
   opener: { iconOnly, icon, ...opener },
   ...rest
 }: { opener: Opener } & Partial<IconButtonProps>) {
-  if (iconOnly) return <IconButton {...rest} {...opener} icon={icon ?? "more"} />;
-  return <Button {...rest} {...opener} icon={icon} />;
+  // What it opens is beside it, so it is in its row also when other buttons are in the menu there.
+  return (
+    <InRowMenu.Provider value={null}>
+      {iconOnly ? (
+        <IconButton {...rest} {...opener} icon={icon ?? "more"} />
+      ) : (
+        <Button {...rest} {...opener} icon={icon} />
+      )}
+    </InRowMenu.Provider>
+  );
 }
 
 export interface PopoverProps extends Opener {
@@ -355,7 +363,7 @@ export function Beside(props: {
         close();
       }}
     >
-      {props.children}
+      <InRowMenu.Provider value={null}>{props.children}</InRowMenu.Provider>
     </div>
   );
 }
@@ -367,8 +375,8 @@ interface AnyItem {
   icon?: IconName;
   /** "danger" for what cannot be taken back. */
   emphasis?: "normal" | "danger";
-  /** Why it cannot be used now. The item is there, and says so. */
-  disabled?: Text;
+  /** It cannot be used now. Give the reason as a text when there is one: the item says it. */
+  disabled?: boolean | Text;
   /** It leads to the screen that is shown. */
   current?: boolean;
 }
@@ -463,7 +471,9 @@ function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: Me
           return <hr key={index} />;
         }
         const name = t(item.label);
-        const why = item.disabled === undefined ? "" : t(item.disabled);
+        const { disabled = false } = item;
+        const why = typeof disabled === "boolean" ? "" : t(disabled);
+        const stopped = disabled === true || why !== "";
         const whyId = `${own}-why-${index}`;
         const shared = {
           role: "menuitem",
@@ -471,7 +481,7 @@ function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: Me
           className: item.emphasis === "danger" ? "vui-menu-item vui-danger" : "vui-menu-item",
           // The reason is a description, and not a part of the name.
           "aria-label": why ? name : undefined,
-          "aria-disabled": why ? true : undefined,
+          "aria-disabled": stopped || undefined,
           "aria-describedby": why ? whyId : undefined,
         } as const;
         const inside = (
@@ -488,7 +498,7 @@ function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: Me
           </>
         );
         const key = `${index} ${name}`;
-        if (item.to && !why) {
+        if (item.to && !stopped) {
           return (
             <a
               {...shared}
@@ -507,7 +517,7 @@ function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: Me
             key={key}
             type="button"
             onClick={() => {
-              if (why) return;
+              if (stopped) return;
               onClose();
               item.onSelect?.();
             }}

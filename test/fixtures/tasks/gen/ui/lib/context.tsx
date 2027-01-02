@@ -12,7 +12,16 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AccountPlace, BaseContext, Today, useBase, useHeld, Ways, Written } from "./base.tsx";
+import {
+  AccountPlace,
+  BaseContext,
+  DeedsHere,
+  Today,
+  useBase,
+  useHeld,
+  Ways,
+  Written,
+} from "./base.tsx";
 import {
   address,
   at,
@@ -1056,6 +1065,7 @@ export function useCommand(
   onStay?: (here: boolean) => void,
 ): Running {
   const ui = useUi();
+  const deeds = useContext(DeedsHere);
   const { client, who, meta, here, go, back, refresh, announce, report, words, rights, leads, t } =
     ui;
   const place = useRef(here);
@@ -1096,6 +1106,7 @@ export function useCommand(
       rights.again();
       refresh(result.invalidates);
       announce(`${words.done}: ${t(name)}`);
+      deeds?.done();
       if (!shown.current) return true;
       // When the user stays, the page clears what was sent, and what is written then is new.
       const stays = (here: boolean) => {

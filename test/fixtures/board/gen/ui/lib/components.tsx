@@ -4,7 +4,6 @@
 import {
   Children,
   type FormEvent,
-  Fragment,
   isValidElement,
   type KeyboardEvent,
   type ReactElement,
@@ -25,7 +24,9 @@ import {
   Icon,
   InRow,
   inRow,
+  OneThing,
   RowName,
+  useDeeds,
   useHeld,
   useWritten,
   Written,
@@ -909,7 +910,7 @@ function OpenDetail(props: DetailProps) {
               <Around.Provider value={around}>
                 <CheckScope.Provider value={scope}>
                   {/* Another row is another form: what was typed for one is never sent for the other. */}
-                  <Fragment key={rowKey(row, 0)}>{props.actions(row)}</Fragment>
+                  <OneThing key={rowKey(row, 0)}>{props.actions(row)}</OneThing>
                 </CheckScope.Provider>
               </Around.Provider>
             </InRow.Provider>
@@ -1018,6 +1019,8 @@ export const Form = /* @__PURE__ */ isPart(
     useEffect(() => {
       setMissed(isOpen.current ? null : running.error);
     }, [running.error]);
+    // What the form itself says is about what is typed in it, and stays there.
+    useDeeds(() => setMissed(null));
     const show = () => {
       setMissed(null);
       setOpen(true);
@@ -1340,6 +1343,9 @@ export const Action = /* @__PURE__ */ isPart(
       if (right !== "yes") return;
       void running.send(commandBody(inputs, props.values).body);
     };
+    // Something else was done with the same row. On a screen of its own, where the actions may be
+    // about different things, the error is old when what it is about can no longer be done.
+    useDeeds(() => (folded || !offers) && running.clear());
     const stuck = blocked(inputs, props.values);
     const why = blockedText(props.values, ui.words);
     // While the service is asked about the row as it is now, the button waits.
@@ -1355,7 +1361,7 @@ export const Action = /* @__PURE__ */ isPart(
             label,
             icon: props.icon,
             danger: props.emphasis === "danger",
-            why: stuck ? why : undefined,
+            disabled: stuck && why,
             busy: running.busy,
             onSelect: press,
           }

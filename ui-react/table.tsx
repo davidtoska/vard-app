@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { button, Drawing, InAnchor, InRow, inRow, RowName } from "./base.tsx";
+import { button, Drawing, InAnchor, InRow, inRow, OneThing, RowName } from "./base.tsx";
 import { Skeleton } from "./basic.tsx";
 import { Around, type Rows, useAround, useRows, useUi } from "./context.tsx";
 import {
@@ -258,7 +258,7 @@ function RowActions({ name, children }: { name: string; children: ReactNode }) {
   return (
     <InRow.Provider value={true}>
       <RowName.Provider value={name}>
-        {actions.map(slot)}
+        <OneThing>{actions.map(slot)}</OneThing>
         {inMenu.length > 0 && (
           <MenuButton
             ref={menu}

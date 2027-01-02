@@ -15,6 +15,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { OneThing } from "./base.tsx";
 import { useUi } from "./context.tsx";
 import {
   blocked,
@@ -128,7 +129,7 @@ export function ScreenChecks({ children }: { children: ReactNode }) {
   return (
     <ScreenScope.Provider value={scope}>
       <ChecksFailed scope={scope} />
-      {children}
+      <OneThing>{children}</OneThing>
     </ScreenScope.Provider>
   );
 }

@@ -1,5 +1,7 @@
 // Tables with totals, key figures and the fields of a row.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { act } from "react";
 import type { Interface } from "../ui-react/context.tsx";
@@ -27,6 +29,7 @@ import {
   one,
   page,
   press,
+  root,
   same,
   serviceOf,
   settle,
@@ -474,6 +477,24 @@ test("the fields of a row have their labels, and a field that is left out has no
   assert.deepEqual(all(host, "dt").map(textOf), ["Title", "Distance", "Season"]);
   assert.deepEqual(all(host, "dd").map(textOf), ["Long", "5.00", "–No value"]);
   await close();
+});
+
+test("a text has its line breaks in a detail, in a table and in cards", async () => {
+  const note = "One line.\n\nAnother one.";
+  const shown = [
+    h(lib.DescriptionList, { row: { note }, fields: [{ field: "note" }], types: { note: text } }),
+    ...["table", "cards"].map((layout) =>
+      h(lib.DataTable, { layout, rows: [{ note }], columns: [{ field: "note" }] }),
+    ),
+  ];
+  for (const node of shown) {
+    const { host, close } = await show(node, serviceOf({}).client);
+    const lines = one(host, '[data-field="note"]').querySelector(".vui-lines");
+    assert.equal(lines?.textContent, note);
+    await close();
+  }
+  const css = readFileSync(join(root, "ui-react/ui.css"), "utf8");
+  assert.match(css, /\.vui-lines \{[^}]*white-space: pre-line;/);
 });
 
 test("a label of several fields passes over what is empty, and what may not be read", () => {

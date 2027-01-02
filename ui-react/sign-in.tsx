@@ -26,6 +26,7 @@ import {
   pickLanguage,
   type Text,
   type Theme,
+  under,
 } from "./core.ts";
 import { Checkbox, SearchField, TextField } from "./fields.tsx";
 import { FormLayout } from "./form.tsx";
@@ -90,6 +91,8 @@ export interface SignInProps<C> {
   words?: WordsByLanguage;
   /** The same for the words of signing in. */
   signInWords?: SignInWordsByLanguage;
+  /** What each role is called, by its name in the service. One that is not here is its name. */
+  roleNames?: Record<string, Text>;
   /** Light, dark, or as the device. Give `App` the same. */
   theme?: Theme;
   /** Makes the client of the service, with the headers that say which user the page is for. */
@@ -460,6 +463,7 @@ const STATE_TONES = { active: "success", invited: "information", closed: "warnin
 function Accounts(props: {
   own: SignInWords;
   me: Session;
+  roleName(role: string): string;
   headers: Headers_;
   onLeave(): void;
   onEnded(): void;
@@ -576,7 +580,9 @@ function Accounts(props: {
             <div className="vui-account-row">
               <strong>{account.name}</strong>
               <span className="vui-muted">
-                {[account.login, account.role ?? own.noRole].filter(Boolean).join(" · ")}
+                {[account.login, account.role ? props.roleName(account.role) : own.noRole]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </div>
             <Badge
@@ -654,6 +660,7 @@ function Inside<C>(props: SignInProps<C>) {
     [language, props.signInWords],
   );
   const name = t(props.name);
+  const roleName = (role: string) => t(under(props.roleNames, role) ?? role);
 
   /** `undefined` until the server has answered. */
   const [me, setMe] = useState<Session | null | undefined>(undefined);
@@ -907,6 +914,7 @@ function Inside<C>(props: SignInProps<C>) {
       <Accounts
         own={own}
         me={me}
+        roleName={roleName}
         headers={headers}
         onLeave={() => setPlace("screens")}
         onEnded={() => void ask()}
@@ -994,7 +1002,7 @@ function Inside<C>(props: SignInProps<C>) {
                     <option value="">{own.nobody}</option>
                     {developers.map((user) => (
                       <option key={user.id} value={user.id}>
-                        {user.role ? `${user.name} (${user.role})` : user.name}
+                        {user.role ? `${user.name} (${roleName(user.role)})` : user.name}
                       </option>
                     ))}
                   </select>

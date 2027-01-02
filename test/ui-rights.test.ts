@@ -526,6 +526,74 @@ test("a value that is missing is never asked about: the button says why it canno
   await close();
 });
 
+test("the error of an action is gone when something else has been done with the same thing", async () => {
+  // Somebody else has closed t1. After that it can be moved, and no longer closed.
+  const rows = [
+    { id: "t1", title: "One", version: 1 },
+    { id: "t2", title: "Two", version: 1 },
+  ];
+  const conflict = new Set<string>();
+  const start = () => {
+    conflict.clear();
+    return serviceOf({
+      view: () => page(rows),
+      caller: (checks) => ({
+        ...everything,
+        checks: checks.map(
+          ({ command, input }) => command !== "task.close" || !conflict.has(String(input?.task_id)),
+        ),
+      }),
+      command: (name, input) => {
+        if (name !== "task.close") return undefined;
+        conflict.add(input.task_id);
+        throw problem("VersionConflict", "Changed.");
+      },
+    });
+  };
+  const ways = (row: any) => [closing(row, { key: "close" }), move(row)];
+  const move = (row: any) =>
+    h(lib.Action, { key: "m", command: "task.move", label: "Move", values: { task_id: row.id } });
+
+  const list = await show(listWith(ways), start().client);
+  await press(list.host, "Close: One");
+  await settle();
+  await press(list.host, "Close: Two");
+  await settle();
+  assert.ok(!pressable(list.host).includes("Close: One"));
+  assert.equal(alerts(list.host).length, 2);
+  // What is done with one row says nothing about another.
+  await press(list.host, "Move: One");
+  await settle();
+  const [first, second] = all(list.host, ".vui-row-actions");
+  assert.deepEqual(alerts(first!), []);
+  assert.equal(alerts(second!).length, 1);
+  await list.close();
+
+  const fields = [{ field: "title" }];
+  const detail = h(lib.Detail, {
+    view: "task.list",
+    params: { team_id: "t" },
+    fields,
+    actions: ways,
+  });
+  // On a screen of its own, an action is not in a row, and the error is old when it is not offered.
+  const component = () => h(lib.Screen, { title: "Task" }, ...ways(rows[0]));
+  for (const open of [
+    () => show(detail, start().client),
+    () => app({ home: { component, params: {} } }, start().client),
+  ]) {
+    const { host, close } = await open();
+    await press(host, "Close");
+    await settle();
+    assert.equal(alerts(host).length, 1);
+    await press(host, "Move");
+    await settle();
+    assert.deepEqual(alerts(host), []);
+    assert.match(textOf(host), /Done: Move/);
+    await close();
+  }
+});
+
 test("Forbidden asks again what the caller can use, and the error stays", async () => {
   let allowed = true;
   const api = serviceOf({

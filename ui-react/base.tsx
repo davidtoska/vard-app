@@ -84,6 +84,36 @@ export const RowName = createContext("");
 /** The name of a button or a link for a screen reader: its text, and the row it belongs to. */
 export const inRow = (label: string, row: string) => (row ? `${label}: ${row}` : undefined);
 
+/**
+ * What can be done with one thing, such as a row, and who wants to know when some of it was done:
+ * an error of what was tried before is old by then.
+ */
+export class Deeds {
+  private listeners = new Set<() => void>();
+  done() {
+    for (const listener of [...this.listeners]) listener();
+  }
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+}
+export const DeedsHere = createContext<Deeds | null>(null);
+
+/** Around the actions of one thing: what is done with another one says nothing about this one. */
+export function OneThing({ children }: { children: ReactNode }) {
+  const [deeds] = useState(() => new Deeds());
+  return <DeedsHere.Provider value={deeds}>{children}</DeedsHere.Provider>;
+}
+
+/** Hears that something else was done with the same thing. */
+export function useDeeds(onDone: () => void): void {
+  const deeds = useContext(DeedsHere);
+  const latest = useRef(onDone);
+  latest.current = onDone;
+  useEffect(() => deeds?.subscribe(() => latest.current()), [deeds]);
+}
+
 /** Whether a way is shown: one that lacks a value, or leads where the user cannot go, is not. */
 export const Ways = createContext<(to: Go) => boolean>(offered);
 

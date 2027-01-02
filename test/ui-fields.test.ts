@@ -636,6 +636,25 @@ test("the errors of a form are listed with a way to each field, and have the key
   await close();
 });
 
+test("the error below a field comes into sight with the field that gets the keyboard", async () => {
+  const proto = Object.getPrototypeOf(dom.document.createElement("p")) as any;
+  const seen: string[] = [];
+  proto.scrollIntoView = function (this: FakeElement, { block }: { block: string }) {
+    seen.push(`${this.localName} ${block} ${textOf(this)}`);
+  };
+  try {
+    const fields = [{ input: "hours" }];
+    const api = serviceOf({});
+    const { host, close } = await show(h(lib.Form, { command: "task.create", fields }), api.client);
+    await submit(host);
+    same(active(), fieldOf(host, "Hours"));
+    assert.deepEqual(seen, ["span nearest A value is needed.", "input nearest "]);
+    await close();
+  } finally {
+    delete proto.scrollIntoView;
+  }
+});
+
 test("a generated form with several errors lists them, and one with a single error does not", async () => {
   const fields = [{ input: "title" }, { input: "hours" }, { input: "note" }];
   const api = serviceOf({});

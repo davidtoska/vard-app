@@ -1331,6 +1331,67 @@ test("the buttons of the rows are in their menu when the table has no room for t
   });
 });
 
+test("a button of the page's own is in the menu of its row as an action is", async () => {
+  const done: string[] = [];
+  function Own() {
+    const [open, setOpen] = useState(false);
+    return h(
+      Fragment,
+      null,
+      h(lib.Button, { label: "Move", icon: "edit", onClick: () => setOpen(true) }),
+      h(
+        lib.Dialog,
+        { open, title: "Where to?", onClose: () => setOpen(false) },
+        h(lib.Button, { label: "There", onClick: () => done.push("there") }),
+      ),
+    );
+  }
+  const say = (label: string, more: object = {}) =>
+    h(lib.Button, { key: label, label, onClick: () => done.push(label), ...more });
+  const table = (rowActions: () => ReactNode) =>
+    withService(
+      h(lib.DataTable, { rows: rows.slice(0, 1), columns: [{ field: "title" }], rowActions }),
+      clientOf([]).client,
+    );
+  const seen = (host: any) =>
+    all(one(host, ".vui-row-actions"), "button")
+      .filter((b) => !b.hasAttribute("hidden") && !b.closest('[role="menu"]'))
+      .map(nameOf);
+
+  const { host, close } = await table(() => [
+    say("Finish"),
+    say("Delete", { emphasis: "danger" }),
+    say("Print"),
+    h(Own, { key: "own" }),
+    h(lib.IconButton, { key: "i", icon: "copy", label: "Copy", disabled: "Nothing to copy." }),
+    h(lib.Button, { key: "s", label: "Send", disabled: true, onClick: () => done.push("send") }),
+    h(lib.Popover, { key: "p", label: "More about it" }, say("Inside")),
+  ]);
+  assert.deepEqual(seen(host), ["Finish", "Print", "More about it", "More actions: A secret"]);
+  const items = () => all(host, '[role="menuitem"]');
+  const choose = async (label: string) => {
+    await press(host, "More actions: A secret");
+    await click(items().find((item) => nameOf(item) === label)!);
+  };
+  await press(host, "More actions: A secret");
+  assert.deepEqual(items().map(nameOf), ["Delete", "Move", "Copy", "Send"]);
+  assert.match(items()[0]!.getAttribute("class")!, /vui-danger/);
+  assert.deepEqual(describedBy(items()[2]!), ["Nothing to copy."]);
+  assert.equal(items()[3]!.getAttribute("aria-disabled"), "true");
+  await key("Escape");
+  await choose("Delete");
+  assert.deepEqual(done, ["Delete"]);
+  // What it opens is as it is anywhere, and gives the keyboard back to the menu.
+  await choose("Move");
+  await press(one(host, "dialog"), "There");
+  assert.deepEqual(done, ["Delete", "there"]);
+  await key("Escape");
+  same(active(), buttonOf(host, "More actions: A secret"));
+  await press(host, "More about it");
+  assert.ok(seen(host).includes("Inside"));
+  await close();
+});
+
 test("the look of a wide table, and of what is beside it", () => {
   const has = (pattern: RegExp) => assert.match(css, pattern);
   // A long word in the name of a row does not take the room of the others.
@@ -1507,6 +1568,18 @@ test("what stays while a table is scrolled covers what goes under it, and prints
   assert.match(css, /\.vui-table tfoot th \{\s+display: block/);
   const paper = css.slice(css.indexOf("@media print"));
   assert.match(paper, /\.vui-scroll \{\s+max-height: none;\s+overflow: visible/);
+  assert.match(paper, /\.vui-scroll\[data-stays\] \{\s+clip-path: none/);
+  // Nothing stays in place on paper, and no column is wider than what is in it needs.
+  assert.match(paper, /:is\(th, td\) \{\s+position: static !important;\s+min-width: 0 !important;/);
+  // The head of the actions goes with them.
+  assert.match(paper, /\.vui-row-end,[^{}]*\{\s+display: none/);
+  // A cell draws its own line: one of the table is hidden by what stays in place.
+  assert.match(rule(".vui-table"), /border-collapse: separate;\s+border-spacing: 0;/);
+  // The bar is at the edge of a dialog, and not above the room at its foot.
+  assert.match(
+    rule(".vui-dialog-body .vui-scroll-bar"),
+    /bottom: calc\(var\(--vui-space\) \* -1\)/,
+  );
 });
 
 test("the error of an action in a row is below its buttons, and does not press them together", () => {

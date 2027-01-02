@@ -361,12 +361,13 @@ test("an option that is archived can be brought back from the notice and from it
   await press(host, "Undo");
   await settle();
   assert.deepEqual(set.sent[1], ["update", { id: "o1", active: true }]);
-  assert.ok(buttonOf(host, "Archive: Road"));
+  assert.match(textOf(one(host, ".vui-toasts")), /Brought back: Road/);
   await press(host, "Archive: Road");
   await settle();
   await press(host, "Bring back: Road");
   await settle();
   assert.equal(set.sent.length, 4);
+  assert.match(textOf(one(host, ".vui-toasts")), /Brought back: Road/);
   // The way back in the notice is no longer true.
   assert.equal(pressable(host).includes("Undo"), false);
   await close();

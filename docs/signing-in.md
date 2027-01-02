@@ -30,7 +30,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 
 ## The screens
 
-`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. The menu follows the role when it is changed, as the rest of the screens do. With the sign-in for development there is also a line above the screens, where you choose who to be.
+`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. The menu follows the role when it is changed, as the rest of the screens do. With the sign-in for development there is also a line above the screens, where you choose who to be. A role is shown by the labels that the interface has in `enums` for the type of `User.role`.
 
 | Of `SignIn` | For |
 |---|---|

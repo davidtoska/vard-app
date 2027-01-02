@@ -103,7 +103,10 @@ export function FieldFrame(props: FrameProps) {
 
 const WRITTEN = "input, select, textarea";
 
-/** Moves the keyboard to a field, or to the first input of a field that is several. */
+/**
+ * Moves the keyboard to a field, or to the first input of a field that is several. What is wrong
+ * with it is below it, and comes into sight too.
+ */
 export function focusField(id: string): void {
   const element = document.getElementById(id);
   const inside = Array.from(element?.querySelectorAll<HTMLElement>(WRITTEN) ?? []);
@@ -116,4 +119,9 @@ export function focusField(id: string): void {
       inside[0] ??
       element?.querySelector<HTMLElement>("button"));
   target?.focus();
+  const error = document.getElementById(`${id}-error`);
+  if (!target || !error) return;
+  error.scrollIntoView?.({ block: "nearest" });
+  // Where there is no room for both, it is the field that is seen.
+  target.scrollIntoView?.({ block: "nearest" });
 }

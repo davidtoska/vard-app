@@ -130,7 +130,7 @@ async function until<T>(what: string, find: () => T | null | undefined | false):
   return assert.fail(`${what}, and the page says: ${textOf(dom.document.body)}`);
 }
 
-async function mount(languages = ["en", "nb"]) {
+async function mount(languages = ["en", "nb"], more: object = {}) {
   const host = dom.document.createElement("div");
   dom.document.body.appendChild(host);
   const reactRoot = createRoot(host as unknown as Element);
@@ -141,6 +141,7 @@ async function mount(languages = ["en", "nb"]) {
       h(SignIn<any>, {
         name: "Tasks",
         languages,
+        ...more,
         client: (headers) => createClient({ url: "/api", headers }),
         children: (me) =>
           h(Screens, { key: me.key, client: me.client, ask: me.ask, who: me.user.name }),
@@ -409,6 +410,22 @@ test("a manager invites a user, and closes an account", async () => {
   await until("the accounts are not back", () => page.button("New link: Bo"));
   await page.press("Back");
   await page.says("Screens of Cy");
+  await page.close();
+  app.close();
+});
+
+test("the accounts and the sign-in for development say the role by its label", async () => {
+  const app = await start({ developmentSignIn: true });
+  const roleNames = { admin: { en: "Manager", nb: "Leder" } };
+  const page = await mount(["nb"], { roleNames });
+  await page.says("Ada (member)");
+  await page.says("Cy (Leder)");
+  const choice = page.host.querySelector<FakeElement>("select")!;
+  await act(async () => typeIn(choice, app.cy.id));
+  await page.press("Kontoer");
+  await page.says("cy@example.com · Leder");
+  // One without a label is its name, as it is in a list.
+  await page.says("ada@example.com · member");
   await page.close();
   app.close();
 });
