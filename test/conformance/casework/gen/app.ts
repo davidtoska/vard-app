@@ -189,7 +189,11 @@ export function createApp(options: Options): App {
     return problemResponse(500, "InternalError", "Something went wrong.");
   });
 
-  const call = async (request: VardRequest): Promise<VardResponse> => {
+  const call = (request: VardRequest): Promise<VardResponse> => {
+    core.runtime.refuseInside();
+    return answer(request);
+  };
+  const answer = async (request: VardRequest): Promise<VardResponse> => {
     if (request.truncated) return core.call(request);
     const headers = new Headers();
     for (const [name, value] of Object.entries(request.headers)) {

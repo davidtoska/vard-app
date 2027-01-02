@@ -2,7 +2,7 @@
 // The HTTP protocol of vard/1: chapter 4 of the standard.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { commandInput, entityFields, entityRelations, parseValue } from "vard-format";
-import { checkKey, runCommand, storedRows } from "./commands.ts";
+import { checkKey, runCommand, settle, startLife, storedRows } from "./commands.ts";
 import {
   type Caller,
   canEverAllow,
@@ -119,16 +119,21 @@ export function createApp(options: AppOptions): App {
   const read: ReadStored = (work) =>
     rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: rt.now() };
-      return work(storedRows(rt, caller, "authenticate", () => ({ read: true })));
+      const life = startLife("authenticate", false);
+      const tx = storedRows(rt, caller, "authenticate", () => ({ read: true }), life);
+      return settle(rt, life, () => work(tx));
     });
 
   function system<T>(work: (tx: any) => T): Promise<T> {
     return rt.exclusive(() => {
       const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
+      const life = startLife("The application", true);
       rt.db.exec("BEGIN IMMEDIATE");
       try {
-        const result = work(storedRows(rt, caller, "The application", everything));
+        const result = work(storedRows(rt, caller, "The application", everything, life));
         if (result instanceof Promise) {
+          // What it still does fails, and nobody waits for it.
+          result.catch(() => {});
           throw new Error("The work of system must not be async: it is one transaction.");
         }
         rt.db.exec("COMMIT");
@@ -136,6 +141,8 @@ export function createApp(options: AppOptions): App {
       } catch (err) {
         if (rt.db.isTransaction) rt.db.exec("ROLLBACK");
         throw storageProblem(err) ?? err;
+      } finally {
+        life.ended = true;
       }
     });
   }
@@ -561,7 +568,13 @@ export function createApp(options: AppOptions): App {
     };
   }
 
-  async function call(req: Request): Promise<Response> {
+  function call(req: Request): Promise<Response> {
+    // Thrown, and not answered: the one who is told is the author of the handler.
+    rt.refuseInside();
+    return answer(req);
+  }
+
+  async function answer(req: Request): Promise<Response> {
     try {
       return await route(req.method, req.path).run(req);
     } catch (err) {

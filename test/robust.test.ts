@@ -1,0 +1,390 @@
+// What the runtime does when something goes wrong: an error that is caught, work that goes on too
+// long or too late, a body that never comes, a table that has grown.
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  allow,
+  command,
+  compile,
+  defineService,
+  e,
+  entity,
+  event,
+  f,
+  port,
+  view,
+  write,
+} from "vard-spec";
+import { type App, type AppOptions, createApp } from "../runtime/app.ts";
+import { createTestApp, failed } from "./fixtures/tasks/gen/testing.ts";
+
+const open = { row: allow.authenticated() };
+const Team = entity("Team", {
+  fields: { name: f.string(), n: f.int().default(1), amount: f.decimal(2).nullable() },
+  invariants: { positive: e.gt("row.n", e.lit(0)) },
+  visibility: { ...open, open: ["name", "n", "amount"] },
+});
+const Item = entity("Item", {
+  fields: { team_id: f.ref(Team).onDelete("cascade") },
+  visibility: open,
+});
+const Hold = entity("Hold", { fields: { team_id: f.ref(Team) }, visibility: open });
+const Paper = entity("Paper", {
+  fields: {
+    size: f.int().default(1),
+    file: f.file({ accept: ["*/*"], max_bytes: 60_000_000 }).nullable(),
+  },
+  invariants: { sized: e.gt("row.size", e.lit(0)) },
+  visibility: { ...open, open: ["file"] },
+});
+const Ev = event("Ev", { payload: { n: f.int() } });
+const Mail = port("Mail", { methods: { send: { input: {}, output: {} } } });
+
+const service = (team = Team) =>
+  compile(
+    defineService({
+      service: { id: "robust", name: "Robust", version: "1.0.0" },
+      clients: {
+        web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+      },
+      roles: ["member"],
+      entities: [team, Item, Hold, Paper],
+      events: [Ev],
+      ports: [Mail],
+      views: [
+        view("team.list", {
+          from: team,
+          fields: ["id", "name", "amount"],
+          params: { q: f.string().optional() },
+          sort_by: ["name", "amount"],
+        }),
+        view("paper.list", { from: Paper, fields: ["id", "file"] }),
+      ],
+      commands: [
+        command("run", {
+          access: allow.authenticated(),
+          idempotency: "optional",
+          writes: [
+            write.create(team, "name", "n", "amount"),
+            write.update(team, "n"),
+            write.delete(team),
+            write.create(Item, "team_id"),
+            write.create(Hold, "team_id"),
+            write.create(Paper, "file", "size"),
+            write.update(Paper, "file", "size"),
+            write.delete(Paper),
+          ],
+          emits: [Ev],
+          uses_ports: [Mail],
+        }),
+        command("paper.add", {
+          access: allow.authenticated(),
+          input: { file: f.file({ accept: ["*/*"], max_bytes: 60_000_000 }) },
+          writes: [write.create(Paper, "file")],
+          output: { paper_id: f.uuid() },
+        }),
+      ],
+    }),
+  );
+const doc = service();
+
+const A = "00000000-0000-7000-8000-00000000000a";
+
+function setup(options: Partial<AppOptions> = {}) {
+  const db = options.db ?? new DatabaseSync(":memory:");
+  const logged: string[] = [];
+  const hooks: { run: (ctx: any) => unknown; send: (input: any) => unknown } = {
+    run: () => {},
+    send: () => {},
+  };
+  const app = createApp({
+    doc,
+    db,
+    authenticate: (req) => (req.headers.actor ? JSON.parse(req.headers.actor) : null),
+    log: (entry) =>
+      logged.push(
+        `${entry.event} ${(entry.error as Error | undefined)?.message ?? entry.reason ?? ""}`,
+      ),
+    ports: { Mail: { send: (input) => hooks.send(input) } },
+    handlers: {
+      run: (ctx: any) => hooks.run(ctx),
+      "paper.add": (ctx: any) => ({ paper_id: ctx.tx.Paper.create({ file: ctx.input.file }).id }),
+    },
+    ...options,
+  });
+  db.exec(
+    `INSERT OR IGNORE INTO "User" ("id", "created_at", "updated_at", "version", "name", "email")
+      VALUES ('${A}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 1, 'A', 'a@example.com')`,
+  );
+  const actor = { actor: JSON.stringify({ client: "web", id: A, role: "member" }) };
+  const post = async (path: string, body: unknown = {}, headers: Record<string, string> = {}) => {
+    const reply = await app.call({
+      method: "POST",
+      path,
+      headers: { "content-type": "application/json", ...actor, ...headers },
+      body: Buffer.from(JSON.stringify(body)),
+    });
+    return { status: reply.status, json: reply.json as any };
+  };
+  /** Runs the work as the handler of a command. */
+  const run = (work: (ctx: any) => unknown, headers: Record<string, string> = {}) => {
+    hooks.run = work;
+    return post("/commands/run", {}, headers);
+  };
+  const rows = (sql: string) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  return { app, db, logged, hooks, actor, post, run, rows };
+}
+
+const codeOf = (work: () => unknown) => {
+  try {
+    work();
+  } catch (err) {
+    return (err as { code?: string }).code ?? (err as Error).message;
+  }
+  return "went well";
+};
+/** Fails when the answer does not come, where the test would otherwise never end. */
+const soon = <T>(work: Promise<T>, ms = 1000): Promise<T> =>
+  Promise.race([
+    work,
+    sleep(ms, undefined, { ref: false }).then(() => assert.fail(`No answer within ${ms} ms.`)),
+  ]);
+
+// --- Handlers -----------------------------------------------------------------------------------
+
+test("a write that was refused is not stored when the handler catches the error", async () => {
+  const s = setup();
+  const seen: string[] = [];
+  const created = await s.run(({ tx }) => {
+    tx.Team.create({ name: "good" });
+    seen.push(codeOf(() => tx.Team.create({ name: "bad", n: -1 })));
+  });
+  assert.equal(created.status, 200);
+  assert.deepEqual(s.rows(`SELECT "name", "n" FROM "Team"`), [{ name: "good", n: 1 }]);
+
+  const updated = await s.run(({ tx }) => {
+    const team = tx.Team.find()[0];
+    seen.push(codeOf(() => tx.Team.update(team.id, { n: -5 })));
+  });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(s.rows(`SELECT "n", "version" FROM "Team"`), [{ n: 1, version: 1 }]);
+  assert.deepEqual(seen, ["InvariantViolation", "InvariantViolation"]);
+});
+
+test("a deletion that is stopped deletes nothing, also when the handler catches the error", async () => {
+  const s = setup();
+  let code = "";
+  const reply = await s.run(({ tx }) => {
+    const team = tx.Team.create({ name: "kept" });
+    tx.Item.create({ team_id: team.id });
+    tx.Hold.create({ team_id: team.id });
+    code = codeOf(() => tx.Team.delete(team.id));
+  });
+  assert.deepEqual([reply.status, code], [200, "ReferenceViolation"]);
+  assert.deepEqual(
+    s.rows(
+      `SELECT (SELECT count(*) FROM "Team") AS t, (SELECT count(*) FROM "Item") AS i, (SELECT count(*) FROM "Hold") AS h`,
+    ),
+    [{ t: 1, i: 1, h: 1 }],
+  );
+});
+
+test("a reference that points at nothing is refused at once, also after a deletion", async () => {
+  const s = setup();
+  let code = "";
+  const reply = await s.run(({ tx }) => {
+    tx.Team.delete(tx.Team.create({ name: "gone" }).id);
+    code = codeOf(() => tx.Item.create({ team_id: A }));
+  });
+  assert.deepEqual([code, reply.status], ["ReferenceViolation", 200]);
+  assert.deepEqual(s.rows(`SELECT * FROM "Item"`), []);
+});
+
+test("a file is still free after the row that would have taken it was refused", async () => {
+  const s = setup();
+  s.db.exec(
+    `INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "created_at")
+      VALUES ('00000000-0000-7000-8000-0000000000f1', x'78', 'x', 'text/plain', 1, '')`,
+  );
+  const reply = await s.run(({ tx }) => {
+    const file = "00000000-0000-7000-8000-0000000000f1";
+    assert.equal(
+      codeOf(() => tx.Paper.create({ file, size: 0 })),
+      "InvariantViolation",
+    );
+    assert.equal(tx.Paper.create({ file }).file.id, file);
+  });
+  assert.equal(reply.status, 200, s.logged.join("\n"));
+});
+
+test("a handler that goes on after its command has ended stores nothing", async () => {
+  const s = setup();
+  const late: string[] = [];
+  const reply = await s.run(({ tx, emit, ports }) =>
+    Promise.all([
+      (async () => {
+        await sleep(30);
+        late.push(codeOf(() => tx.Team.create({ name: "late" })));
+        late.push(codeOf(() => tx.Team.count()));
+        late.push(codeOf(() => emit("Ev", { n: 1 })));
+        late.push(codeOf(() => ports.Mail.send({})));
+      })(),
+      (async () => {
+        await sleep(5);
+        throw new Error("port failed");
+      })(),
+    ]),
+  );
+  assert.equal(reply.status, 500);
+  await sleep(60);
+  assert.deepEqual(s.rows(`SELECT "name" FROM "Team"`), []);
+  assert.deepEqual(s.rows(`SELECT * FROM "_vard_events"`), []);
+  assert.equal(late.length, 4);
+  for (const said of late) assert.match(said, /^run has ended, so .* did nothing\. Await/);
+  // The error may be in a promise that nobody waits for. The log has it.
+  assert.equal(s.logged.filter((line) => line.startsWith("late_use")).length, 4);
+});
+
+test("what system and read hand out cannot be used afterwards", async () => {
+  let kept: any;
+  const s = setup({
+    authenticate: async (_req, read) => {
+      await read((tx) => {
+        kept = tx;
+      });
+      return { client: "web", id: A, role: "member" };
+    },
+  });
+  let mine: any;
+  await s.app.system((tx) => {
+    mine = tx;
+  });
+  assert.match(
+    codeOf(() => mine.Team.create({ name: "late" })),
+    /The application has ended/,
+  );
+  await assert.rejects(
+    s.app.system(async (tx) => {
+      await sleep(1);
+      tx.Team.create({ name: "late" });
+    }),
+    /must not be async/,
+  );
+  await sleep(20);
+  assert.equal((await s.post("/views/team.list")).status, 200);
+  assert.match(
+    codeOf(() => kept.Team.count()),
+    /authenticate has ended/,
+  );
+  assert.deepEqual(s.rows(`SELECT * FROM "Team"`), []);
+});
+
+test("a handler cannot go on without the transaction it was given", async () => {
+  const s = setup();
+  const reply = await s.run(({ tx }) => {
+    tx.Team.create({ name: "before" });
+    // What SQLite does itself when the disk is full.
+    s.db.exec("ROLLBACK");
+    assert.match(
+      codeOf(() => tx.Team.create({ name: "after" })),
+      /transaction of run was ended/,
+    );
+  });
+  assert.equal(reply.status, 500);
+  assert.deepEqual(s.rows(`SELECT * FROM "Team"`), []);
+});
+
+test("a handler or a port that never answers is ended by the time limit", async () => {
+  const s = setup({ handlerTimeoutMs: 40 });
+  s.hooks.send = () => new Promise(() => {});
+  const reply = await soon(
+    s.run(async ({ tx, ports }) => {
+      tx.Team.create({ name: "half" });
+      await ports.Mail.send({});
+    }),
+  );
+  assert.deepEqual([reply.status, reply.json.code], [500, "InternalError"]);
+  assert.match(s.logged.join("\n"), /run did not finish within 40 ms.*the port Mail\.send/);
+  const list = await soon(s.post("/views/team.list"));
+  assert.deepEqual([list.status, list.json.items], [200, []]);
+
+  // One that is slow, and within the limit, goes well.
+  const slow = setup({ handlerTimeoutMs: Number.POSITIVE_INFINITY });
+  assert.equal((await slow.run(() => sleep(60).then(() => ({})))).status, 200);
+  assert.throws(() => setup({ handlerTimeoutMs: 0 }), /handlerTimeoutMs must be more than 0/);
+});
+
+test("read in authenticate has the same time limit", async () => {
+  const s = setup({
+    handlerTimeoutMs: 40,
+    authenticate: (_req, read) => read(() => new Promise(() => {}) as never),
+  });
+  assert.equal((await soon(s.post("/views/team.list"))).status, 500);
+  assert.match(s.logged.join("\n"), /authenticate did not finish within 40 ms/);
+});
+
+test("a call into the service from a handler or a port is refused at once", async () => {
+  const s = setup();
+  const inside: [string, (app: App) => unknown][] = [
+    ["system", (app) => app.system(() => 1)],
+    ["call", (app) => app.call({ method: "POST", path: "/views/team.list", headers: {} })],
+  ];
+  for (const [name, use] of inside) {
+    for (const place of ["handler", "port"]) {
+      s.logged.length = 0;
+      s.hooks.send = async () => {
+        await sleep(1);
+        await use(s.app);
+      };
+      const reply = await soon(
+        s.run(place === "port" ? ({ ports }) => ports.Mail.send({}) : async () => use(s.app)),
+      );
+      assert.equal(reply.status, 500, `${name} in a ${place}`);
+      assert.match(s.logged.join("\n"), /called from inside a handler, a port.*onEvent/);
+    }
+  }
+  assert.equal((await soon(s.post("/views/team.list"))).status, 200);
+
+  // Work that a handler started, and that goes on after it, is not inside it any more.
+  let after: Promise<unknown> | undefined;
+  await s.run(() => {
+    after = sleep(20).then(() => s.app.system((tx) => tx.Team.count()));
+  });
+  assert.equal(await soon(after!), 0);
+});
+
+test("call of a generated application is refused inside a handler too", async () => {
+  const t: ReturnType<typeof createTestApp> = createTestApp({
+    handlers: {
+      "task.create": async () => {
+        await t.app.call({ method: "POST", path: "/views/task.list", headers: {} });
+        throw new Error("The call was answered.");
+      },
+    },
+  });
+  const user = t.seed("User", { name: "Anna", email: "anna@example.com" });
+  const project = t.seed("Project", { name: "Garden", private: false, created_by_id: user.id });
+  const web = t.as({ id: user.id, role: "member", client: "web" });
+  const input = { project_id: project.id, title: "Cut the hedge" };
+  const reply = await soon(web.command("task.create", input));
+  assert.match(failed(reply, "InternalError").cause!, /called from inside a handler/);
+  t.close();
+});
+
+test("the log may use the service, also when it is written to by a handler", async () => {
+  const counted: Promise<number>[] = [];
+  const s: ReturnType<typeof setup> = setup({
+    log: () => void counted.push(s.app.system((tx) => tx.Team.count())),
+  });
+  await s.app.system((tx) => tx.Team.create({ name: "one" }));
+  await s.run(() => {
+    s.app.runtime.log({ level: "info", event: "not_found" });
+  });
+  assert.deepEqual(await soon(Promise.all(counted)), [1]);
+});

@@ -72,8 +72,9 @@ export async function runCommand(
 
     const handler = rt.handlers[name];
     if (!handler) throw new Error(`There is no handler for ${name}.`);
-    const result = ((await handler(handlerContext(rt, caller, name, input, target))) ??
-      {}) as Record<string, any>;
+    const life = startLife(name, true);
+    const ctx = handlerContext(rt, caller, name, input, target, life);
+    const result = ((await settle(rt, life, () => handler(ctx))) ?? {}) as Record<string, any>;
 
     const data: Record<string, any> = {};
     for (const [field, def] of Object.entries<any>(command.output ?? {})) {
@@ -236,6 +237,76 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
   return { where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
 }
 
+/**
+ * How long something that was handed out may be used. Work that goes on after its command has
+ * ended would store its changes after the rollback, or as a part of the command of someone else.
+ */
+export interface Life {
+  who: string;
+  ended: boolean;
+  /** True when what it writes belongs to a transaction. */
+  transaction: boolean;
+  /** The ports that have not answered yet. */
+  waiting: Set<string>;
+}
+
+export const startLife = (who: string, transaction: boolean): Life => ({
+  who,
+  ended: false,
+  transaction,
+  waiting: new Set(),
+});
+
+/** The same methods, that throw when the work they were handed to has ended. */
+function during<M extends Record<string, (...args: any[]) => any>>(
+  rt: Runtime,
+  life: Life,
+  prefix: string,
+  methods: M,
+): M {
+  const guarded = Object.entries(methods).map(([method, run]) => [
+    method,
+    (...args: any[]) => {
+      if (life.ended) {
+        const reason = `${life.who} has ended, so ${prefix}${method} did nothing. Await everything that is started, also when a part of it fails.`;
+        // The error may end in a promise that nobody waits for, so the log says it too.
+        rt.log({ level: "error", event: "late_use", operation: life.who, reason });
+        throw new Error(reason);
+      }
+      if (life.transaction && !rt.db.isTransaction) {
+        throw new Error(`The transaction of ${life.who} was ended by an earlier error.`);
+      }
+      return run(...args);
+    },
+  ]);
+  return Object.fromEntries(guarded) as M;
+}
+
+/** Waits for the work, but no longer than the service allows, and ends its life. */
+export async function settle<T>(rt: Runtime, life: Life, work: () => T | Promise<T>): Promise<T> {
+  const limit = rt.handlerTimeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    if (limit === Number.POSITIVE_INFINITY) return;
+    const stop = () => {
+      const ports = [...life.waiting].join(", ");
+      reject(
+        new Error(
+          `${life.who} did not finish within ${limit} ms${ports ? `. It was waiting for the port ${ports}` : ""}. Nothing was stored. Give what it waits for a shorter time limit of its own, or set handlerTimeoutMs in createApp.`,
+        ),
+      );
+    };
+    // The longest time that a timer can have.
+    timer = setTimeout(stop, Math.min(limit, 2 ** 31 - 1));
+  });
+  try {
+    return await Promise.race([work(), late]);
+  } finally {
+    clearTimeout(timer);
+    life.ended = true;
+  }
+}
+
 /** What may be done with the rows of one entity. A list names the fields that may be written. */
 export interface Rights {
   read: boolean;
@@ -253,6 +324,7 @@ export function storedRows(
   caller: Caller,
   who: string,
   rights: (entity: string) => Rights,
+  life: Life,
 ): Record<string, any> {
   const { doc } = rt;
   const tx: Record<string, any> = {};
@@ -275,7 +347,7 @@ export function storedRows(
       const extra = names.filter((f) => !allowed.includes(f));
       if (extra.length) throw new Error(`${who} cannot ${part} ${entity}.${extra.join(", ")}.`);
     };
-    tx[entity] = {
+    tx[entity] = during(rt, life, `tx.${entity}.`, {
       get(id: string) {
         mustRead();
         const row = loadRow(rt, entity, id);
@@ -330,17 +402,24 @@ export function storedRows(
         if (!may.delete) throw new Error(`${who} cannot delete ${entity}.`);
         removeRow(rt, caller.now, entity, id);
       },
-    };
+    });
   }
   return tx;
 }
 
 /** Step 9. The handler reads stored rows without policies, but can only do what is declared. */
-function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, target: any) {
+function handlerContext(
+  rt: Runtime,
+  caller: Caller,
+  name: string,
+  input: any,
+  target: any,
+  life: Life,
+) {
   const { doc } = rt;
   const command = doc.commands[name];
   const writes: Record<string, any> = command.writes ?? {};
-  const tx = storedRows(rt, caller, name, (entity) => ({
+  const rights = (entity: string): Rights => ({
     read:
       Boolean(writes[entity]) ||
       (command.reads ?? []).includes(entity) ||
@@ -348,20 +427,25 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
     create: writes[entity]?.create,
     update: writes[entity]?.update,
     delete: Boolean(writes[entity]?.delete),
-  }));
+  });
+  const tx = storedRows(rt, caller, name, rights, life);
   const ports: Record<string, any> = {};
   for (const port of command.uses_ports ?? []) {
-    if (!rt.ports[port]) throw new Error(`The port ${port} is not set up.`);
-    ports[port] = rt.ports[port];
+    const given = rt.ports[port];
+    if (!given) throw new Error(`The port ${port} is not set up.`);
+    const call = (method: string) => (input: any) => {
+      const answer = given[method]!(input);
+      if (answer instanceof Promise) {
+        const done = () => void life.waiting.delete(`${port}.${method}`);
+        life.waiting.add(`${port}.${method}`);
+        answer.then(done, done);
+      }
+      return answer;
+    };
+    const methods = Object.keys(doc.ports[port].methods ?? {}).map((m) => [m, call(m)]);
+    ports[port] = during(rt, life, `ports.${port}.`, Object.fromEntries(methods));
   }
-  return {
-    actor: caller.actor,
-    client: caller.client,
-    now: caller.now,
-    input,
-    target,
-    tx,
-    ports,
+  const { emit } = during(rt, life, "", {
     emit(event: string, payload: Record<string, any>) {
       if (!(command.emits ?? []).includes(event)) throw new Error(`${name} cannot emit ${event}.`);
       let checked: Record<string, any>;
@@ -376,6 +460,16 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
         { name: event, payload: JSON.stringify(checked), now: caller.now },
       );
     },
+  });
+  return {
+    actor: caller.actor,
+    client: caller.client,
+    now: caller.now,
+    input,
+    target,
+    tx,
+    ports,
+    emit,
     fail(code: string, detail?: string): never {
       const status = command.errors?.[code];
       if (status === undefined) throw new Error(`${name} has no error ${code}.`);
