@@ -50,7 +50,7 @@ An app uses npm, which comes with Node.js. npm builds a package from GitHub with
 6. Change the look in `web/styles.css`. This is step 8.
 7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md).
 
-`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` and `vard-review.json`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
+`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore`, `AGENTS.md` and `vard-review.json`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
 
 ## The files of an app
 
@@ -158,7 +158,7 @@ So the loop is short:
 
 | By | Written every time | Written once, then yours |
 |---|---|---|
-| `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
+| `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitattributes`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
 | `vard-app gen` | `vard.json`, `vard-review.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `review-kept.txt`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
 | `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
 | `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |

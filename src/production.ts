@@ -215,6 +215,46 @@ function uploads(doc: Doc): Check {
   return { id: "uploads", problems, fine };
 }
 
+/**
+ * What the app needs from outside. The values are where it runs, and mostly not here, so what is
+ * asked of a secret there is said. One that is set here is looked at as the server would.
+ */
+function config(dir: string): Check {
+  const check = { id: "config", problems: [] as string[], notes: [] as string[] };
+  if (!existsSync(join(dir, "src/config.ts"))) return { ...check, fine: "no src/config.ts" };
+  const script = `
+import { configProblems, variablesOf } from "./gen/runtime/config.ts";
+import * as given from "./src/config.ts";
+const env = { ...process.env, NODE_ENV: "production" };
+const found = { names: [], secrets: [], problems: [] };
+for (const config of Object.values(given)) {
+  for (const [name, { kind }] of Object.entries(variablesOf(config) ?? {})) {
+    found.names.push(name);
+    if (kind === "secret") found.secrets.push(name);
+  }
+  found.problems.push(...configProblems(config, env).filter((p) => !/^\\w+ is not set: /.test(p)));
+}
+console.log(JSON.stringify(found));`;
+  const run = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", script],
+    { cwd: dir, encoding: "utf8" },
+  );
+  try {
+    const { names, secrets, problems } = JSON.parse(run.stdout.trim().split("\n").at(-1)!);
+    if (secrets.length) {
+      check.notes.push(
+        `${secrets.join(", ")}: a secret must have 16 characters or more where the app runs, or the server does not start`,
+      );
+    }
+    const fine = names.length ? `src/config.ts has ${names.join(", ")}` : "the app needs nothing";
+    return { ...check, problems, fine };
+  } catch {
+    const said = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
+    return { ...check, problems: [`src/config.ts could not be read:\n${said}`], fine: "" };
+  }
+}
+
 function trial(dir: string): Check {
   const run = spawnSync(process.execPath, ["gen/ops.ts", "trial", "--json"], {
     cwd: dir,
@@ -375,6 +415,7 @@ export async function production(dir: string, doc: Doc, url?: string): Promise<n
     migrations(dir, doc),
     screens(dir),
     uploads(doc),
+    config(dir),
   ];
   // The trial of a server that is not gen/server.ts would only say that it did not start.
   if (!checks[1]!.problems.length) checks.push(trial(dir));

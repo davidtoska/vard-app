@@ -50,7 +50,7 @@ node gen/migrate.ts             # does it, after a backup
 | `breaking` | A client that was written for the old service no longer fits: an input that is gone, a view that returns less | Change the screens and every other client. `npm run check` finds the ones in the app |
 | `info` | Everything else | Nothing |
 
-`gen` keeps `review` and `data` in `vard-review.json`. They are said each time, also when a run fails or the change is made in several steps, until a person has approved them. `npm run approve` shows what waits, and approves nothing without `--by`. Do it last, when the migration says what the rows become.
+`gen` keeps `review` and `data` in `vard-review.json`. They are said each time, also when a run fails or the change is made in several steps, until a person has approved them. `npm run approve` shows what waits, with who may run a new command and who sees a changed field, and approves nothing without `--by`. Do it last, when the migration says what the rows become.
 
 The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do: each rule for rows, fields and commands, in words. An app made before vard-app kept the file gets it with its next `gen`, which says so: the service it then had counts as approved, and only what differs from it waits. Nobody has put a name to it, so `npx vard-app approve` shows all of it until a person does, and `npm run production` asks for that.
 
@@ -216,6 +216,8 @@ npm run migration <name>
 The same is the way when the server says that an entity is in the database with so many rows, and not in the service: it was removed or got another name, or this is the database of another app. Nobody would see those rows any more, so it does not start. When the entity was removed so long ago that no `vard.json` in use has it, put it back in the service, release and start that, and then remove it with a migration. An empty table of that kind stops nothing, and is left where it is. A table that somebody made by hand is not looked at, unless it has the name and the columns of an entity: give it a name in lower case.
 
 A table that was changed by hand may lack a rule that the service has, such as `UNIQUE`. It is put in place when the rows allow it. When they do not, the server does not start, and the way out is a migration that only changes rows.
+
+A database without a record can be moved past several releases at once. What they added without a migration, such as a field with a default, is put in place before the first migration that is run, so a migration does the same to it as to any other database.
 
 If the database fits both before and after a migration, nobody but you knows whether it is done. The command says so, and takes the answer: `--adopt 0001-fix-codes` when it is, `--adopt start` when none are.
 

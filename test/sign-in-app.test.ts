@@ -416,6 +416,14 @@ console.log(said.join(" "));
     const unset = a.run(["gen/user.ts", "list"], { NODE_ENV: "production" });
     assert.match(unset.err, /^PUBLIC_URL is not set, and NODE_ENV is production/);
 
+    const none = a.run(["gen/user.ts", "list"], {
+      PUBLIC_URL: "https://desk.example.com",
+      NODE_ENV: "production",
+      DATABASE: join(a.dir, "data/none.db"),
+    });
+    assert.match(none.err, /^There is no database at .*none\.db\. .*node gen\/ops\.ts create/);
+    assert.doesNotMatch(none.err, /Start the server/);
+
     // A User that is there, without an account.
     a.write(
       "seed.ts",

@@ -792,7 +792,7 @@ function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
       className="vui-confirm"
       role="alertdialog"
       aria-modal="true"
-      aria-labelledby={`${id}-title`}
+      aria-labelledby={`${id}--title`}
       aria-describedby={`${id}-text`}
       data-emphasis={emphasis}
       onCancel={(event) => {
@@ -814,7 +814,7 @@ function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
       }}
     >
       <div className="vui-confirm-body">
-        <h2 id={`${id}-title`}>{title}</h2>
+        <h2 id={`${id}--title`}>{title}</h2>
         <p id={`${id}-text`}>{text}</p>
         <div className="vui-actions">
           <button ref={no} type="button" className={button("normal")} onClick={onNo}>
@@ -883,10 +883,16 @@ export function Form(props: FormProps) {
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const fieldOf = (name: string): FieldMeta =>
     Object.hasOwn(inputs, name) ? inputs[name]! : { type: "string" };
+  // A default that is the day or the time is the one of when the form was made ready, and stays so
+  // while it is filled in: what the user sees is what is sent.
+  const ready = useRef(Date.now());
+  const firstIn = (field: FormField): First =>
+    firstOf(fieldOf(field.input), field, {
+      now: ready.current,
+      timeZone: ui.meta.service?.time_zone,
+    });
   const start = (): Filled => {
-    const first = Object.fromEntries(
-      props.fields.map((field) => [field.input, firstOf(fieldOf(field.input), field)]),
-    );
+    const first = Object.fromEntries(props.fields.map((field) => [field.input, firstIn(field)]));
     const states = Object.fromEntries(Object.entries(first).map(([name, f]) => [name, f.state]));
     return { first, states };
   };
@@ -910,6 +916,7 @@ export function Form(props: FormProps) {
     props.after,
     () => {
       setTouched(false);
+      ready.current = Date.now();
       setFilled(start());
       setOpen(false);
       // The form folds, and the keyboard was inside it: it goes to the button that opens it.
@@ -917,7 +924,7 @@ export function Form(props: FormProps) {
     },
     `${ui.words.done}: ${name}`,
   );
-  const firsts = JSON.stringify(props.fields.map((field) => firstOf(fieldOf(field.input), field)));
+  const firsts = JSON.stringify(props.fields.map(firstIn));
   useEffect(() => {
     if (!touched) setFilled(start());
   }, [firsts, touched]);
@@ -964,10 +971,10 @@ export function Form(props: FormProps) {
         onSubmit={submit}
         noValidate
         aria-busy={running.busy || undefined}
-        aria-labelledby={props.title && !folded ? `${id}-title` : undefined}
+        aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
         aria-label={folded ? (inRow(name, row) ?? name) : undefined}
       >
-        {props.title && !folded && <Heading id={`${id}-title`}>{ui.t(props.title)}</Heading>}
+        {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
         {props.fields.map((field) => (
           <Field
             key={field.input}
@@ -997,11 +1004,11 @@ export function Form(props: FormProps) {
           className={button(props.emphasis)}
           disabled={running.busy || uploading > 0 || stuck}
           aria-busy={running.busy || undefined}
-          aria-describedby={stuck ? `${id}-stuck` : undefined}
+          aria-describedby={stuck ? `${id}--stuck` : undefined}
         >
           {label}
         </button>
-        {stuck && <Stuck id={`${id}-stuck`} />}
+        {stuck && <Stuck id={`${id}--stuck`} />}
       </form>
       {asking && props.confirm && (
         <Confirm
@@ -1072,7 +1079,7 @@ export function Action(props: ActionProps) {
         disabled={running.busy || stuck}
         aria-busy={running.busy || undefined}
         aria-label={inRow(label, row)}
-        aria-describedby={stuck ? `${id}-stuck` : undefined}
+        aria-describedby={stuck ? `${id}--stuck` : undefined}
         title={stuck ? ui.words.cannot : undefined}
         onClick={() => (props.confirm ? setAsking(true) : run())}
       >
@@ -1080,7 +1087,7 @@ export function Action(props: ActionProps) {
         {label}
       </button>
       {stuck && (
-        <span id={`${id}-stuck`} className="vui-hidden">
+        <span id={`${id}--stuck`} className="vui-hidden">
           {ui.words.cannot}
         </span>
       )}
@@ -1149,9 +1156,9 @@ export function Tabs({ title, children }: { title?: TextValue; children: ReactNo
     document.getElementById(`${id}-tab-${to}`)?.focus();
   };
   return (
-    <section className="vui-group" aria-labelledby={title ? `${id}-title` : undefined}>
-      {title && <Heading id={`${id}-title`}>{ui.t(title)}</Heading>}
-      <div className="vui-tabs" role="tablist" aria-labelledby={title ? `${id}-title` : undefined}>
+    <section className="vui-group" aria-labelledby={title ? `${id}--title` : undefined}>
+      {title && <Heading id={`${id}--title`}>{ui.t(title)}</Heading>}
+      <div className="vui-tabs" role="tablist" aria-labelledby={title ? `${id}--title` : undefined}>
         {tabs.map((tab, index) => (
           <button
             key={tab.key}

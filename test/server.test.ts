@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { createApp } from "../runtime/app.ts";
-import { describeError, hideSecret, type LogEntry } from "../runtime/log.ts";
+import { createLog, describeError, hideSecret, type LogEntry } from "../runtime/log.ts";
 import { openServer } from "../runtime/server.ts";
 import { uuidv7 } from "../runtime/util.ts";
 import { makeApp, type Running, root, SECRET, shelf, type TestApp } from "./server-app.ts";
@@ -156,6 +156,48 @@ test("a secret that is a part of another, or runs into it, leaves nothing of eit
   assert.equal(said(`${short}${short}`), "[SHORT_KEY][SHORT_KEY]");
   assert.equal(said(`<${long}-and-more>`), "<[LONG_KEY][NEXT_KEY]>");
   assert.equal(said("nothing here"), "nothing here");
+});
+
+test("a secret of several lines, or with a backslash in it, is taken out of an object too", () => {
+  const key = `-----BEGIN KEY-----\r\n${"MIIBVgIBADANBgkq".repeat(6)}\n  ${"hkiG9w0BAQEFAASC".repeat(6)}\n-----END KEY-----`;
+  const odd = `a\\b'c"d\\\\e\u001bf\\`;
+  hideSecret("PEM", key);
+  hideSecret("ODD", odd);
+  const inner = new Error(`inner ${key}`);
+  const given: unknown[] = [
+    { key },
+    { config: { headers: { auth: odd } } },
+    [`Bearer ${key}`, `it's ${odd} "twice" \`${odd}`],
+    { body: JSON.stringify({ key, odd }) },
+    { inner },
+    new Map([[key, { a: { b: odd } }]]),
+    { text: `${"x".repeat(9990)}${key}` },
+    `${key} and ${odd}`,
+  ];
+  const lines: string[] = [];
+  const { write } = process.stdout;
+  process.stdout.write = ((line: string) => lines.push(line) > 0) as typeof write;
+  try {
+    for (const thrown of given) {
+      for (const error of [thrown, new Error("sign failed", { cause: thrown })]) {
+        for (const format of ["json", "lines"] as const) {
+          createLog(format)({ level: "error", event: "internal_error", error });
+        }
+      }
+    }
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.equal(lines.length, given.length * 4);
+  for (const line of lines) {
+    assert.match(line, /\[(PEM|ODD)\]/);
+    assert.doesNotMatch(line, /MIIB|hkiG|BEGIN|END KEY|b\\*'c|d\\+e/);
+  }
+  // What is around it is still there, and so is a text that only looks a little like it.
+  assert.equal(
+    describeError({ key, other: "a\\b" }).message,
+    "{\n  key: '[PEM]',\n  other: 'a\\\\b'\n}",
+  );
 });
 
 test("two requests at once keep their own id and role", () =>

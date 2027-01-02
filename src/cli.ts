@@ -54,11 +54,13 @@ import {
   KEPT_FILE,
   keepReview,
   newReview,
+  notCompared,
   REVIEW_FILE,
   ReviewUnreadable,
   reviewOf,
   waitingText,
   wholeService,
+  withRules,
   withService,
 } from "./review.ts";
 import { ROLE_DRAFT } from "./sign-in.ts";
@@ -126,12 +128,12 @@ function listFiles(dir: string, base = dir): string[] {
 const keptScreens = (files: Generated, path: string) =>
   path.startsWith("gen/ui/") && !Object.keys(files.gen).some((p) => p.startsWith("gen/ui/"));
 
-/** The files that differ from what the generator would write. */
+/** The files that differ from what the generator would write. Git may have changed line endings. */
 export function outOfDate(out: string, files: Generated): string[] {
   const stale = Object.entries(files.gen)
     .filter(([path, text]) => {
       const file = join(out, path);
-      return !existsSync(file) || readFileSync(file, "utf8") !== text;
+      return !existsSync(file) || readFileSync(file, "utf8").replaceAll("\r\n", "\n") !== text;
     })
     .map(([path]) => path);
   const extra = listFiles(join(out, "gen"))
@@ -731,8 +733,17 @@ async function approve(args: string[]): Promise<number> {
     console.log("Nothing waits for approval.");
     return 0;
   }
-  const list = waitingText(waiting);
-  // The name is stored for the whole service. When nobody has approved it, all of it is shown.
+  const list = waitingText(withRules(diff, review, service));
+  // The name is stored for the whole service. When nobody has approved it, all of it is shown, and
+  // also when nothing can say what has changed in it.
+  if (review.approved && notCompared(waiting)) {
+    list.push(
+      "",
+      "What has changed cannot be told, so this is all of the service as it is now.",
+      "",
+      ...wholeService(diff, service),
+    );
+  }
   if (!review.approved) {
     if (list.length) list.push("");
     list.push(

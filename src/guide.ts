@@ -175,7 +175,7 @@ background: (vard) =>
 \`src/main.ts\` gives \`startServer\` in \`gen/server.ts\` what is yours. The server has the request log, the limits, the safe headers, a stop that finishes what runs, and a backup every day.
 
 - Never write your own server, and never add a header or a limit in front of it that is there already.
-- What the app needs from outside goes in \`src/config.ts\`, and is used as \`config.NAME\`. Never read \`process.env\`, and never write a key in the code or in a test.
+- What the app needs from outside goes in \`src/config.ts\`, and is used as \`config.NAME\`. Never read \`process.env\`, and never write a key in the code or in a test. A \`secret\` with fewer than 16 characters stops the server in production.
 - \`log("info", "mail_sent", { count: 3 })\` from \`gen/server.ts\` writes in the log. Never write there, or in the text of an error, what a person has written, a name or an email: an id of a row is enough. \`console.log\` has no id of the request, and is for trying things.
 - An address that is not a user of the app, such as a payment service that calls back, goes in \`routes\` in \`src/main.ts\`. Nothing there knows who is calling: check a signature first, and ask a person before you add one.
 

@@ -500,6 +500,41 @@ test("a field starts with the default of its input, and with its initial when it
   assert.equal(firstOf({ type: "bool", optional: true }, {}).state, null);
 });
 
+test("a default that is the day or the time of the request is worked out, where the service is", () => {
+  const today = (days?: number) => ({
+    type: "date",
+    default: { var: "request.today", ...(days === undefined ? {} : { days }) },
+  });
+  // Half past eleven in the evening in London is the next day in Oslo.
+  const moment = { now: Date.parse("2027-02-27T23:30:45.678Z"), timeZone: "Europe/Oslo" };
+  assert.equal(firstOf(today(), {}, moment).state, "2027-02-28");
+  assert.equal(firstOf(today(7), {}, moment).state, "2027-03-07");
+  assert.equal(firstOf(today(-59), {}, moment).state, "2026-12-31");
+  assert.equal(
+    firstOf(today(), {}, { ...moment, timeZone: "America/New_York" }).state,
+    "2027-02-27",
+  );
+  assert.equal(firstOf(today(7), { initial: "2027-01-01" }, moment).state, "2027-01-01");
+
+  const now = { type: "timestamp", default: { var: "request.now" } };
+  const first = firstOf(now, {}, moment);
+  assert.equal(first.value, "2027-02-27T23:30:00.000Z");
+  assert.deepEqual(commandBody({ now }, {}, { now: first.state }, { now: first }).body, {
+    now: "2027-02-27T23:30:00.000Z",
+  });
+
+  // Where it cannot be worked out the field is empty, and is left to the service.
+  for (const at of [undefined, { now: moment.now }, { now: moment.now, timeZone: "No/Where" }]) {
+    const unknown = firstOf(today(), {}, at);
+    assert.equal(unknown.state, "");
+    const due = today();
+    assert.deepEqual(commandBody({ due }, {}, { due: "" }, { due: unknown }), {
+      body: {},
+      errors: {},
+    });
+  }
+});
+
 test("a value from initial that the user emptied is null when the input may be null", () => {
   const inputs = {
     due_on: { type: "date", nullable: true, optional: true },
@@ -830,6 +865,7 @@ const taskFields = {
 };
 const labelOption = { kind: "choice" as const, fields: { label: text } };
 const meta: ServiceMeta = {
+  service: { time_zone: "Pacific/Kiritimati" },
   types: { Status: { values: ["todo", "done"] } },
   views: {
     "task.list": {
@@ -902,6 +938,14 @@ const meta: ServiceMeta = {
         code: { type: "string", optional: true, constraints: { max_len: 10 } },
         amount: { type: "int", optional: true, constraints: { min: 1, max: 5 } },
         due_on: { type: "date", nullable: true, optional: true },
+      },
+    },
+    "job.receive": {
+      input: {
+        title: text,
+        stuck: text,
+        due_on: { type: "date", default: { var: "request.today", days: 7 } },
+        starts_at: { type: "timestamp", default: { var: "request.now" } },
       },
     },
     "project.rename": { input: { project_id: uuid, name: text } },
@@ -1444,6 +1488,29 @@ test("a detail shows the rows of a relation: all of them, in the order the view 
 
 const create = (fields: object[], more: object = {}) =>
   h(lib.Form, { command: "task.create", values: { project_id: "p1" }, fields, ...more } as any);
+
+test("a form sends the day and the time it starts with, and its heading is not its first field", async () => {
+  const api = fakeService({});
+  const form = h(lib.Form, {
+    command: "job.receive",
+    title: "New job",
+    fields: ["title", "stuck", "due_on", "starts_at"].map((input) => ({ input })),
+  });
+  const { host, close } = await show(form, api.client);
+  const ids = all(host, "[id]").map((element) => element.getAttribute("id"));
+  assert.equal(new Set(ids).size, ids.length, ids.join(" "));
+  assert.equal(fieldOf(host, "Title").localName, "input");
+  await write(fieldOf(host, "Title"), "Brakes");
+  await write(fieldOf(host, "Stuck"), "No");
+  // The island is 14 hours ahead all year.
+  const week = new Date(Date.now() + (14 + 7 * 24) * 3_600_000).toISOString().slice(0, 10);
+  assert.equal(fieldOf(host, "Due on").value, week);
+  await submit(host);
+  const { due_on, starts_at } = api.calls.command[0]!.input;
+  assert.equal(due_on, week);
+  assert.ok(Math.abs(Date.now() - Date.parse(starts_at)) < 120_000, starts_at);
+  await close();
+});
 
 test("a form starts with the defaults, and a switch nobody set is left out", async () => {
   const api = fakeService({});

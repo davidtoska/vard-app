@@ -19,7 +19,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 | `npm run user add <login> [<field>=<value>]...` | A new `User` with an account. `email` is set from the login. A field that the service needs and that you left out is named |
 | `npm run user invite <login> id=<User id>` | An account for a `User` that is there |
 | `npm run user link <login>` | A new link: for a forgotten password. The old password works until the link is used |
-| `npm run user close <login>` | Nobody gets in with it any more: no password, no session, no link. `link` opens it again |
+| `npm run user close <login>` | Nobody gets in with it any more: no password, no session, no link. `link` opens it again. An API key that acts for the user is not stopped: see "API keys" |
 | `npm run user sign-out <login>` | Ends every session of the user |
 | `npm run user list` | Who there is, and who can sign in |
 
@@ -34,7 +34,7 @@ A `User` is a row of the service, and an account is the right to sign in as it. 
 
 The link is a secret as long as it works. It is shown once, and only its hash is stored. Send it in a way that only the user reads.
 
-A forgotten password is the same: **New link**. Somebody who leaves: **Close the account**.
+A forgotten password is the same: **New link**. Somebody who leaves: **Close the account**. If the app has API keys, remove theirs too: closing an account does not stop a key.
 
 ## src/auth.ts
 
@@ -136,6 +136,7 @@ export const authenticate = defineSignIn({
 ```
 
 - Make a key with `randomBytes(32).toString("base64url")`, show it once, and store only its hash. Let no view return the hash.
+- **A key goes on working when the account of its user is closed**, and `otherwise` cannot see that it is. Closing stops the password, the sessions and the link, and a key is a row of your service that the sign-in knows nothing of. So when somebody leaves, remove their keys as well: give the service a command for it, such as `api_key.remove`, and let a manager run it. `otherwise` finds no row from the next request on.
 - Never decide from a cookie here. Only the session is protected against requests that another site makes the browser send.
 
 An app where no people sign in has a function in `src/auth.ts` instead, which does the same.

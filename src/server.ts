@@ -497,7 +497,8 @@ export const CONFIG_DRAFT = `import { defineConfig } from "../gen/runtime/config
 // is taken out of the log only when it is declared here.
 //
 // kind: "text", "secret", "url", "int" or "bool". A variable can have a \`default\`, or be
-// \`optional: true\`. MAIL_KEY_FILE can name a file that holds the value instead.
+// \`optional: true\`. MAIL_KEY_FILE can name a file that holds the value instead. A secret must have
+// 16 characters or more where others use the app, or the server does not start.
 export const config = defineConfig({
   // MAIL_KEY: { kind: "secret", about: "the key of the mail service" },
 });

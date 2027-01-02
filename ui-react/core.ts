@@ -49,6 +49,7 @@ export interface CommandMeta {
 
 /** The part of gen/meta.ts that the components read. It holds names and types, and no rules. */
 export interface ServiceMeta {
+  service?: { time_zone?: string };
   types: Record<string, { values: string[] }>;
   views: Record<string, ViewMeta>;
   commands: Record<string, CommandMeta>;
@@ -684,13 +685,58 @@ export interface First {
   initial: boolean;
 }
 
+/** When a form was made ready, and where the service is: its day is the one that counts. */
+export interface Moment {
+  now: number;
+  timeZone?: string;
+}
+
+/** The day in a time zone, and so many days later in the calendar. `null` when it is not known. */
+function dayOf({ now, timeZone }: Moment, days: number): string | null {
+  if (!timeZone) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      calendar: "gregory",
+      numberingSystem: "latn",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).formatToParts(now);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const day = new Date(Date.UTC(part("year"), part("month") - 1, part("day") + days));
+    const text = day.toISOString().slice(0, 10);
+    return /^\d{4}-/.test(text) ? text : null;
+  } catch {
+    // A browser that does not know the time zone. The service does, and fills it in.
+    return null;
+  }
+}
+
+/**
+ * The default of an input as a value. The day and the time of the request are worked out here, so
+ * that the user sees what will be stored. A time is in whole minutes, as the field shows it. When
+ * it cannot be worked out the field is empty, and the service fills it in.
+ */
+function defaultIn(field: FieldMeta, moment: Moment | undefined): unknown {
+  const given = field.default;
+  // The default of a field of JSON may be any object, and is a value as it is.
+  if (field.type !== "date" && field.type !== "timestamp") return given;
+  if (typeof given !== "object" || given === null || !("var" in given)) return given;
+  if (!moment) return null;
+  if (given.var === "request.now") {
+    return new Date(Math.floor(moment.now / 60_000) * 60_000).toISOString();
+  }
+  return dayOf(moment, Number((given as { days?: number }).days ?? 0));
+}
+
 /**
  * What a field of a form starts with: its `initial` when it has the key, also when the value
  * turned out to be `null`, and otherwise the default of the input.
  */
-export function firstOf(field: FieldMeta, given: { initial?: unknown }): First {
+export function firstOf(field: FieldMeta, given: { initial?: unknown }, moment?: Moment): First {
   const initial = Object.hasOwn(given, "initial");
-  const value = (initial ? given.initial : field.default) ?? null;
+  const value = (initial ? given.initial : defaultIn(field, moment)) ?? null;
   return { value, state: toState(value, field), initial };
 }
 

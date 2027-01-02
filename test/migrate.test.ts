@@ -1143,6 +1143,93 @@ test("a database without a record is taken over where it fits, and is given one"
   );
 });
 
+test("a migration does the same to a database without a record as to one with, also past releases without one", () => {
+  const source = { ...text, default: "unknown" };
+  const first = service({ a: text });
+  // What needed no migration: a default, an empty field, a list and an entity.
+  const second = service(
+    { a: text, source, chance: maybe({ type: "int" }), tags: { ...text, array: true } },
+    { Tag: { n: text } },
+  );
+  const third = service(
+    {
+      a: text,
+      source,
+      chance: { type: "decimal", scale: 1 },
+      tags: { ...text, array: true },
+      tier: text,
+    },
+    { Tag: { n: text } },
+  );
+  const migrations = folder([{ name: "0001-tier", before: second, after: third }], 3);
+  const loaded = {
+    "0001-tier": decide(second, third, (m) => {
+      m.run(
+        `UPDATE "Task" SET "tier" = CASE WHEN "source" = 'unknown' THEN 'basic' ELSE 'known' END`,
+      );
+      m.run(`UPDATE "Task" SET "_new_chance" = COALESCE("chance", 0) || '.5'`);
+      m.run(
+        `INSERT INTO "Tag" ("id", "created_at", "updated_at", "version", "n") SELECT "id", "created_at", "updated_at", 1, "tags" FROM "Task"`,
+      );
+    }),
+  };
+  const results = [unrecorded(first), fresh(first), unrecorded(second), fresh(second)].map((db) => {
+    const has = shape(db).get("Task")!.columns.has("source");
+    put(db, "Task", { id: id(1), a: "x", ...(has ? { source: "unknown" } : {}) });
+    migrateDatabase(db, third, { migrations, loaded });
+    assert.deepEqual(rules(db), rules(fresh(third)));
+    const { updated_at, ...task } = all(db, `SELECT * FROM "Task"`)[0]!;
+    return { task, tags: all(db, `SELECT "n" FROM "Tag"`) };
+  });
+  assert.deepEqual(
+    [results[0]!.task.source, results[0]!.task.tier, results[0]!.task.chance],
+    ["unknown", "basic", "0.5"],
+  );
+  for (const result of results.slice(1)) assert.deepEqual(result, results[0]);
+});
+
+test("a rule that came with a field an unrecorded database lacks is checked when the migration is done", () => {
+  const extra = (ok: string): Extra => ({
+    invariants: { known: { op: "eq", left: { var: "row.source" }, right: { lit: ok } } },
+  });
+  const source = { ...text, default: "unknown" };
+  const first = service({ a: text });
+  const second = service({ a: text, source }, {}, extra("known"));
+  const third = service({ a: text, source, n: maybe(text) }, {}, extra("known"));
+  const migrations = folder([{ name: "0001-known", before: second, after: third }], 3);
+  const start = () => {
+    const db = unrecorded(first);
+    put(db, "Task", { id: id(1), a: "x" });
+    return db;
+  };
+  const left = start();
+  refused(
+    left,
+    () =>
+      migrateDatabase(left, third, {
+        migrations,
+        adopt: "start",
+        loaded: { "0001-known": { decides: [], run() {} } },
+      }),
+    /The rule known of Task does not hold in 1 row/,
+  );
+  // The rows break the rule before the migration, and it is what mends them.
+  const mended = start();
+  migrateDatabase(mended, third, {
+    migrations,
+    adopt: "start",
+    loaded: {
+      "0001-known": {
+        decides: [],
+        run(m) {
+          m.run(`UPDATE "Task" SET "source" = 'known'`);
+        },
+      },
+    },
+  });
+  assert.deepEqual(rules(mended), rules(fresh(third)));
+});
+
 test("a database without a record is refused when it has rows of an entity that nothing here knows", () => {
   const before = service({ a: text }, { Ledger: { n: text } });
   const start = (rows: number) => {

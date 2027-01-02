@@ -138,9 +138,12 @@ export async function userCommand({ doc, root, made_by, args }: Command): Promis
     const { origin } = publicAddress(publicUrl, process.env.NODE_ENV === "production");
     const file = resolve(process.env.DATABASE ?? `data/${doc.service.id}.db`);
     if (!existsSync(file) || statSync(file).size === 0) {
-      throw new Refused(
-        `There is no database at ${shownPath(file)}. Start the server once to make it, or set DATABASE to the file it uses.`,
-      );
+      // A server in production refuses to start where there is none, and does not make it.
+      const make =
+        process.env.NODE_ENV === "production"
+          ? 'Set DATABASE to the file the server uses, or make a new one with "node gen/ops.ts create"'
+          : "Start the server once to make it, or set DATABASE to the file it uses";
+      throw new Refused(`There is no database at ${shownPath(file)}. ${make}.`);
     }
     refuseRestoring(file);
     const db = new DatabaseSync(file, { timeout: 5000 });

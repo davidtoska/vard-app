@@ -152,6 +152,21 @@ test("a start app that is built and released is ready, and every part that is no
     );
     assert.match(ready.out, /A person must see to this:\n {2}\[ \] /);
 
+    // What is asked of a secret is said before the server is started with one that is too short.
+    assert.match(ready.out, /ok {4}config {5}the app needs nothing/);
+    const none = readFileSync(join(dir, "src/config.ts"), "utf8");
+    edit("src/config.ts", "// MAIL_KEY:", "MAIL_KEY:");
+    const asked = vard(dir, "production");
+    assert.equal(asked.code, 0, asked.out);
+    assert.match(asked.out, /note {2}config {5}MAIL_KEY: a secret must have 16 characters or more/);
+    const short = node(dir, [join(root, "src/bin.ts"), "production"], {
+      MAIL_KEY: "sekret-123456",
+    });
+    assert.equal(short.code, 1);
+    assert.match(short.out, /FAIL {2}config {5}MAIL_KEY is too short to be a secret/);
+    assert.doesNotMatch(short.out, /sekret/);
+    writeFileSync(join(dir, "src/config.ts"), none);
+
     // And then everything at once.
     assert.equal(git("init", "-q").status, 0);
     writeFileSync(join(dir, ".env"), "KEY=x");

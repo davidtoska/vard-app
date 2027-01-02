@@ -19,7 +19,7 @@ npm start
 npm run user add you@example.com role=admin "name=Your name"
 ```
 
-`npm run production` looks at the code, at who has approved the service and at what is released, and then starts the app in production mode on an empty database in a temporary folder. It sees that the app starts without what is only there for development, refuses whoever is not signed in, can be backed up and put back, and stops in order. No variable of yours reaches it, so no real key is used. At the end it has a short list for a person. With `npx vard-app production --url https://app.example.com` it also looks at the server that runs there, and changes nothing in it.
+`npm run production` looks at the code, at who has approved the service and at what is released, and then starts the app in production mode on an empty database in a temporary folder. It sees that the app starts without what is only there for development, refuses whoever is not signed in, can be backed up and put back, and stops in order. No variable of yours reaches the app that is started, so no real key is used. At the end it has a short list for a person. With `npx vard-app production --url https://app.example.com` it also looks at the server that runs there, and changes nothing in it.
 
 ## What the server reads
 
@@ -44,7 +44,8 @@ export const config = defineConfig({
 
 - Use it as `config.MAIL_KEY`, and never read `process.env` for it. The type follows from `kind`: `text`, `secret`, `url`, `int` or `bool`.
 - `MAIL_KEY_FILE` can name a file that holds the value, as with the secrets of Docker.
-- A `secret` is never in a message, and is taken out of the log wherever it is written as it is, also when one secret is a part of another.
+- A `secret` is never in a message, and is taken out of the log wherever it is written as it is, also when one secret is a part of another, and when it has several lines and is inside an object that was thrown.
+- **A `secret` must have 16 characters or more in production**, or the server does not start. Elsewhere a shorter one is taken, so a value to try with can be anything. `npm run production` names the secrets, and looks at those that are set where it runs. When somebody else gives you a shorter key, ask them for a longer one.
 - A test needs none of them: a value is read when it is used.
 
 **The server does not start when something is wrong**, and says everything that is, at once. The exit code is then 78, and starting it again does not help. `node src/main.ts --check` looks at the same things and at the database, and writes nothing.

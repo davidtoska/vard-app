@@ -323,9 +323,16 @@ const converted = (field: string) => `_new_${field}`;
 /**
  * Takes the database from one service to the next. What a migration does comes between two
  * halves: first everything is made as loose as both services need, and last as strict as the new
- * one is, when the rows are checked.
+ * one is, when the rows are checked. `late` are the fields that `fillIn` has added, which no rule
+ * has been checked with yet.
  */
-function step(c: Work, from: Doc, to: Doc, running?: Running): void {
+function step(
+  c: Work,
+  from: Doc,
+  to: Doc,
+  running?: Running,
+  late: (entity: string, field: string) => boolean = () => false,
+): void {
   const { db } = c;
   const want = wanted(to);
   const decides = running?.migration.decides ?? [];
@@ -440,12 +447,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     );
     if (running && tooStrict) rebuild(c, entity, [...loose, ...added], own);
     else {
-      for (const x of added) {
-        const refers = x.refers ? ` REFERENCES ${q(x.refers)} ("id")` : "";
-        const empty = x.list ? ` DEFAULT ${EMPTY_LIST}` : "";
-        db.exec(`ALTER TABLE ${q(entity)} ADD COLUMN ${q(x.name)} ${x.type}${empty}${refers}`);
-        c.changed = true;
-      }
+      for (const x of added) addColumn(c, entity, x.name, x);
     }
   }
   c.have = shape(db);
@@ -487,16 +489,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     const was = fieldsOf(from, entity);
     if (!from.entities[entity]) continue;
     for (const [name, def] of Object.entries(fieldsOf(to, entity))) {
-      const start = was[name] || def.nullable ? undefined : startOf(c, def);
-      if (start !== undefined) {
-        const sql = `UPDATE ${q(entity)} SET ${q(name)} = :value WHERE ${q(name)} IS NULL`;
-        const changes = Number(
-          db.prepare(sql).run({ value: toDb(def, canonical(to, def, start)) }).changes,
-        );
-        // The day or the time of the change is not what the old rows are from, so it is said.
-        const what = start === def.default ? "its default" : `its default, ${start},`;
-        if (changes) c.lines.push(`${entity}.${name} got ${what} in ${rows(changes)}`);
-      }
+      if (!was[name]) fillStart(c, to, entity, name, def);
       const old = was[name];
       if (def.array && converting.get(entity)?.has(name)) {
         // A row that had no value has no values.
@@ -638,7 +631,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     for (const [rule, condition] of Object.entries(to.entities[entity].invariants ?? {})) {
       const says = JSON.stringify(condition);
       const about = Object.keys(fieldsOf(to, entity)).filter((f) => says.includes(`"row.${f}"`));
-      const other = (f: string) => !was[f] || kindsOf(entity, f).size > 0;
+      const other = (f: string) => !was[f] || late(entity, f) || kindsOf(entity, f).size > 0;
       if (!made.has(entity) && about.some(other)) names.add(rule);
     }
     const all = names.size ? brokenInvariants(db, to, entity, [...names], "") : [];
@@ -716,6 +709,60 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
   const forget = db.prepare(`DELETE FROM "_vard_files" WHERE "id" = :id`);
   for (const { id } of filesBefore) if (!left.has(id)) forget.run({ id });
   if (running) db.exec(`DROP TABLE temp."_vard_touched"`);
+}
+
+/**
+ * Gives a database without a record what an earlier release added, and no migration was needed for:
+ * a migration is written for a database that has it, with its defaults. No rule is put in place and
+ * no row is checked, since a rule that the rows break may be what the migration is for. That is
+ * done after it. Gives the fields that were added.
+ */
+function fillIn(c: Work, to: Doc): (entity: string, field: string) => boolean {
+  const { db } = c;
+  const added = new Set<string>();
+  refuseSameTable([...c.have.keys()], to);
+  for (const [entity, goal] of wanted(to)) {
+    if (!to.entities[entity]) continue;
+    const table = c.have.get(entity);
+    if (!table) {
+      db.exec(goal.sql);
+      c.changed = true;
+      c.lines.push(`made the table ${entity}`);
+      continue;
+    }
+    for (const [name, column] of goal.columns) {
+      if (table.columns.has(name)) continue;
+      addColumn(c, entity, name, column);
+      added.add(`${entity}.${name}`);
+      c.lines.push(`${entity}.${name} added`);
+      const def = fieldsOf(to, entity)[name];
+      if (def) fillStart(c, to, entity, name, def);
+    }
+  }
+  const options = addStartOptions(db, to);
+  if (options.length) c.lines.push(`added the options ${options.join(", ")}`);
+  c.have = shape(db);
+  return (entity, field) => added.has(`${entity}.${field}`);
+}
+
+/** A new column, which may be empty until every row is looked at. */
+function addColumn(c: Work, entity: string, name: string, column: Column): void {
+  const refers = column.refers ? ` REFERENCES ${q(column.refers)} ("id")` : "";
+  const empty = column.list ? ` DEFAULT ${EMPTY_LIST}` : "";
+  c.db.exec(`ALTER TABLE ${q(entity)} ADD COLUMN ${q(name)} ${column.type}${empty}${refers}`);
+  c.changed = true;
+}
+
+/** Writes the default of a new field in the rows that were there before it. */
+function fillStart(c: Work, to: Doc, entity: string, name: string, def: FieldDef): void {
+  const start = def.nullable ? undefined : startOf(c, def);
+  if (start === undefined) return;
+  const sql = `UPDATE ${q(entity)} SET ${q(name)} = :value WHERE ${q(name)} IS NULL`;
+  const value = toDb(def, canonical(to, def, start));
+  const changes = Number(c.db.prepare(sql).run({ value }).changes);
+  // The day or the time of the change is not what the old rows are from, so it is said.
+  const what = start === def.default ? "its default" : `its default, ${start},`;
+  if (changes) c.lines.push(`${entity}.${name} got ${what} in ${rows(changes)}`);
 }
 
 /** What a field has in the rows that were there before it, when its author has said that. */
@@ -1516,9 +1563,11 @@ function change(db: DatabaseSync, doc: Doc, options: MigrateOptions, place: Plac
   for (const file of pending) {
     const running = { file, migration: options.loaded![file.name]! };
     const after = file.released && file.after ? file.after : target;
-    // A database without a record gets what it lacks together with the migration, and not before:
-    // a rule that the rows break may be what the migration is for.
-    if ((record || file !== pending[0]) && !includes(from, file.before!)) {
+    let late: ReturnType<typeof fillIn> | undefined;
+    if (!record && file === pending[0]) {
+      late = fillIn(work, file.before!);
+      from = file.before!;
+    } else if (!includes(from, file.before!)) {
       try {
         step(work, from, file.before!);
       } catch (err) {
@@ -1529,7 +1578,7 @@ function change(db: DatabaseSync, doc: Doc, options: MigrateOptions, place: Plac
       from = file.before!;
     }
     try {
-      step(work, from, after, running);
+      step(work, from, after, running, late);
     } catch (err) {
       if (
         !(err instanceof DatabaseRefused) ||
