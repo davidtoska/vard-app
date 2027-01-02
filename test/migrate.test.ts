@@ -774,6 +774,54 @@ test("the version of a row goes up once when a value that was there changed, and
   ]);
 });
 
+test("a row whose value became another one in a new type has a new version, and one that did not has not", () => {
+  const limited = { ...text, constraints: { max_len: 2 } };
+  const before = service({ state: maybe(text), note: limited });
+  const after = service({ state: maybe({ type: "State" }), note: limited, n: { type: "int" } });
+  after.types = { State: { values: ["open", "closed"] } };
+  const db = fresh(before);
+  const states = ["open", "closed", null, null, "gone", "shut"];
+  // A limit that an old row broke before is not what the conversion is about.
+  states.forEach((state, i) => {
+    put(db, "Task", { id: id(i), state, note: "too long", version: 3 });
+  });
+  const migration = decide(before, after, (m) => {
+    m.run(`UPDATE "Task" SET "n" = 1`);
+    m.run(`UPDATE "Task" SET "state" = 'closed' WHERE "state" = 'shut'`);
+    m.run(
+      `UPDATE "Task" SET "_new_state" = 'closed' WHERE "state" IN ('open', 'closed') OR "id" = :id`,
+      { id: id(3) },
+    );
+  });
+  migration.decides.push("drop Task.state");
+  change(db, before, after, migration);
+  const found = all(
+    db,
+    `SELECT "state", "version", "updated_at" <> '${AT}' AS "later" FROM "Task"`,
+  );
+  assert.deepEqual(found, [
+    { state: "closed", version: 4, later: 1 },
+    { state: "closed", version: 3, later: 0 },
+    { state: null, version: 3, later: 0 },
+    { state: "closed", version: 4, later: 1 },
+    { state: null, version: 4, later: 1 },
+    { state: "closed", version: 4, later: 1 },
+  ]);
+
+  // The same number in another way of storing it is the same value.
+  const number = service({ a: { type: "int" } });
+  const decimal = service({ a: { type: "decimal", scale: 2 } });
+  const other = fresh(number);
+  put(other, "Task", { id: id(1), a: 5, version: 3 });
+  change(
+    other,
+    number,
+    decimal,
+    decide(number, decimal, (m) => void m.run(`UPDATE "Task" SET "_new_a" = "a" || '.00'`)),
+  );
+  assert.deepEqual(all(other, `SELECT "a", "version" FROM "Task"`), [{ a: "5.00", version: 3 }]);
+});
+
 test("what people made by hand is still there after a table was made again", () => {
   const before = service({ a: text }, { Part: { task_id: { type: "uuid", references: "Task" } } });
   const after = structuredClone(before);
@@ -973,6 +1021,52 @@ test("a table with the name of a new entity is used when it fits, and is never t
   assert.equal(all(fine, `SELECT * FROM "Tag"`).length, 1);
 });
 
+test("a name that differs only in upper and lower case is refused in words, and has a way", () => {
+  const before = service({}, { TodoItem: { n: text } });
+  const after = service({}, { Todoitem: { n: text } });
+  const why = /TodoItem and Todoitem are the same name to the database.*in one release/;
+  const db = fresh(before);
+  put(db, "TodoItem", { id: id(1), n: "x" });
+  refused(db, () => migrateDatabase(db, after, { migrations: NO_MIGRATIONS }), why, /Nothing was/);
+  refused(
+    db,
+    () =>
+      change(
+        db,
+        before,
+        after,
+        decide(before, after, () => {}),
+      ),
+    why,
+  );
+  const both = new DatabaseSync(":memory:");
+  const twice = service({}, { TodoItem: { n: text }, Todoitem: { n: text } });
+  refused(both, () => migrateDatabase(both, twice, { migrations: NO_MIGRATIONS }), why);
+  const byHand = fresh(service({}));
+  byHand.exec(`CREATE TABLE "todoitem" ("a" TEXT)`);
+  refused(
+    byHand,
+    () => migrateDatabase(byHand, after, { migrations: NO_MIGRATIONS }),
+    /todoitem and Todoitem are the same name/,
+  );
+
+  // By way of another name, also in one go.
+  const between = service({}, { Item: { n: text } });
+  const copy = (to: string, from: string) => (m: MigrationDb) =>
+    void m.run(`INSERT INTO "${to}" SELECT * FROM "${from}"`);
+  migrateDatabase(db, after, {
+    migrations: folder([
+      { name: "0001-item", before, after: between },
+      { name: "0002-todo", before: between, after },
+    ]),
+    loaded: {
+      "0001-item": decide(before, between, copy("Item", "TodoItem")),
+      "0002-todo": decide(between, after, copy("Todoitem", "Item")),
+    },
+  });
+  assert.equal(all(db, `SELECT * FROM "Todoitem"`).length, 1);
+});
+
 // --- A database without a record ----------------------------------------------------------------
 
 /** What an earlier vard-app left: the tables, and nothing that says what they were made from. */
@@ -1020,6 +1114,54 @@ test("a database without a record is taken over where it fits, and is given one"
     /Task\.z is in the database, and not in the service\./,
     /npx vard-app release --from/,
   );
+});
+
+test("a database without a record is refused when it has rows of an entity that nothing here knows", () => {
+  const before = service({ a: text }, { Ledger: { n: text } });
+  const start = (rows: number) => {
+    const db = unrecorded(before);
+    for (let i = 1; i <= rows; i++) put(db, "Ledger", { id: id(i), n: "x" });
+    return db;
+  };
+  const renamed = service({ a: text }, { Journal: { n: text } });
+  const removed = service({ a: text });
+  const run = (db: DatabaseSync, doc: Service, more: Partial<MigrateOptions> = {}) =>
+    migrateDatabase(db, doc, { migrations: NO_MIGRATIONS, ...more });
+  const said = [
+    /Ledger is in the database with 2 rows, and not in the service\./,
+    /npx vard-app release --from/,
+  ];
+  for (const doc of [renamed, removed]) {
+    const db = start(2);
+    refused(db, () => run(db, doc), ...said);
+    refused(db, () => run(db, doc, { adopt: "start" }), ...said);
+  }
+  // The database of another service, which shares no more than User with this one.
+  const foreign = unrecorded(service({}, { Invoice: { n: text } }));
+  foreign.exec(`DROP TABLE "Task"`);
+  put(foreign, "Invoice", { id: id(1), n: "x" });
+  refused(foreign, () => run(foreign, removed), /Invoice is in the database with 1 row, and not/);
+  foreign.exec(`DROP TABLE "User"; DROP TABLE "_vard_options"`);
+  refused(foreign, () => run(foreign, removed), /Invoice is in the database with 1 row, and not/);
+
+  // With what is in use written down, a migration takes the rows along.
+  const moved = start(2);
+  const migrations = folder([{ name: "0001-journal", before, after: renamed }]);
+  const copy = decide(before, renamed, (m) => {
+    m.run(`INSERT INTO "Journal" SELECT * FROM "Ledger"`);
+  });
+  run(moved, renamed, { migrations, loaded: { "0001-journal": copy } });
+  assert.equal(all(moved, `SELECT * FROM "Journal"`).length, 2);
+
+  // An empty one has nothing to miss, and a table that is no entity is nobody's business.
+  const empty = start(0);
+  empty.exec(`CREATE TABLE "Plain" ("a" TEXT); INSERT INTO "Plain" VALUES ('x');
+    CREATE TABLE "sessions" ("id" TEXT, "created_at" TEXT, "updated_at" TEXT, "version" INTEGER);
+    INSERT INTO "sessions" VALUES ('x', 'x', 'x', 1);`);
+  const done = run(empty, removed);
+  assert.equal(done.kind, "adopted");
+  assert.match(done.lines.join("\n"), /the table Ledger is empty and not in the service/);
+  assert.equal(run(empty, removed).kind, "same");
 });
 
 test("a database that fits both before and after a migration is not guessed about", () => {

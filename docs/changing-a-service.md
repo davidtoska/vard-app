@@ -89,12 +89,12 @@ Remove each `todo` when you have answered it. `check` and the command refuse a f
 Values are named: `:value` in the SQL, and `{ value: 0 }` beside it.
 
 - **A new type.** The old values keep the name, and the new ones are written to `"_new_<field>"`: `` db.run(`UPDATE "Task" SET "_new_cost" = CAST("cost" AS INTEGER)`) ``. A row that had a value and gets none is refused, unless `decides` also has `drop Task.cost`.
-- **A new name** is a new field and a removed one: `` db.run(`UPDATE "Task" SET "title" = "name"`) ``, with `fill Task.title` and `drop Task.name`. An entity with a new name is the same: `INSERT INTO "Member" (...) SELECT ... FROM "Person"`.
+- **A new name** is a new field and a removed one: `` db.run(`UPDATE "Task" SET "title" = "name"`) ``, with `fill Task.title` and `drop Task.name`. An entity with a new name is the same: `INSERT INTO "Member" (...) SELECT ... FROM "Person"`. The database does not tell upper and lower case apart in the name of an entity, so `TodoItem` cannot become `Todoitem` in one release: go by way of another name.
 - **An enum that becomes a choice set.** Make the options in `_vard_options` (`id`, `set_name`, `key`, `label`), and set the new field to their ids.
 - **Only rows.** A migration with an empty `decides` changes rows and nothing else. `npm run migration <name>` drafts one when nothing in the service has changed.
 - **A new row** needs `id`, `created_at`, `updated_at` and `version` too: `db.newId()`, `db.now` twice, and `1`.
 - **A deleted row** takes nothing with it: `on_delete` is not followed. Rows that refer to it must be changed first.
-- `version` and `updated_at` are raised for you in rows where a value that was there before is changed. A form that was opened before then gets `VersionConflict`, and cannot write over it.
+- `version` and `updated_at` are raised for you in rows where a value that was there before is changed, also when it became another value in a new type, or nothing. A form that was opened before then gets `VersionConflict`, and cannot write over it.
 - A migration imports nothing but `../gen/migration.ts`. Code that it shared with the app could change after it was applied.
 
 How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, a decimal with all its decimals, such as `12.50`, and a list of values as JSON.
@@ -121,6 +121,8 @@ Store rows like those in use, and the odd ones: empty fields, old values, two th
 All are committed. Two branches that both release something get a conflict in `released.json`, which is right: one of them must come after the other. Take the other branch's file, and make your migration again on top of it.
 
 The database itself has a table `_vard_schema`, with a row for each change: what the service was, which files were applied, what was done, and where the backup is.
+
+Release every change of what is stored, also one that needs no migration, before it is in use. The server makes such a change anyway, and says that it is not released. If the field is then removed, no draft knows that the database has it, and the server refuses to start because of its values. Make a migration with `npm run migration <name>`, and write `"drop Task.extra"` in `decides` yourself.
 
 `npx vard-app release --check` fails when the service or a migration is not what was released. Run it before a deployment.
 
@@ -164,6 +166,8 @@ git show <what is in use>:vard.json > old.json
 npx vard-app release --from old.json
 npm run migration <name>
 ```
+
+The same is the way when the server says that an entity is in the database with so many rows, and not in the service: it was removed or got another name, or this is the database of another app. Nobody would see those rows any more, so it does not start. When the entity was removed so long ago that no `vard.json` in use has it, put it back in the service, release and start that, and then remove it with a migration. An empty table of that kind stops nothing, and is left where it is. A table that somebody made by hand is not looked at, unless it has the name and the columns of an entity: give it a name in lower case.
 
 A table that was changed by hand may lack a rule that the service has, such as `UNIQUE`. It is put in place when the rows allow it. When they do not, the server does not start, and the way out is a migration that only changes rows.
 

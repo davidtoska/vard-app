@@ -7,7 +7,15 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { backupDatabase, removeDatabase } from "./backup.ts";
-import { type Migration, type Migrations, needs, readMigrations, sameData } from "./changes.ts";
+import {
+  type Migration,
+  type Migrations,
+  needs,
+  readMigrations,
+  sameData,
+  sameTable,
+  undecided,
+} from "./changes.ts";
 import {
   DatabaseRefused,
   isCurrent,
@@ -123,6 +131,8 @@ export async function checkMigrations(
       `${waiting.name} comes before ${last!.name}, which is released. Give it the next number.`,
     );
   }
+  const clash = sameTable(Object.keys(released.service.entities), Object.keys(doc.entities));
+  if (clash.length) return { problems: [...problems, ...clash], waiting: waiting?.name ?? null };
   if (!waiting) {
     const undone = needs(released.service, doc);
     if (undone.length) {
@@ -151,21 +161,15 @@ export async function checkMigrations(
   problems.push(...unloaded);
   const written = loaded[waiting.name];
   if (!written) return { problems, waiting: waiting.name };
-  const wanted = needs(waiting.before, doc).map((need) => need.id);
-  const missing = wanted.filter((id) => !written.decides.includes(id));
-  const extra = written.decides.filter(
-    (id) =>
-      !wanted.includes(id) &&
-      !(id.startsWith("drop ") && wanted.includes(`convert ${id.slice(5)}`)),
-  );
+  const { missing, unknown } = undecided(waiting.before, doc, written.decides);
   if (missing.length) {
     problems.push(
-      `${path} does not decide: ${missing.join(", ")}. Add it to "decides", and write what the rows get.`,
+      `${path} does not decide: ${missing.map((need) => need.id).join(", ")}. Add it to "decides", and write what the rows get.`,
     );
   }
-  if (extra.length) {
+  if (unknown.length) {
     problems.push(
-      `${path} decides ${extra.join(", ")}, which is no change of the service. Remove it.`,
+      `${path} decides ${unknown.join(", ")}, which is no change of the service. Remove it.`,
     );
   }
   if (problems.length) return { problems, waiting: waiting.name };

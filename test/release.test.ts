@@ -285,3 +285,68 @@ test("an app whose service changed before anything was released starts from the 
     a.close();
   }
 });
+
+test("a field that was in use without a release can still be removed, and a name in another case is told about", () => {
+  const a = app();
+  const rows = (sql: string) => {
+    const db = new DatabaseSync(
+      readdirSync(a.path("data"))
+        .filter((f) => f.endsWith(".db") && !f.includes(".before-"))
+        .map((f) => a.path(`data/${f}`))[0]!,
+    );
+    try {
+      return db.prepare(sql).all().length;
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    fine(a.vard("new", a.dir));
+    fine(a.vard("gen"));
+    fine(a.vard("release"));
+    fine(a.migrate("--create"));
+
+    // The server makes a field that may be empty, and says that no release has it.
+    const done = "done: f.bool().default(false),";
+    const extra = "\n    extra: f.string().nullable(),";
+    a.edit("service.vard.ts", done, done + extra);
+    fine(a.vard("gen"));
+    fine(
+      a.migrate(),
+      /Note\.extra added[\s\S]*this service is not released: run "npx vard-app release"/,
+    );
+    rows(
+      `INSERT INTO "Note" ("id", "created_at", "updated_at", "version", "title", "done", "extra") VALUES ('00000000-0000-7000-8000-000000000002', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 'Buy milk', 0, 'x')`,
+    );
+
+    a.edit("service.vard.ts", extra, "");
+    fine(a.vard("gen"));
+    const way = /was never run for[\s\S]*add "drop Note\.extra" to "decides"/;
+    no(a.migrate(), /Note\.extra is removed from the service\. 1 row has a value in it/, way);
+    fine(a.vard("migration", "drop-extra"));
+    const file = "migrations/0001-drop-extra.ts";
+    a.edit(file, / {4}todo\(.*\n/, "");
+    no(a.migrate("--unreleased"), /0001-drop-extra left rows that do not fit/, way);
+    a.edit(file, "decides: []", 'decides: ["drop Note.extra"]');
+    fine(a.vard("check"));
+    fine(a.vard("release"));
+    fine(a.migrate(), /Note\.extra removed, with 1 value/);
+    assert.equal(rows(`SELECT * FROM "Note"`), 1);
+
+    a.edit("service.vard.ts", 'entity("Note"', 'entity("NOte"');
+    assert.match(a.vard("gen").text, /data: Note and NOte are the same name to the database/);
+    no(a.vard("migration", "case"), /Note and NOte are the same name to the database/);
+    no(a.vard("release"), /Note and NOte are the same name to the database/);
+    a.edit("service.vard.ts", 'entity("NOte"', 'entity("Note"');
+
+    // What the service has is no decision to drop.
+    a.edit("service.vard.ts", done, `${done}${extra}`);
+    fine(a.vard("gen"));
+    fine(a.vard("migration", "wrong"));
+    a.edit("migrations/0002-wrong.ts", / {4}todo\(.*\n/, "");
+    a.edit("migrations/0002-wrong.ts", "decides: []", 'decides: ["drop Note.extra"]');
+    no(a.vard("check"), /decides drop Note\.extra, which is no change of the service/);
+  } finally {
+    a.close();
+  }
+});

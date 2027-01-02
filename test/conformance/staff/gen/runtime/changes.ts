@@ -277,12 +277,41 @@ export function needs(before: Doc, after: Doc): Need[] {
   return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/**
+ * Entities that SQLite cannot have beside each other, or after each other in one change: it does
+ * not tell upper and lower case apart in the name of a table.
+ */
+export function sameTable(there: string[], wanted: string[]): string[] {
+  const seen = new Map<string, string>();
+  const out = new Set<string>();
+  for (const name of [...there, ...wanted]) {
+    const other = seen.get(name.toLowerCase()) ?? name;
+    seen.set(name.toLowerCase(), other);
+    if (other === name) continue;
+    out.add(
+      `${other} and ${name} are the same name to the database, which does not tell upper and lower case apart. Give ${name} a name that differs in more than that. To get just this name, go by way of another: rename ${other} to something else in one release, and to ${name} in the next.`,
+    );
+  }
+  return [...out];
+}
+
 /** What a migration lacks in `decides`, and what it has there that is not a change. */
 export function undecided(before: Doc, after: Doc, decides: string[]) {
   const wanted = needs(before, after);
   const ids = new Set(wanted.map((need) => need.id));
   // A value that cannot be turned into the new type may be thrown away, when that is said.
-  const extra = (id: string) => id.startsWith("drop ") && ids.has(`convert ${id.slice(5)}`);
+  // So may one that neither service has: a server makes a new field that may be empty without a
+  // release, and a database can have it although no release ever did.
+  const has = (doc: Doc, name: string) => {
+    const [entity, field] = name.split(".") as [string, string?];
+    if (!doc.entities[entity]) return false;
+    return field === undefined || field in entityFields(doc, entity);
+  };
+  const extra = (id: string) => {
+    if (!id.startsWith("drop ")) return false;
+    const name = id.slice("drop ".length);
+    return ids.has(`convert ${name}`) || (!has(before, name) && !has(after, name));
+  };
   return {
     missing: wanted.filter((need) => !decides.includes(need.id)),
     unknown: decides.filter((id) => !ids.has(id) && !extra(id)),

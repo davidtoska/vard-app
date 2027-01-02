@@ -12,6 +12,7 @@ import {
   type Released,
   readMigrations,
   sameData,
+  sameTable,
   statesHash,
   undecided,
 } from "../runtime/changes.ts";
@@ -43,6 +44,8 @@ export function waitingFor(dir: string, doc: Doc): string[] | null {
   const migrations = migrationsOf(dir);
   const { released } = migrations;
   if (!released) return null;
+  const clash = sameTable(Object.keys(released.service.entities), Object.keys(doc.entities));
+  if (clash.length) return clash.map((line) => `data: ${line}`);
   const file = unreleased(migrations);
   if (!file?.before) {
     const wanted = needs(released.service, doc);
@@ -182,6 +185,8 @@ export function draftMigration(dir: string, doc: Doc, given: string): Outcome {
     };
   }
   if (problems.length) return { code: 1, lines: problems };
+  const clash = sameTable(Object.keys(released.service.entities), Object.keys(doc.entities));
+  if (clash.length) return { code: 1, lines: clash };
   const waiting = unreleased(migrations);
   if (waiting) {
     const lacks = waitingFor(dir, doc) ?? [];
@@ -248,7 +253,8 @@ function migrationDraft(doc: Doc, wanted: Need[]): string {
 // From the service as it was released to the one in vard.json.
 // The tool changes the tables. Here you only say what the rows become. New fields are already
 // there and empty, and what is removed is still there. All of it is stored, or nothing.
-// version and updated_at are raised for you when a value that was there before is changed.
+// version and updated_at are raised for you when a value that was there before is changed, also
+// when it is changed by getting another type.
 // How a value is stored, and what db can do: node_modules/vard-app/docs/changing-a-service.md.
 export default migration({
   // Each line is a decision. "drop" throws the values away for good: a person approves it.

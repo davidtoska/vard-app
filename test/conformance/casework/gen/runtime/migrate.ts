@@ -18,6 +18,7 @@ import {
   type Need,
   needs,
   sameData,
+  sameTable,
   Undecided,
   undecided,
 } from "./changes.ts";
@@ -320,6 +321,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     new Set(wants.filter((n) => n.entity === entity && n.field === field).map((n) => n.kind));
   const before = running?.file.before ?? from;
   const names = new Set([...Object.keys(before.entities), ...Object.keys(to.entities)]);
+  refuseSameTable([...c.have.keys(), ...Object.keys(before.entities)], to);
   const entities = [...names];
   const own = new Set<string>();
   for (const doc of [from, to]) {
@@ -448,7 +450,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     );
   if (running) {
     const tables = entities.filter((entity) => c.have.has(entity));
-    watch(db, tables, kept);
+    watch(db, tables, kept, (entity) => [...(converting.get(entity) ?? [])]);
     const changes = runMigration(c, running, tables);
     stopWatching(db, tables);
     c.lines.push(
@@ -480,10 +482,20 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
       }
     }
     if (running) {
+      const other = [...(converting.get(entity) ?? [])]
+        .map((name) => `${q(name)} IS NOT ${q(converted(name))}`)
+        .join(" OR ");
+      // A value that is another one in the new type, or is gone, has changed too.
+      if (other) {
+        db.prepare(
+          `INSERT INTO temp."_vard_touched" SELECT :entity, "id", "version", 'converted' FROM main.${q(entity)} WHERE ${other}
+            ON CONFLICT ("entity", "id") DO UPDATE SET "kind" = excluded."kind", "version" = excluded."version" WHERE "kind" = 'seen'`,
+        ).run({ entity });
+      }
       // A change of a row is a change, also when a migration made it: a form that was opened
       // before it is then told, and cannot put the old values back.
       db.prepare(
-        `UPDATE ${q(entity)} SET "updated_at" = :now, "version" = 1 + (SELECT "version" FROM temp."_vard_touched" AS t WHERE t."entity" = :entity AND t."id" = ${q(entity)}."id") WHERE "id" IN (SELECT "id" FROM temp."_vard_touched" WHERE "entity" = :entity AND "kind" = 'changed')`,
+        `UPDATE ${q(entity)} SET "updated_at" = :now, "version" = 1 + (SELECT "version" FROM temp."_vard_touched" AS t WHERE t."entity" = :entity AND t."id" = ${q(entity)}."id") WHERE "id" IN (SELECT "id" FROM temp."_vard_touched" WHERE "entity" = :entity AND "kind" IN ('changed', 'converted'))`,
       ).run({ now: c.now, entity });
     }
   }
@@ -881,13 +893,22 @@ function wrongOptions(db: DatabaseSync, doc: Doc): string[] {
 
 /**
  * The rows that are new, or have another value than before. One that only got a value in a new
- * field is as it was: what it broke before is not what this migration is about.
+ * field is as it was: what it broke before is not what this migration is about. Nor is it when only
+ * a field of another type was written ('converted'), which is checked in every row anyway.
  */
 const touchedRows = (entity: string, kinds = `'new', 'changed'`) =>
   `"id" IN (SELECT "id" FROM temp."_vard_touched" WHERE "entity" = '${entity}' AND "kind" IN (${kinds}))`;
 
-/** Notes each row that the migration writes, and its version when it changed what was there. */
-function watch(db: DatabaseSync, entities: string[], kept: (entity: string) => string[]): void {
+/**
+ * Notes each row that the migration writes, and its version when it changed what was there: in a
+ * field that is kept, or in the old values of one that gets another type.
+ */
+function watch(
+  db: DatabaseSync,
+  entities: string[],
+  kept: (entity: string) => string[],
+  converting: (entity: string) => string[],
+): void {
   db.exec(`CREATE TEMP TABLE "_vard_touched" (
     "entity" TEXT NOT NULL, "id" TEXT NOT NULL, "version" INTEGER, "kind" TEXT NOT NULL,
     PRIMARY KEY ("entity", "id"))`);
@@ -900,12 +921,18 @@ function watch(db: DatabaseSync, entities: string[], kept: (entity: string) => s
         `CREATE TEMP TRIGGER ${q(`_vard_on_${event}_${entity}`)} AFTER ${event} ON main.${q(entity)} BEGIN ${body} END`,
       );
     on("INSERT", note("new"));
-    const names = entity === "_vard_options" ? [] : kept(entity);
-    const other = names.map((name) => `OLD.${q(name)} IS NOT NEW.${q(name)}`).join(" OR ");
-    const changed = other
-      ? `UPDATE "_vard_touched" SET "kind" = 'changed', "version" = OLD."version" WHERE ${row("NEW")} AND "kind" = 'seen' AND (${other});`
-      : "";
-    on("UPDATE", note("seen") + changed);
+    const mark = (kind: string, from: string, names: string[]) => {
+      const other = names.map((name) => `OLD.${q(name)} IS NOT NEW.${q(name)}`).join(" OR ");
+      return other
+        ? `UPDATE "_vard_touched" SET "kind" = '${kind}', "version" = COALESCE("version", OLD."version") WHERE ${row("NEW")} AND "kind" IN (${from}) AND (${other});`
+        : "";
+    };
+    const marks =
+      entity === "_vard_options"
+        ? ""
+        : mark("converted", "'seen'", converting(entity)) +
+          mark("changed", "'seen', 'converted'", kept(entity));
+    on("UPDATE", note("seen") + marks);
     on("DELETE", `DELETE FROM "_vard_touched" WHERE ${row("OLD")};`);
   }
 }
@@ -1015,9 +1042,59 @@ function runMigration(c: Work, { file, migration }: Running, tables: string[]): 
 
 // --- Where a database starts --------------------------------------------------------------------
 
+function refuseSameTable(there: string[], doc: Doc): void {
+  const clash = sameTable(there, Object.keys(doc.entities));
+  if (clash.length) throw new DatabaseRefused([...clash, "Nothing was changed."].join("\n"));
+}
+
+/**
+ * The tables that look like those of an entity, of no service that is known here, with their rows.
+ * The name is as an entity has it, so a table made by hand is left out when its name is not.
+ */
+function strangers(db: DatabaseSync, tables: Shape, known: Set<string>): Map<string, number> {
+  const system = { id: "TEXT", created_at: "TEXT", updated_at: "TEXT", version: "INTEGER" };
+  const out = new Map<string, number>();
+  for (const [name, { columns }] of tables) {
+    if (known.has(name) || !/^[A-Z][A-Za-z0-9]*$/.test(name)) continue;
+    if (!Object.entries(system).every(([key, type]) => columns.get(key)?.type === type)) continue;
+    out.set(name, count(db, `SELECT COUNT(*) AS n FROM ${q(name)}`));
+  }
+  return out;
+}
+
+/**
+ * What to do about values that no release has told about: a server makes a harmless change also
+ * when nobody ran "vard-app release", and the files in migrations/ then know nothing of it.
+ */
+function neverReleased(from: Doc, to: Doc, known: Need[], problems: string[]): string[] {
+  const told = new Set(known.map((need) => need.id));
+  const found = needs(from, to).filter(
+    (need) =>
+      (need.kind === "drop" || need.kind === "convert") &&
+      !told.has(need.id) &&
+      problems.some((p) => p.startsWith(`${need.id.slice(need.kind.length + 1)} `)),
+  );
+  return found.map((need) => {
+    const name = need.id.slice(need.kind.length + 1);
+    const start = `${name} is in the database as it was in a service that "npx vard-app release" was never run for, so a draft does not ask about it.`;
+    return need.kind === "drop"
+      ? `${start} When its values can go, add "${need.id}" to "decides" of the migration.`
+      : `${start} Put it back in the service as it was, run "npx vard-app release", and then change it with a migration.`;
+  });
+}
+
 /** Why a database without a record cannot have been made from this service. Empty: it can. */
-function misfits(tables: Shape, doc: Doc, everyEntity: Set<string>): string[] {
+function misfits(
+  tables: Shape,
+  doc: Doc,
+  everyEntity: Set<string>,
+  unknown: Map<string, number>,
+): string[] {
   const out: string[] = [];
+  for (const [table, n] of unknown) {
+    // An empty one has nothing that anybody could miss.
+    if (n) out.push(`${table} is in the database with ${rows(n)}, and not in the service.`);
+  }
   for (const entity of everyEntity) {
     if (!doc.entities[entity] && tables.has(entity)) {
       out.push(`${entity} is in the database, and not in the service.`);
@@ -1138,8 +1215,10 @@ export function startAgain(file: string | null, doc: Doc, root: string): string 
 }
 
 /** Whether a database has nothing of a service in it yet. */
-const isUnused = (tables: Shape, entities: Set<string>) =>
-  !tables.has("_vard_options") && ![...entities].some((entity) => tables.has(entity));
+const isUnused = (tables: Shape, entities: Set<string>, unknown: Map<string, number>) =>
+  !tables.has("_vard_options") &&
+  ![...entities].some((entity) => tables.has(entity)) &&
+  ![...unknown.values()].some((n) => n > 0);
 
 /** Whether there is nothing to do: the record, the files and the tables are as they must be. */
 export function isCurrent(db: DatabaseSync, doc: Doc, migrations: Migrations): boolean {
@@ -1168,13 +1247,14 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
     const wrong = unknownValues(db, doc);
     if (wrong.length) throw unfit(wrong);
   };
-  const unfit = (problems: string[]) =>
+  const unfit: Unfit = (problems, advice = []) =>
     new DatabaseRefused(
       [
         `The database ${name} does not fit the service, and nothing was changed:`,
         ...problems.map((p) => `  ${p}`),
         "What becomes of the rows is for you to decide: write a migration.",
         "  In the project: npx vard-app migration <name>",
+        ...advice.map((line) => `  ${line}`),
         startAgain(named, doc, options.migrations.root),
       ].join("\n"),
       problems,
@@ -1287,17 +1367,19 @@ export function migrateDatabase(db: DatabaseSync, doc: Doc, options: MigrateOpti
   }
 }
 
+type Unfit = (problems: string[], advice?: string[]) => DatabaseRefused;
+
 /** Everything inside the transaction, but the backup and the record. */
 function change(
   db: DatabaseSync,
   doc: Doc,
   options: MigrateOptions,
   named: string | null,
-  unfit: (problems: string[]) => DatabaseRefused,
+  unfit: Unfit,
 ) {
   const name = shownPath(named);
   const { migrations } = options;
-  const { files } = migrations;
+  const { files, released } = migrations;
   const target = dataPart(doc);
   const record = readRecord(db);
   const now = new Date().toISOString();
@@ -1307,7 +1389,9 @@ function change(
     ...files.flatMap((file) => Object.keys(file.before?.entities ?? {})),
   ]);
 
-  if (!record && isUnused(work.have, everyEntity)) {
+  const unknown = record ? new Map<string, number>() : strangers(db, work.have, everyEntity);
+  if (!record && isUnused(work.have, everyEntity, unknown)) {
+    refuseSameTable([...work.have.keys()], target);
     db.exec(schemaSql(target));
     work.lines.push("made the tables of the service");
     const accounted: Accounted[] = files.map((f) => ({ name: f.name, hash: null }));
@@ -1321,11 +1405,22 @@ function change(
     accounted = record.migrations;
     checkRecord(work.have, doc, record, migrations, named);
   } else {
-    ({ from, accounted } = startingPoint(work.have, target, options, name, everyEntity, unfit));
+    ({ from, accounted } = startingPoint(
+      work.have,
+      target,
+      options,
+      name,
+      everyEntity,
+      unknown,
+      unfit,
+    ));
     work.lines.push("the database had no record of its service, and has one now");
     work.lines.push(
       "old rows were not checked against limits: --status names those that break one",
     );
+    for (const table of unknown.keys()) {
+      work.lines.push(`the table ${table} is empty and not in the service, and was left as it is`);
+    }
   }
 
   const pending = files.filter((file) => !accounted.some((m) => m.name === file.name));
@@ -1354,7 +1449,13 @@ function change(
     // A database without a record gets what it lacks together with the migration, and not before:
     // a rule that the rows break may be what the migration is for.
     if ((record || file !== pending[0]) && !includes(from, file.before!)) {
-      step(work, from, file.before!);
+      try {
+        step(work, from, file.before!);
+      } catch (err) {
+        if (!(err instanceof DatabaseRefused) || !err.problems.length) throw err;
+        const { problems } = err;
+        throw unfit(problems, neverReleased(from, file.before!, [], problems));
+      }
       from = file.before!;
     }
     try {
@@ -1366,11 +1467,19 @@ function change(
         err.message.startsWith(file.name)
       )
         throw err;
+      const known = needs(file.before!, after);
+      const advice = neverReleased(from, after, known, err.problems);
       throw new DatabaseRefused(
         [
           `${file.name} left rows that do not fit in ${name}:`,
           ...err.problems.map((p) => `  ${p}`),
           "Nothing was changed.",
+          ...advice,
+          ...(advice.length && file.released
+            ? [
+                `${file.name} is released. It can be changed only when no database has it yet: take migrations/released.json back as it was before it, change it, and release again.`,
+              ]
+            : []),
         ].join("\n"),
         err.problems,
       );
@@ -1382,13 +1491,20 @@ function change(
   try {
     step(work, from, target);
   } catch (err) {
-    if (err instanceof DatabaseRefused && err.problems.length) throw unfit(err.problems);
-    throw err;
+    if (!(err instanceof DatabaseRefused) || !err.problems.length) throw err;
+    const { problems } = err;
+    const known = released ? needs(released.service, target) : null;
+    throw unfit(problems, known ? neverReleased(from, target, known, problems) : []);
   }
   const want = wanted(target);
   if (!fits(work.have, want)) {
     throw new DatabaseRefused(
       `The tables of ${name} could not be made as the service needs them, and nothing was changed. This is a mistake in vard-app: please report it.`,
+    );
+  }
+  if (released && files.every((f) => f.released) && !sameData(released.service, target)) {
+    work.lines.push(
+      'this service is not released: run "npx vard-app release" in the project and commit, or a later migration does not know what is stored here',
     );
   }
   return {
@@ -1464,7 +1580,8 @@ function startingPoint(
   { migrations, adopt }: MigrateOptions,
   name: string,
   everyEntity: Set<string>,
-  unfit: (problems: string[]) => DatabaseRefused,
+  unknown: Map<string, number>,
+  unfit: Unfit,
 ) {
   const { files } = migrations;
   const points = [...files.map((file) => file.before), target].map((doc, done) => ({
@@ -1472,16 +1589,16 @@ function startingPoint(
     done,
     // The name to adopt it by: the last migration that is in it.
     says: done === 0 ? "start" : files[done - 1]!.name,
-    wrong: doc ? misfits(tables, doc, everyEntity) : ["its .json is missing"],
+    wrong: doc ? misfits(tables, doc, everyEntity, unknown) : ["its .json is missing"],
   }));
   const fit = points.filter((point) => point.wrong.length === 0);
   let chosen = fit.length === 1 ? fit[0] : undefined;
-  if (adopt !== undefined) {
+  if (adopt !== undefined && fit.length) {
     chosen = fit.find((point) => point.says === adopt);
     if (!chosen) {
       const could = fit.map((point) => point.says).join(", ");
       throw new DatabaseRefused(
-        `The database ${name} is not as it is after ${adopt}. ${could ? `It can be: ${could}.` : ""} Nothing was changed.`,
+        `The database ${name} is not as it is after ${adopt}. It can be: ${could}. Nothing was changed.`,
       );
     }
   }
@@ -1511,6 +1628,7 @@ function startingPoint(
       `The database ${name} has no record of its service, and fits neither this service nor any file in migrations/:`,
       ...nearest.wrong.map((p) => `  ${p}`),
       "Nothing was changed. If the service was changed since it was last deployed: npx vard-app release --from <the vard.json in use>, then write a migration.",
+      "If that was long ago: put what is missing back in the service, release and start it, and then remove it with a migration.",
       refused.message.split("\n").at(-1)!,
     ].join("\n"),
     nearest.wrong,
