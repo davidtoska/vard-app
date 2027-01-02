@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type Text, textIn } from "./core.ts";
+import { type Go, offered, type Text, textIn } from "./core.ts";
 import { ICONS, type IconName } from "./icons.ts";
 import { useTopDialog } from "./layers.ts";
 import { type Words, type WordsByLanguage, wordsFor } from "./words.ts";
@@ -79,6 +79,12 @@ export const RowName = createContext("");
 
 /** The name of a button or a link for a screen reader: its text, and the row it belongs to. */
 export const inRow = (label: string, row: string) => (row ? `${label}: ${row}` : undefined);
+
+/** Whether a way is shown: one that lacks a value, or leads where the user cannot go, is not. */
+export const Ways = createContext<(to: Go) => boolean>(offered);
+
+/** Inside a link there can be no button. */
+export const InAnchor = createContext(false);
 
 /** The level of the next heading. A title inside a group with a title is one level below it. */
 export const Level = createContext(2);

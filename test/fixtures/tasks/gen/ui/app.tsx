@@ -47,10 +47,13 @@ export const ui: Interface = {
   }
 };
 
-/** Every screen, and the type of each of its params. */
+/**
+ * Every screen, with the type of each of its params, and the names of what is in it. By those the
+ * screen is open or closed, as the service answers.
+ */
 export const screens: Record<string, ScreenDef> = {
-  projects: { component: ProjectsScreen, params: {} },
-  project: { component: ProjectScreen, params: {"project_id":"uuid"} },
+  projects: { component: ProjectsScreen, params: {}, uses: {"views":["project.list"]} },
+  project: { component: ProjectScreen, params: {"project_id":"uuid"}, uses: {"views":["task.list"],"commands":["task.create"],"links":["projects"]} },
 };
 
 export interface AppProps {

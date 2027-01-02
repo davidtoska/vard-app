@@ -178,25 +178,28 @@ export class FakeElement extends FakeNode {
     return found;
   }
   /**
-   * A selector here is tag names with commas between, `[attr]`, `[attr="value"]`, `.class` or
-   * `:focus-visible`.
+   * A selector here is made of tag names, `[attr]`, `[attr="value"]`, `.class` and
+   * `:focus-visible`, such as `input[type="radio"]`, with commas between several of them.
    */
   matches(selector: string): boolean {
     return selector.split(",").some((part) => {
-      const one = part.trim();
-      // There is no pointer here: the keyboard is what brought the focus.
-      if (one === ":focus-visible") return this.ownerDocument.activeElement === this;
-      const attr = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(one);
-      if (attr) {
-        return attr[2] === undefined
-          ? this.hasAttribute(attr[1]!)
-          : this.getAttribute(attr[1]!) === attr[2];
-      }
-      if (one.startsWith(".")) {
-        return (this.getAttribute("class") ?? "").split(" ").includes(one.slice(1));
-      }
-      return this.localName === one;
+      const all = part.trim().match(/\[[\w-]+(?:="[^"]*")?\]|[.:]?[\w-]+/g) ?? [];
+      return all.length > 0 && all.every((one) => this.matchesOne(one));
     });
+  }
+  private matchesOne(one: string): boolean {
+    // There is no pointer here: the keyboard is what brought the focus.
+    if (one === ":focus-visible") return this.ownerDocument.activeElement === this;
+    const attr = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(one);
+    if (attr) {
+      return attr[2] === undefined
+        ? this.hasAttribute(attr[1]!)
+        : this.getAttribute(attr[1]!) === attr[2];
+    }
+    if (one.startsWith(".")) {
+      return (this.getAttribute("class") ?? "").split(" ").includes(one.slice(1));
+    }
+    return this.localName === one;
   }
   /** The element itself, or the nearest one around it, that matches. */
   closest(selector: string): FakeElement | null {
@@ -287,6 +290,9 @@ export class FakeDocument extends FakeNode {
   }
   querySelector<T = FakeElement>(selector: string): T | null {
     return this.documentElement.querySelector<T>(selector);
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.documentElement.querySelectorAll(selector);
   }
   getElementById(id: string): FakeElement | null {
     return this.documentElement.elements.find((element) => element.id === id) ?? null;

@@ -7,7 +7,9 @@ export function ProjectScreen({ params }: { params: { project_id: string } }) {
     <Screen
       title={{"en":"Tasks","nb":"Oppgaver"}}
     >
-      <Group>
+      <Group
+        uses={{"views":["task.list"],"commands":["task.create"],"links":["projects"]}}
+      >
         <Link
           label={{"en":"All projects","nb":"Alle prosjekter"}}
           icon={"back"}

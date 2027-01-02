@@ -1,6 +1,7 @@
 // A made-up service in memory, for the components that read and send data. What a view answers is
 // in its name: `task.list` has rows, `task.none` has none, and `task.failed` never answers well.
 import type { Interface, UiClient } from "../../ui-react/components.tsx";
+import type { Option } from "../../ui-react/context.tsx";
 import type { FieldMeta, Row, ServiceMeta, ViewMeta } from "../../ui-react/core.ts";
 
 const LONG =
@@ -20,6 +21,16 @@ const fields: Record<string, FieldMeta> = {
   urgent: { type: "bool" },
   plan: { type: "file", nullable: true },
 };
+/** Work that is done: what has an option, a list of texts, and totals. */
+const workFields: Record<string, FieldMeta> = {
+  id: uuid,
+  title: { type: "string" },
+  area_id: { type: "uuid", choice_set: "area", nullable: true },
+  tags: { type: "string", array: true },
+  hours: { type: "int" },
+  cost: { type: "decimal", scale: 2, nullable: true },
+};
+const count: FieldMeta = { type: "int" };
 const view = (more: Partial<ViewMeta> = {}): ViewMeta => ({
   entity: "Task",
   params: {
@@ -55,6 +66,7 @@ export const kinds: Record<string, FieldMeta> = {
 };
 
 export const meta: ServiceMeta = {
+  service: { name: "catalogue", time_zone: "Europe/Oslo" },
   types: {
     Status: { values: ["todo", "doing", "done"] },
     Label: { values: ["house", "garden", "car"] },
@@ -73,6 +85,37 @@ export const meta: ServiceMeta = {
       fields: { id: uuid, name: { type: "string" }, status: { type: "Status" } },
       include: { tasks: { kind: "many", entity: "Task", fields } },
     },
+    "work.list": {
+      entity: "Work",
+      params: {},
+      fields: workFields,
+      include: {
+        area: {
+          kind: "choice",
+          fields: { label: { type: "string" }, color: { type: "string", nullable: true } },
+        },
+      },
+      sort_by: ["title", "hours"],
+    },
+    // Each row is a group: an area, and how far the work in it is.
+    "work.by_area": {
+      entity: "Work",
+      params: {},
+      fields: {
+        area: { type: "string", nullable: true },
+        status: { type: "Status" },
+        count,
+        hours: count,
+        cost: workFields.cost!,
+      },
+      totals: ["count", "hours", "cost"],
+    },
+    "work.total": {
+      entity: "Work",
+      params: {},
+      fields: { count, hours: count, cost: workFields.cost! },
+      totals: ["count", "hours", "cost"],
+    },
     "user.list": {
       entity: "User",
       params: {},
@@ -82,6 +125,21 @@ export const meta: ServiceMeta = {
   },
   commands: {
     "task.create": { input: kinds, idempotency: "optional" },
+    "work.save": {
+      input: {
+        title: { type: "string", constraints: { max_len: 80 } },
+        tags: {
+          type: "string",
+          array: true,
+          optional: true,
+          constraints: { max_len: 20, max_items: 8 },
+        },
+        points: { type: "int", array: true, optional: true },
+        area_ids: { type: "uuid", choice_set: "area", array: true, optional: true },
+      },
+    },
+    "work.approve": { input: { work_id: uuid } },
+    "work.delete": { input: { work_id: uuid } },
     "task.rename": { input: { task_id: uuid, title: kinds.title! } },
     "task.done": { input: {} },
     "task.slow": { input: {} },
@@ -131,27 +189,128 @@ const rows: Row[] = [
 const hidden = rows.map(({ owner: _, cost: __, ...row }) => row);
 const users = Array.from({ length: 60 }, (_, n) => ({ id: `u${n + 1}`, name: `User ${n + 1}` }));
 
+const works: Row[] = [
+  ["Paint the fence", "a1", ["outside", "summer"], 12, "1250.00"],
+  ["Mend the roof", "a2", ["outside", "high", "dry weather", "two people", "safety"], 30, null],
+  ["Count the tools", null, [], 2, "0.00"],
+].map(([title, area_id, tags, hours, cost], index) => ({
+  id: `w${index + 1}`,
+  title,
+  area_id,
+  tags,
+  hours,
+  cost,
+}));
+works[1]!.tags = [...(works[1]!.tags as string[]), "rain gear", "ladder", LONG.slice(50)];
+/** More digits than a number in a browser can hold. */
+const GREAT = "1234567890123456789012.50";
+const byArea: Row[] = [
+  { area: "Garden", status: "todo", count: 1, hours: 12, cost: "1250.00" },
+  { area: "House", status: "doing", count: 1, hours: 30, cost: null },
+  // The service leaves out a sum of what the caller may not read.
+  { area: null, status: "todo", count: 1, hours: 2 },
+];
+
+/** Someone who has colours of every kind, also one that is none. */
+const areas = (): Required<Option>[] =>
+  [
+    ["a1", "garden", "Garden", "#32944a", true],
+    ["a2", "house", "House", "#cf630f", true],
+    ["a3", "other", "Everything else", null, true],
+    ["a4", "old_barn", "The old barn", "red;background:url(x)", false],
+    ["a5", "long", LONG, "#112233", true],
+  ].map(([id, key, label, color, active], index) => ({
+    id: id as string,
+    key: key as string,
+    label: label as string,
+    color: color as string | null,
+    active: active as boolean,
+    sort_order: index * 10,
+  }));
+
 const refusal = (code: string, message: string, more: object = {}) =>
   Object.assign(new Error(message), { code, ...more });
-const soon = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
+const soon = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const never = () => new Promise<never>(() => {});
 const page = (items: Row[], total?: number) => ({
   items,
   page_info: { has_more: false, next_cursor: null, total },
 });
 
-/** `ms` is how long an answer takes. */
-export function madeUpClient(ms = 300): UiClient {
+/** How long an answer takes, when a client is not told. */
+export const speed = { ms: 300 };
+
+/** Someone who uses the service. The last two are for an answer that does not come. */
+export type Who = "leader" | "worker" | "guest" | "waiting" | "failed";
+
+/** What the service answers about each of them. It is the service that knows who may do what. */
+function answerTo(who: Who): Pick<UiClient, "caller"> {
+  const may: Record<string, { id: string | null; views: string[]; commands: string[] }> = {
+    leader: {
+      id: "u1",
+      views: Object.keys(meta.views),
+      commands: Object.keys(meta.commands),
+    },
+    worker: {
+      id: "u2",
+      views: ["work.list", "task.list"],
+      commands: ["work.save", "work.approve", "work.delete"],
+    },
+    guest: { id: null, views: [], commands: [] },
+  };
   return {
+    caller: async (checks = []) => {
+      if (who === "waiting") return never();
+      await soon(speed.ms);
+      if (who === "failed") throw new TypeError("fetch failed");
+      const { id, views, commands } = may[who]!;
+      return {
+        actor: { id },
+        // It is another day at the service than in much of the world.
+        now: "2027-01-02T23:30:00Z",
+        views,
+        commands,
+        choice_sets: who === "leader" ? ["area"] : [],
+        // The worker may approve the first row, and delete none.
+        checks: checks.map(
+          ({ command, input }) =>
+            commands.includes(command) &&
+            (who === "leader" ||
+              command === "work.save" ||
+              (command === "work.approve" && (input as Row)?.work_id === "w1")),
+        ),
+      };
+    },
+  };
+}
+
+/** `given` is how long an answer takes. `who` is who uses it: without, nobody is asked about. */
+export function madeUpClient(given?: number, who?: Who): UiClient {
+  const stored = areas();
+  const soon = (times = 1) =>
+    new Promise((resolve) => setTimeout(resolve, Math.max(given ?? speed.ms, 1) * times));
+  return {
+    ...(who && answerTo(who)),
     async view(name, body) {
       if (name === "task.waiting") return never();
-      await soon(ms);
+      await soon();
       if (name === "task.failed") throw new TypeError("fetch failed");
       if (name === "task.refused") throw refusal("Forbidden", "You cannot see this.");
       if (name === "task.none") return page([]);
       if (name === "task.hidden") return page(hidden);
       if (name === "task.long") return page([{ ...rows[0], title: LONG, owner: LONG }]);
       if (name === "user.list") return page(users);
+      if (name === "work.list") {
+        // An option that is changed here is changed in the rows too.
+        return page(
+          works.map((row) => ({
+            ...row,
+            area: stored.find((option) => option.id === row.area_id) ?? null,
+          })),
+        );
+      }
+      if (name === "work.by_area") return page(byArea);
+      if (name === "work.total") return page([{ count: 45, hours: 1630, cost: GREAT }]);
       if (name === "project.get") {
         return page([{ id: "p1", name: "The garden", status: "doing", tasks: rows }]);
       }
@@ -176,8 +335,8 @@ export function madeUpClient(ms = 300): UiClient {
       };
     },
     async command(name, input) {
-      if (name === "task.slow") await soon(Math.max(ms, 1) * 10);
-      else await soon(ms);
+      if (name === "task.slow") await soon(10);
+      else await soon();
       if (name === "task.failed") throw refusal("TaskLocked", "The task is locked.");
       if (name === "task.silent") throw new TypeError("fetch failed");
       if (name === "task.create" && (input as Row).title === "Taken") {
@@ -187,14 +346,46 @@ export function madeUpClient(ms = 300): UiClient {
       }
       return { data: {}, invalidates: [] };
     },
-    options: { list: async () => ({ items: [] }) },
+    options: {
+      async list(set, body) {
+        if (set === "waiting") return never();
+        await soon();
+        if (set === "failed") throw new TypeError("fetch failed");
+        if (set !== "area") return { items: [] };
+        const items = stored.filter((option) => option.active || body?.include_archived);
+        items.sort((a, b) => a.sort_order - b.sort_order);
+        return { items: items.map((option) => ({ ...option })) };
+      },
+      async create(_set, body) {
+        await soon();
+        if (body.key === "taken") throw refusal("UniqueConflict", "The key is in use.");
+        const data = {
+          color: null,
+          sort_order: 0,
+          ...body,
+          id: `a${stored.length + 1}`,
+          active: true,
+        };
+        stored.push(data);
+        return { data };
+      },
+      async update(_set, body) {
+        await soon();
+        if (body.label === "Taken") {
+          throw refusal("ValidationError", "Not valid", {
+            errors: [{ field: "label", message: "In use.", rule: "unique" }],
+          });
+        }
+        return { data: Object.assign(stored.find((option) => option.id === body.id)!, body) };
+      },
+    },
     files: {
       upload: async (_command, _input, file) => {
-        await soon(ms);
+        await soon();
         return { file: "f1", filename: file.name };
       },
       download: async () => {
-        await soon(ms);
+        await soon();
         throw new TypeError("fetch failed");
       },
     },

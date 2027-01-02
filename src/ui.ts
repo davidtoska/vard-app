@@ -5,7 +5,13 @@
 // types of fields and inputs are read from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
-import { hasWordsFor, relationMeta, type ServiceMeta, viewField } from "../ui-react/core.ts";
+import {
+  hasWordsFor,
+  relationMeta,
+  type ServiceMeta,
+  type Uses,
+  viewField,
+} from "../ui-react/core.ts";
 import { clientMeta } from "./meta.ts";
 import { ROOT } from "./self.ts";
 
@@ -59,6 +65,8 @@ function valueExpr(value: Doc): string {
   if ("param" in value) return `params.${value.param}`;
   if ("field" in value) return `at(row, ${js(value.field)})`;
   if ("output" in value) return `at(output, ${js(value.output)})`;
+  // Who is signed in, and the day at the service. Neither is known before the screen runs.
+  if ("var" in value) return `known(${js(value.var)})`;
   return js(value.value);
 }
 
@@ -72,6 +80,34 @@ const wayExpr = (go: Doc) =>
 
 const afterExpr = (after: unknown) =>
   typeof after === "string" ? js(after) : `(output) => (${wayExpr(after as Doc)})`;
+
+/**
+ * What a component has in it, by name, also what is in the groups inside it. What is in
+ * `row_actions` and `actions` is not counted: it is nothing without its row. The screen, or the
+ * group, is closed when the service answers that the caller can use none of it.
+ */
+export function usesOf(components: Doc, id: string): Uses {
+  const found = {
+    views: new Set<string>(),
+    commands: new Set<string>(),
+    choice_sets: new Set<string>(),
+    links: new Set<string>(),
+  };
+  const look = (id: string) => {
+    const c = components[id] as Doc;
+    if (c.type === "list" || c.type === "detail") found.views.add(c.view);
+    else if (c.type === "form" || c.type === "action") found.commands.add(c.command);
+    else if (c.type === "choice_set") found.choice_sets.add(c.choice_set);
+    else if (c.type === "link") found.links.add(c.to.screen);
+    else if (c.type === "group") for (const child of c.children as string[]) look(child);
+  };
+  look(id);
+  return Object.fromEntries(
+    Object.entries(found)
+      .filter(([, names]) => names.size > 0)
+      .map(([what, names]) => [what, [...names].sort()]),
+  );
+}
 
 const PARAM_TYPES: Record<string, string> = { int: "number", bool: "boolean" };
 
@@ -233,7 +269,8 @@ class ScreenWriter {
         const children = c.children as string[];
         if (c.layout !== "tabs") {
           const inner = children.flatMap((child) => this.component(child, `${pad}  `));
-          const props = { title: text(c.title), layout: text(c.layout) };
+          const uses = js(usesOf(this.screen.components, id));
+          const props = { title: text(c.title), layout: text(c.layout), uses };
           return element(this.use("Group"), props, inner, pad);
         }
         // Each child of tabs is a group with a title, which names the tab.
@@ -242,10 +279,13 @@ class ScreenWriter {
           const shown = { ...group, title: undefined };
           const writer = this.fork({ ...this.screen.components, [child]: shown });
           const inner = writer.component(child, `${pad}    `);
-          return element(this.use("Tab"), { title: js(group.title) }, inner, `${pad}  `);
+          const uses = js(usesOf(this.screen.components, child));
+          return element(this.use("Tab"), { title: js(group.title), uses }, inner, `${pad}  `);
         });
         return element(this.use("Tabs"), { name: js(id), title: text(c.title) }, tabs, pad);
       }
+      case "choice_set":
+        return element(this.use("ChoiceSet"), { set: js(c.choice_set) }, null, pad);
       case "text":
         return element(this.use("Text"), { text: js(c.text), tone: text(c.tone) }, null, pad);
       case "link": {
@@ -273,7 +313,9 @@ function screenFile(name: string, component: string, screen: Doc): string {
     writer.component(screen.root, "      "),
     "    ",
   );
-  const imports = [...writer.used, "Screen"].sort((a, b) => a.localeCompare(b));
+  const knows = body.some((line) => code(line).includes("known("));
+  const imports = [...writer.used, "Screen", ...(knows ? ["useKnown"] : [])];
+  imports.sort((a, b) => a.localeCompare(b));
   const params = Object.entries<Doc>(screen.params ?? {});
   const types = params.map(([param, def]) => `${key(param)}: ${PARAM_TYPES[def.type] ?? "string"}`);
   const uses = body.some((line) => code(line).includes("params."));
@@ -282,7 +324,7 @@ function screenFile(name: string, component: string, screen: Doc): string {
 
 /** The screen \`${name}\` of the interface. */
 export function ${component}(${props}) {
-  return (
+${knows ? "  const known = useKnown();\n" : ""}  return (
 ${body.join("\n")}
   );
 }
@@ -300,12 +342,15 @@ function appFile(ui: Doc, components: Map<string, string>): string {
     start: ui.start,
     navigation: ui.navigation,
     enums: ui.enums,
+    errors: ui.errors,
   };
   const screens = names.map((name) => {
+    const screen = ui.screens[name] as Doc;
     const params = Object.fromEntries(
-      Object.entries<Doc>(ui.screens[name].params ?? {}).map(([param, def]) => [param, def.type]),
+      Object.entries<Doc>(screen.params ?? {}).map(([param, def]) => [param, def.type]),
     );
-    return `  ${key(name)}: { component: ${components.get(name)}, params: ${js(params)} },`;
+    const uses = js(usesOf(screen.components, screen.root));
+    return `  ${key(name)}: { component: ${components.get(name)}, params: ${js(params)}, uses: ${uses} },`;
   });
   return `${HEADER}import type { VardClient } from "../client.ts";
 import { serviceMeta } from "../meta.ts";
@@ -321,7 +366,10 @@ ${imports.join("\n")}
 /** The parts of the interface that are not a screen. */
 export const ui: Interface = ${JSON.stringify(shared, null, 2)};
 
-/** Every screen, and the type of each of its params. */
+/**
+ * Every screen, with the type of each of its params, and the names of what is in it. By those the
+ * screen is open or closed, as the service answers.
+ */
 export const screens: Record<string, ScreenDef> = {
 ${screens.join("\n")}
 };
@@ -410,6 +458,20 @@ function withoutOption(doc: Doc, service: Doc): string[] {
   return [...found];
 }
 
+/**
+ * The screens of a document, and the application around them. It checks nothing: `generateUi` does
+ * that first. It also writes what version 0.3.0 of the format has and the installed one refuses:
+ * `choice_set`, `var`, `errors`, and a name or a label of several parts.
+ */
+export function writeScreens(doc: Doc): Record<string, string> {
+  const components = screenComponents(Object.keys(doc.screens));
+  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc, components) };
+  for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
+    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
+  }
+  return gen;
+}
+
 /** The files of gen/ui for an interface of a service. Both documents are checked first. */
 export function generateUi(
   ui: unknown,
@@ -419,11 +481,7 @@ export function generateUi(
   const checked = validate(ui, service);
   if (!checked.valid) throw new InvalidInterface(checked.errors);
   const doc = ui as Doc;
-  const components = screenComponents(Object.keys(doc.screens));
-  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc, components) };
-  for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
-    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
-  }
+  const gen = writeScreens(doc);
   for (const file of readdirSync(LIB).sort()) {
     const header = file.endsWith(".css") ? CSS_HEADER : HEADER;
     gen[`gen/ui/lib/${file}`] = header + readFileSync(new URL(file, LIB), "utf8");

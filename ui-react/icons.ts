@@ -8,6 +8,7 @@ export const ICONS = {
   close: "M18 6L6 18M6 6l12 12",
   delete: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5",
   download: "M12 3v12M7 10l5 5 5-5M4 21h16",
+  down: "M12 5v14M6 13l6 6 6-6",
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
   filter: "M3 5h18l-7 8v6l-4 2v-8z",
@@ -26,6 +27,7 @@ export const ICONS = {
   settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4",
   star: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z",
   time: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2",
+  up: "M12 19V5M6 11l6-6 6 6",
   upload: "M12 15V3M7 8l5-5 5 5M4 21h16",
   user: "M12 4a4 4 0 100 8 4 4 0 000-8zM4 21a8 8 0 0116 0",
   users:

@@ -12,18 +12,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BaseContext, BaseProvider, useBase } from "./base.tsx";
+import { BaseContext, BaseProvider, useBase, Ways } from "./base.tsx";
 import {
   address,
   at,
+  type CallerAnswer,
+  type Check,
   errorCode,
   errorText,
   type Format,
   type Go,
   keepsRows,
   type Loaded,
+  labelFields,
   newKey,
+  type Options,
   offered,
+  openScreens,
   type Page,
   pickLanguage,
   type Read,
@@ -37,8 +42,10 @@ import {
   type SoFar,
   type Text,
   type Uploaded,
+  type Uses,
   WAITING,
 } from "./core.ts";
+import { Rights } from "./rights.ts";
 import type { WordsByLanguage } from "./words.ts";
 
 /** What the components ask the service for. The client in gen/client.ts is one. */
@@ -55,21 +62,58 @@ export interface UiClient {
     request?: { idempotencyKey?: string },
   ): Promise<{ data: object; invalidates: string[] }>;
   options: {
-    list(set: string): Promise<{ items: { id: string; label: string; active: boolean }[] }>;
+    /** With `include_archived`, also the ones that are archived. Only who changes them may ask. */
+    list(set: string, body?: { include_archived?: boolean }): Promise<{ items: Option[] }>;
+    create?(set: string, body: NewOption): Promise<{ data: object }>;
+    update?(set: string, body: OptionChange): Promise<{ data: object }>;
   };
   files: {
     upload(command: string, input: string, file: File): Promise<Uploaded>;
     download(entity: string, id: string, field: string): Promise<Response>;
   };
+  /**
+   * What this caller can use, and a yes or no for each check: `POST /caller`. Without it, the
+   * screens show everything, and the service refuses what it refuses.
+   */
+  caller?(checks?: Check[]): Promise<CallerAnswer>;
+}
+
+/** An option of a choice set. */
+export interface Option {
+  id: string;
+  label: string;
+  active: boolean;
+  /** The name other systems know it by. */
+  key?: string;
+  color?: string | null;
+  sort_order?: number;
+}
+
+export interface NewOption {
+  key: string;
+  label: string;
+  color?: string | null;
+  sort_order?: number;
+}
+
+/** What is changed of an option: only what is here. */
+export interface OptionChange {
+  id: string;
+  label?: string;
+  color?: string | null;
+  sort_order?: number;
+  active?: boolean;
 }
 
 /** The parts of a vard-ui/1 document that are not a screen. */
 export interface Interface {
-  name: string;
+  name: Text;
   languages: string[];
   start: string;
   navigation?: { screen: string; label: Text; icon?: string }[];
   enums?: Record<string, Record<string, Text>>;
+  /** What the user reads when a command stops with an error code of its own. */
+  errors?: Record<string, Text>;
 }
 
 export interface ScreenDef {
@@ -77,6 +121,11 @@ export interface ScreenDef {
   component: (props: { params: any }) => ReactNode;
   /** The type of each param. */
   params: Record<string, string>;
+  /**
+   * What is in it, by name. The screen is closed when the service says that the caller can use
+   * none of it. Without this, it is always open.
+   */
+  uses?: Uses;
 }
 
 interface Shared extends Format {
@@ -110,6 +159,16 @@ interface Shared extends Format {
    */
   report(what: string, error: unknown, retry?: () => void): void;
   onSignIn?: () => void;
+  /** What the service answered about the caller, and about each check. */
+  rights: Rights;
+  /** The screens the caller can use, or `null` when nobody has said. */
+  open: ReadonlySet<string> | null;
+  /** The first screen: `start`, or the first one in the menu that can be used. */
+  home: string | null;
+  /** Whether a way has what it needs, and leads to a screen the caller can use. */
+  leads(to: Go | null | undefined): to is Go;
+  /** The text of the interface for an error code. */
+  ownError(code: string): string | undefined;
 }
 
 const Context = createContext<Shared | null>(null);
@@ -291,11 +350,21 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     },
     [client, notices],
   );
+  const ownError = useCallback(
+    (code: string) => {
+      const { errors } = ui;
+      return errors && Object.hasOwn(errors, code) ? t(errors[code]!) : undefined;
+    },
+    [ui, t],
+  );
   const report = useCallback(
     (what: string, error: unknown, retry?: () => void) => {
       if (using.current !== client) return;
       const code = errorCode(error);
-      const said = code === "VersionConflict" ? words.changedAway : errorText(error, words);
+      const said =
+        code === "VersionConflict"
+          ? words.changedAway
+          : errorText(error, words, undefined, ownError);
       notices.add({
         text: `${what}: ${said}`,
         tone: "error",
@@ -303,7 +372,7 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
         action: retry && code === null ? { label: words.tryAgain, onAction: retry } : undefined,
       });
     },
-    [client, notices, words],
+    [client, notices, words, ownError],
   );
   const mine = useMemo(
     () => ({
@@ -324,9 +393,31 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   );
   useEffect(() => () => trail.forget(), [client, trail]);
   const remembered = useCallback(() => trail.remembered(), [trail]);
+  // Another caller gets an answer of their own, and until it is there nothing is shown to them.
+  const rights = useMemo(() => new Rights(client.caller?.bind(client)), [client]);
+  useEffect(() => {
+    rights.start();
+    return () => rights.stop();
+  }, [rights]);
+  const lists = useSyncExternalStore(rights.subscribe, rights.lists, rights.lists);
+  const open = useMemo(
+    () => (rights.answer ? openScreens(screens, rights.answer) : null),
+    [rights, lists, screens],
+  );
+  const home = useMemo(() => {
+    const can = (screen: string) => !open || !Object.hasOwn(screens, screen) || open.has(screen);
+    if (can(ui.start)) return ui.start;
+    return (ui.navigation ?? []).find((item) => can(item.screen))?.screen ?? null;
+  }, [open, screens, ui]);
+  const leads = useCallback(
+    (to: Go | null | undefined): to is Go =>
+      offered(to) && (!open || !Object.hasOwn(screens, to.screen) || open.has(to.screen)),
+    [open, screens],
+  );
+  const first = home ?? ui.start;
   const here = useMemo(
-    () => readAddress(hash, screens) ?? { screen: ui.start },
-    [hash, screens, ui],
+    () => readAddress(hash, screens) ?? { screen: first },
+    [hash, screens, first],
   );
 
   const go = useCallback((to: Go) => {
@@ -335,8 +426,8 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
   // The first step is where the user came to the application: "back" never leaves it.
   const back = useCallback(() => {
     if (trail.now.step > 0) window.history.back();
-    else window.location.hash = address({ screen: ui.start });
-  }, [ui, trail]);
+    else window.location.hash = address({ screen: first });
+  }, [first, trail]);
 
   const listeners = useRef(new Map<string, Set<() => void>>());
   const subscribe = useCallback((view: string, listener: () => void) => {
@@ -389,6 +480,11 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
       announce,
       report,
       onSignIn,
+      rights,
+      open,
+      home,
+      leads,
+      ownError,
     };
   }, [
     client,
@@ -409,11 +505,20 @@ function Service(props: ProviderProps & { setLanguage(language: string): void })
     announce,
     report,
     onSignIn,
+    rights,
+    // The same rights with another answer: what reads them is shown again.
+    lists,
+    open,
+    home,
+    leads,
+    ownError,
   ]);
 
   return (
     <BaseContext.Provider value={mine}>
-      <Context.Provider value={shared}>{children}</Context.Provider>
+      <Ways.Provider value={leads}>
+        <Context.Provider value={shared}>{children}</Context.Provider>
+      </Ways.Provider>
     </BaseContext.Provider>
   );
 }
@@ -462,6 +567,8 @@ export interface Rows {
   /** The view is asked again. The rows shown are from the answer before. */
   asking: boolean;
   hasMore: boolean;
+  /** How many times the view has been answered from its start. */
+  round: number;
   loadingMore: boolean;
   /** The next page could not be read. The rows stay, and `more` tries again. */
   moreError: unknown;
@@ -487,9 +594,24 @@ export function useRows(
   skip = false,
   before: Reached | null = null,
 ): Rows {
-  const { client, subscribe } = useUi();
+  const { client, subscribe, rights } = useUi();
   const key = JSON.stringify(request);
-  const [loaded, setLoaded] = useState<Loaded>(WAITING);
+  // The rows are the ones of the caller who asked. To the next one, the view only waits.
+  const [held, setHeld] = useState({ client, loaded: WAITING, round: 0 });
+  const mine = held.client === client ? held : { client, loaded: WAITING, round: 0 };
+  const { loaded, round } = mine;
+  const setLoaded = useCallback(
+    (step: (now: Loaded) => Loaded, answered = false) =>
+      setHeld((now) => {
+        const own = now.client === client;
+        return {
+          client,
+          loaded: step(own ? now.loaded : WAITING),
+          round: (own ? now.round : 0) + (answered ? 1 : 0),
+        };
+      }),
+    [client],
+  );
   const [again, setAgain] = useState(0);
   // The request that may still answer: a new one, or leaving the screen, stops the one before.
   const run = useRef<AbortController | null>(null);
@@ -526,21 +648,23 @@ export function useRows(
         } while (cursor && rows.length < enough);
         shown.current = { client, view, key };
         wanted.current = rows.length;
-        setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }));
+        setLoaded((now) => rowsStep(now, { type: "answer", rows, cursor, total }), true);
       } catch (error) {
         const keep = isSame && keepsRows(error);
-        if (!signal.aborted) setLoaded((now) => rowsStep(now, { type: "failed", error, keep }));
+        if (signal.aborted) return;
+        setLoaded((now) => rowsStep(now, { type: "failed", error, keep }));
+        rights.refused(error);
       }
     };
     void start();
     return () => control.abort();
-  }, [client, view, key, skip, again]);
+  }, [client, view, key, skip, again, setLoaded, rights]);
 
   // The rows are out of date from now on, and not first when the request is on its way.
   const ask = useCallback(() => {
     if (!skip) setLoaded((now) => rowsStep(now, { type: "ask" }));
     setAgain((n) => n + 1);
-  }, [skip]);
+  }, [skip, setLoaded]);
   useEffect(() => subscribe(view, ask), [view, subscribe, ask]);
 
   const more = () => {
@@ -568,12 +692,30 @@ export function useRows(
     total: loaded.total,
     error: loaded.error,
     asking: loaded.asking,
+    round,
     hasMore: loaded.cursor !== null,
     loadingMore: loaded.loadingMore,
     moreError: loaded.moreError,
     more,
     retry: ask,
   };
+}
+
+/**
+ * How the view that a row is from is doing. While it is asked again, and after that failed, the row
+ * may be another one than the service has: a form waits with what it takes from it.
+ */
+export const Around = createContext<{
+  asking: boolean;
+  failed: boolean;
+  error?: unknown;
+  retry(): void;
+}>({ asking: false, failed: false, retry: () => {} });
+
+/** What a component inside the rows of a view is told about the view. */
+export function useAround({ asking, error, retry }: Pick<Rows, "asking" | "error" | "retry">) {
+  const failed = error !== null;
+  return useMemo(() => ({ asking, failed, error, retry }), [asking, failed, error, retry]);
 }
 
 // --- What a screen reads once -------------------------------------------------------------------
@@ -590,7 +732,7 @@ function useRead<T>(
   load: (before: unknown, version: number) => Promise<T>,
   view = "",
 ): Read<T> & { retry(): void } {
-  const { reads, subscribe, version } = useUi();
+  const { reads, subscribe, version, rights } = useUi();
   const [, changed] = useState(0);
   useEffect(
     () => (view ? subscribe(view, () => changed((n) => n + 1)) : undefined),
@@ -599,7 +741,14 @@ function useRead<T>(
   const count = view ? version(view) : 0;
   const latest = useRef(load);
   latest.current = load;
-  const run = (before: unknown) => latest.current(before, count);
+  const run = async (before: unknown) => {
+    try {
+      return await latest.current(before, count);
+    } catch (error) {
+      rights.refused(error);
+      throw error;
+    }
+  };
   useEffect(() => {
     if (key !== null) reads.need(key, run, count);
   }, [reads, key, count]);
@@ -612,19 +761,29 @@ function useRead<T>(
   return { ...read, retry: () => key !== null && reads.again(key, run) };
 }
 
-export interface Option {
-  id: string;
-  label: string;
-  active: boolean;
-}
+/** What the lists of options are asked again by, as a view is by its name. No view is called so. */
+const OPTIONS = "(options)";
 
-/** The options of a choice set that the caller may see. Without a set, nothing is asked. */
-export function useOptions(set: string | undefined): Read<Option[]> & { retry(): void } {
+/**
+ * The options of a choice set that the caller may see. Without a set, nothing is asked. With
+ * `archived`, also the ones that are archived.
+ */
+export function useOptions(
+  set: string | undefined,
+  archived = false,
+): Read<Option[]> & { retry(): void } {
   const { client } = useUi();
-  return useRead(set === undefined ? null : `options ${set}`, async () => {
-    const { items } = await client.options.list(set!);
-    return items;
-  });
+  const key = set === undefined ? null : `${archived ? "all " : ""}options ${set}`;
+  return useRead(
+    key,
+    async () => {
+      const { items } = archived
+        ? await client.options.list(set!, { include_archived: true })
+        : await client.options.list(set!);
+      return items;
+    },
+    OPTIONS,
+  );
 }
 
 /** The rows of a view that the user chooses from, as far as they are read. */
@@ -643,26 +802,30 @@ export interface RowsToChoose {
 /**
  * The rows of a view, for a list the user chooses from. The first ones are read at once, as many
  * as the view gives in one answer, and the rest when they are looked for: every row can be
- * reached, and nobody waits for all of them. Without a view, nothing is asked. `label` is the
- * field the user reads.
+ * reached, and nobody waits for all of them. Without a view, nothing is asked. `label` is what
+ * the user reads, and its first field is the order of the rows.
  */
 export function useRowsToChoose(
   view: string | undefined,
   params: object = {},
-  label = "",
+  label: Options["label"] = "",
 ): RowsToChoose {
-  const { client, meta } = useUi();
+  const { client, meta, rights } = useUi();
   const known = view !== undefined && Object.hasOwn(meta.views, view) ? meta.views[view] : null;
   // Not every row is read at once, so the service puts them in order when it can.
-  const sort = known?.sort_by?.includes(label) ? { sort_by: [{ field: label, dir: "asc" }] } : {};
+  const [first = ""] = labelFields(label);
+  const sort = known?.sort_by?.includes(first) ? { sort_by: [{ field: first, dir: "asc" }] } : {};
   const body = JSON.stringify({ params, ...sort, limit: known?.max_limit ?? 100 });
   const key = view === undefined ? null : `view ${view} ${body}`;
-  const load = (before: unknown, version: number) =>
-    readOn(
+  const load = async (before: unknown, version: number) => {
+    const read = await readOn(
       (cursor) => client.view(view!, { ...JSON.parse(body), ...(cursor ? { cursor } : {}) }),
       before as SoFar | null,
       version,
     );
+    rights.refused(read.error);
+    return read;
+  };
   const read = useRead<SoFar>(key, load, view);
   const { data, loading, retry } = read;
   const error = data?.error ?? read.error;
@@ -738,7 +901,7 @@ export function useCommand(
   /** The command went well and the user stays. Not `here`: someone else is signed in by now. */
   onStay?: (here: boolean) => void,
 ): Running {
-  const { client, meta, here, go, back, refresh, announce, report, words } = useUi();
+  const { client, meta, here, go, back, refresh, announce, report, words, rights, leads } = useUi();
   const place = useRef(here);
   place.current = here;
   const [busy, setBusy] = useTheirs(false);
@@ -756,8 +919,8 @@ export function useCommand(
   );
   // A command that answers after its screen was left does not move the user.
   const shown = useShown();
-  const then = useRef({ after, onStay });
-  then.current = { after, onStay };
+  const then = useRef({ after, onStay, leads });
+  then.current = { after, onStay, leads };
   // Who is signed in now, and who sent the last request from here.
   const using = useRef(client);
   using.current = client;
@@ -770,6 +933,7 @@ export function useCommand(
     setError(null);
     try {
       const result = await request;
+      rights.again();
       refresh(result.invalidates);
       announce(`${words.done}: ${name}`);
       if (!shown.current) return true;
@@ -778,17 +942,20 @@ export function useCommand(
         if (asked.current === client) then.current.onStay?.(false);
         return true;
       }
-      const { after, onStay } = then.current;
+      const { after, onStay, leads } = then.current;
       if (after === "back") back();
       else if (after === "stay") onStay?.(true);
       else {
         const to = after(result.data as Row);
-        // A way to the screen the user is at is no way: they stay, and what was sent is done with.
-        if (offered(to) && address(to) !== address(place.current)) go(to);
+        // A way to the screen the user is at, or to one they cannot use, is no way: they stay, and
+        // what was sent is done with.
+        if (leads(to) && address(to) !== address(place.current)) go(to);
         else onStay?.(true);
       }
       return true;
     } catch (failure) {
+      // An answer that refuses is an answer too: what can be done now may be something else.
+      if (errorCode(failure) !== null) rights.again();
       if (shown.current) {
         setError(failure ?? new Error("failed"));
         // What went well before is not what the user reads now.
@@ -809,9 +976,3 @@ export function useCommand(
     clear: () => setError(null),
   };
 }
-
-/** The id of a row as a key for React, and the place in the list when it has none. */
-export const rowKey = (row: Row, index: number) => {
-  const id = at(row, "id");
-  return typeof id === "string" || typeof id === "number" ? `id ${id}` : `at ${index}`;
-};

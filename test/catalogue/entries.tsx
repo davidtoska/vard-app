@@ -6,11 +6,17 @@ import {
   AccordionItem,
   Action,
   Alert,
+  at,
   Badge,
   Button,
   ButtonGroup,
+  Can,
   Card,
+  ChoiceSet,
+  ColorField,
   ConfirmDialog,
+  DataTable,
+  DescriptionList,
   Detail,
   Dialog,
   Divider,
@@ -26,20 +32,29 @@ import {
   Menu,
   MenuButton,
   type MenuEntry,
+  MultiSelect,
+  OptionBadge,
   Popover,
   Progress,
   Screen,
   Skeleton,
   Spinner,
+  Stat,
+  StatGroup,
   Tab,
   Tabs,
+  TagInput,
   Text,
   Tooltip,
   UiBase,
+  useCaller,
+  useCan,
+  useKnown,
   useNotify,
   VardUi,
 } from "../../ui-react/components.tsx";
-import { kinds, madeUpClient, meta, ui } from "./service.ts";
+import { Provider, useUi } from "../../ui-react/context.tsx";
+import { kinds, madeUpClient, meta, ui, type Who } from "./service.ts";
 
 export interface Entry {
   /** The name in the address. */
@@ -210,6 +225,222 @@ const ownScreens = {
 const client = madeUpClient();
 const navigation = [{ screen: "home", label: { en: "Tasks", nb: "Oppgaver" }, icon: "list" }];
 const ownNavigation = [{ screen: "numbers", label: { en: "Numbers", nb: "Tall" } }];
+
+// --- Who is asking ------------------------------------------------------------------------------
+
+const WHO = {
+  leader: { en: "A leader", nb: "En leder" },
+  worker: { en: "A worker", nb: "En medarbeider" },
+  guest: { en: "Nobody is signed in", nb: "Ingen er logget inn" },
+  waiting: { en: "A slow answer", nb: "Et tregt svar" },
+  failed: { en: "No answer", nb: "Ikke noe svar" },
+};
+const clients = Object.fromEntries(
+  (Object.keys(WHO) as Who[]).map((who) => [who, madeUpClient(undefined, who)]),
+) as Record<Who, ReturnType<typeof madeUpClient>>;
+
+/** The components as one of them sees them. */
+function As({ who, children }: { who: Who; children: ReactNode }) {
+  const { language } = useUi();
+  return (
+    <Provider client={clients[who]} meta={meta} ui={ui} screens={{}} language={language}>
+      <Text text={WHO[who]} tone="muted" />
+      {children}
+    </Provider>
+  );
+}
+const asEach = (node: ReactNode) =>
+  Object.fromEntries(
+    (Object.keys(WHO) as Who[]).map((who) => [
+      WHO[who].en.toLowerCase(),
+      <As key={who} who={who}>
+        {node}
+      </As>,
+    ]),
+  );
+
+const workColumns = [
+  { field: "title" },
+  { field: "area_id", label: { en: "Area", nb: "Område" } },
+  { field: "tags" },
+  { field: "hours" },
+  { field: "cost" },
+];
+const workActions = (row: object) => (
+  <>
+    <Action
+      command="work.approve"
+      label={{ en: "Approve", nb: "Godkjenn" }}
+      icon="check"
+      values={{ work_id: at(row, "id") }}
+    />
+    <Action
+      command="work.delete"
+      label={DELETE}
+      icon="delete"
+      emphasis="danger"
+      values={{ work_id: at(row, "id") }}
+    />
+  </>
+);
+const work = (
+  <Screen title={{ en: "The work", nb: "Arbeidet" }}>
+    <Group>
+      <Tabs>
+        <Tab title={{ en: "Work", nb: "Arbeid" }} uses={{ views: ["work.list"] }}>
+          <List name="work" view="work.list" columns={workColumns} rowActions={workActions} />
+        </Tab>
+        <Tab title={{ en: "Areas", nb: "Områder" }} uses={{ choice_sets: ["area"] }}>
+          <ChoiceSet set="area" />
+        </Tab>
+      </Tabs>
+      <Form
+        command="work.save"
+        title={{ en: "New work", nb: "Nytt arbeid" }}
+        fields={[{ input: "title" }, { input: "tags" }]}
+      />
+      <Link label={{ en: "The report", nb: "Rapporten" }} icon="list" to={{ screen: "report" }} />
+    </Group>
+  </Screen>
+);
+const report = (
+  <Screen title={{ en: "The report", nb: "Rapporten" }}>
+    <DataTable
+      view="work.by_area"
+      columns={[{ field: "area" }, { field: "status" }, { field: "count" }, { field: "hours" }]}
+    />
+  </Screen>
+);
+const workScreens = {
+  work: {
+    component: () => work,
+    params: {},
+    uses: { views: ["work.list"], commands: ["work.save"], choice_sets: ["area"] },
+  },
+  report: { component: () => report, params: {}, uses: { views: ["work.by_area"] } },
+};
+/** A whole application, as one of them sees it. */
+function AppAs({ who }: { who: Who }) {
+  const { language } = useUi();
+  return (
+    <VardUi
+      client={clients[who]}
+      meta={meta}
+      ui={workUi}
+      screens={workScreens}
+      onSignIn={nothing}
+      language={language}
+    />
+  );
+}
+const workUi = {
+  ...ui,
+  start: "work",
+  navigation: [
+    { screen: "work", label: { en: "Work", nb: "Arbeid" }, icon: "list" },
+    { screen: "report", label: { en: "Report", nb: "Rapport" }, icon: "money" },
+  ],
+};
+
+function CallerShown() {
+  const caller = useCaller();
+  const known = useKnown();
+  const can = useCan("work.approve", { work_id: "w2" });
+  return (
+    <DescriptionList
+      row={{
+        state: caller.state,
+        id: known("actor.id"),
+        today: known("request.today"),
+        commands: caller.commands,
+        approve: can,
+      }}
+      fields={[
+        { field: "state", label: { en: "The answer", nb: "Svaret" } },
+        { field: "id", label: { en: "Who", nb: "Hvem" } },
+        { field: "today", label: { en: "Today at the service", nb: "I dag hos tjenesten" } },
+        { field: "commands", label: { en: "Can do", nb: "Kan gjøre" } },
+        { field: "approve", label: { en: "Can approve the roof", nb: "Kan godkjenne taket" } },
+      ]}
+      types={{ today: "date", commands: { type: "string", array: true }, approve: "bool" }}
+    />
+  );
+}
+
+// --- Tables and lists of values ------------------------------------------------------------------
+
+const money = { type: "decimal", scale: 2 };
+const invoices = Array.from({ length: 12 }, (_, n) => ({
+  number: `2027-${n + 1}`,
+  to: n === 1 ? LONG.en : `Customer ${n + 1}`,
+  sent: `2027-01-${String(n + 10)}`,
+  amount: `${n + 1}250.50`,
+  paid: n % 3 === 0,
+}));
+const invoiceColumns = [
+  { field: "number", label: { en: "Invoice", nb: "Faktura" } },
+  { field: "to", label: { en: "To", nb: "Til" } },
+  { field: "sent", label: { en: "Sent", nb: "Sendt" }, type: "date" },
+  { field: "amount", label: { en: "Amount", nb: "Beløp" }, type: money },
+  {
+    field: "paid",
+    label: { en: "Paid", nb: "Betalt" },
+    type: "bool",
+    cell: (row: { paid: boolean }) =>
+      row.paid ? (
+        <Badge text={{ en: "Paid", nb: "Betalt" }} tone="success" />
+      ) : (
+        <Badge text={{ en: "Waiting", nb: "Venter" }} tone="warning" />
+      ),
+  },
+];
+const INVOICES = { en: "Invoices this month", nb: "Fakturaer denne måneden" };
+const byNumber = (row: { number: string }) => row.number;
+
+function Tags(props: { first?: string[]; errors?: string[]; disabled?: boolean }) {
+  const [value, setValue] = useState(props.first ?? []);
+  return (
+    <TagInput
+      label={{ en: "Words", nb: "Ord" }}
+      help={{ en: "Up to 20 letters each.", nb: "Opptil 20 bokstaver hver." }}
+      value={value}
+      onChange={setValue}
+      maxLength={20}
+      max={6}
+      errors={props.errors}
+      disabled={props.disabled}
+    />
+  );
+}
+function Chosen(props: { first?: string[]; disabled?: boolean }) {
+  const [value, setValue] = useState(props.first ?? []);
+  return (
+    <MultiSelect
+      label={{ en: "Areas", nb: "Områder" }}
+      choices={[
+        { value: "garden", label: { en: "Garden", nb: "Hage" }, color: "#32944a" },
+        { value: "house", label: { en: "House", nb: "Hus" }, color: "#cf630f" },
+        { value: "barn", label: { en: "Barn", nb: "Låve" } },
+        { value: "long", label: LONG, color: "#4881db" },
+      ]}
+      value={value}
+      onChange={setValue}
+      max={3}
+      disabled={props.disabled}
+    />
+  );
+}
+function Colour({ first = null, errors }: { first?: string | null; errors?: string[] }) {
+  const [value, setValue] = useState(first);
+  return (
+    <ColorField
+      label={{ en: "Colour", nb: "Farge" }}
+      value={value}
+      onChange={setValue}
+      errors={errors}
+    />
+  );
+}
 
 export const entries: Entry[] = [
   {
@@ -794,6 +1025,224 @@ export const entries: Entry[] = [
     states: {
       normal: <Link label={{ en: "Home", nb: "Hjem" }} icon="home" to={{ screen: "home" }} />,
       "long text": <Link label={LONG} to={{ screen: "home" }} />,
+    },
+  },
+  {
+    name: "rights",
+    of: [],
+    states: Object.fromEntries(
+      (Object.keys(WHO) as Who[]).map((who) => [
+        WHO[who].en.toLowerCase(),
+        <AppAs key={who} who={who} />,
+      ]),
+    ),
+  },
+  {
+    name: "caller",
+    of: ["useCaller", "useCan", "useKnown"],
+    states: { ...asEach(<CallerShown />), "a service that is not asked": <CallerShown /> },
+  },
+  {
+    name: "can",
+    of: ["Can"],
+    states: asEach(
+      <Can
+        command="work.approve"
+        input={{ work_id: "w2" }}
+        otherwise={<Text text={{ en: "You cannot approve it.", nb: "Du kan ikke godkjenne." }} />}
+      >
+        <Button label={{ en: "Approve", nb: "Godkjenn" }} />
+      </Can>,
+    ),
+  },
+  {
+    name: "data-table",
+    of: ["DataTable"],
+    states: {
+      "over a view, with a total that is not of the same rows": (
+        <DataTable
+          view="work.list"
+          params={{}}
+          caption={{ en: "The work", nb: "Arbeidet" }}
+          columns={workColumns}
+          rowActions={workActions}
+          totals={{ view: "work.total", followsFilters: false }}
+        />
+      ),
+      "groups with their sums": (
+        <DataTable
+          view="work.by_area"
+          caption={{ en: "By area", nb: "Etter område" }}
+          columns={["area", "status", "count", "hours", "cost"].map((field) => ({ field }))}
+          totals={{ view: "work.total", followsFilters: true }}
+        />
+      ),
+      "over rows of the page": (
+        <DataTable
+          caption={INVOICES}
+          columns={invoiceColumns}
+          rows={invoices}
+          rowKey={byNumber}
+          totals={{ values: { amount: "1234567890123456789012.50" }, followsFilters: true }}
+        />
+      ),
+      "the head and the first column stay": (
+        <div style={{ "--vui-table-height": "16rem" } as object}>
+          <DataTable
+            caption={INVOICES}
+            columns={invoiceColumns}
+            rows={invoices}
+            rowKey={byNumber}
+            stickyHead
+            stickyColumn
+            density="compact"
+          />
+        </div>
+      ),
+      cards: (
+        <DataTable
+          caption={INVOICES}
+          columns={invoiceColumns}
+          rows={invoices.slice(0, 3)}
+          rowKey={byNumber}
+          layout="cards"
+          totals={{ values: { amount: "6751.50", paid: undefined }, followsFilters: false }}
+        />
+      ),
+      busy: <DataTable caption={INVOICES} columns={invoiceColumns} rows={null} />,
+      empty: (
+        <DataTable
+          caption={INVOICES}
+          columns={invoiceColumns}
+          rows={[]}
+          empty={{ en: "No invoices yet.", nb: "Ingen fakturaer ennå." }}
+        />
+      ),
+      error: (
+        <DataTable
+          caption={INVOICES}
+          columns={invoiceColumns}
+          rows={null}
+          error={new TypeError("fetch failed")}
+          onRetry={nothing}
+        />
+      ),
+    },
+  },
+  {
+    name: "stat",
+    of: ["Stat", "StatGroup"],
+    states: {
+      "beside each other": (
+        <StatGroup label={{ en: "This year", nb: "I år" }}>
+          <Stat label={{ en: "Hours", nb: "Timer" }} view="work.total" field="hours" />
+          <Stat label={{ en: "Cost", nb: "Kostnad" }} view="work.total" field="cost" />
+          <Stat
+            label={{ en: "Customers", nb: "Kunder" }}
+            value={12}
+            type="int"
+            note={<Text text={{ en: "Three are new", nb: "Tre er nye" }} tone="muted" />}
+          />
+          <Stat label={{ en: "Wages", nb: "Lønn" }} value={undefined} />
+          <Stat label={LONG} value={null} />
+        </StatGroup>
+      ),
+      alone: <Stat label={{ en: "Hours", nb: "Timer" }} value={12} type="int" />,
+      busy: <Stat label={{ en: "Hours", nb: "Timer" }} view="task.waiting" field="hours" />,
+      error: <Stat label={{ en: "Hours", nb: "Timer" }} view="task.failed" field="hours" />,
+    },
+  },
+  {
+    name: "description-list",
+    of: ["DescriptionList"],
+    states: {
+      normal: (
+        <Card>
+          <DescriptionList
+            row={{ name: "Ada", born: "1815-12-10", fee: "1250.5", tags: ["a", "b"], city: null }}
+            fields={["name", "born", "fee", "tags", "city"].map((field) => ({ field }))}
+            types={{ born: "date", fee: money, tags: { type: "string", array: true } }}
+          />
+        </Card>
+      ),
+      "long text": <DescriptionList row={{ name: LONG.en }} fields={[{ field: "name" }]} />,
+    },
+  },
+  {
+    name: "choice-set",
+    of: ["ChoiceSet"],
+    states: {
+      normal: <ChoiceSet set="area" />,
+      "with a table that shows the options": (
+        <>
+          <ChoiceSet set="area" />
+          <br />
+          <List view="work.list" columns={workColumns} />
+        </>
+      ),
+      busy: <ChoiceSet set="waiting" />,
+      empty: <ChoiceSet set="none" />,
+      error: <ChoiceSet set="failed" />,
+    },
+  },
+  {
+    name: "color-field",
+    of: ["ColorField"],
+    states: {
+      empty: <Colour />,
+      "a ready one": <Colour first="#4881db" />,
+      "one of their own": <Colour first="#804020" />,
+      "a stored value that is no colour": <Colour first="red;background:url(x)" />,
+      error: <Colour first="#4881db" errors={["Somebody else has this colour."]} />,
+    },
+  },
+  {
+    name: "option-badge",
+    of: ["OptionBadge"],
+    states: {
+      normal: (
+        <>
+          <OptionBadge label={{ en: "Garden", nb: "Hage" }} color="#32944a" />{" "}
+          <OptionBadge label="Dark" color="#000000" /> <OptionBadge label="Light" color="#ffffff" />{" "}
+          <OptionBadge label={{ en: "No colour", nb: "Ingen farge" }} />{" "}
+          <OptionBadge label="<b>No markup</b>" color="red;background:url(x)" />
+        </>
+      ),
+      "long text": <OptionBadge label={LONG} color="#4881db" />,
+    },
+  },
+  {
+    name: "tag-input",
+    of: ["TagInput"],
+    states: {
+      empty: <Tags />,
+      "the same value twice": <Tags first={["red", "blue", "red"]} />,
+      full: <Tags first={["a", "b", "c", "d", "e", "f"]} />,
+      "long text": <Tags first={[LONG.en, "short"]} />,
+      error: <Tags first={["red"]} errors={["There must be two."]} />,
+      disabled: <Tags first={["red", "blue"]} disabled />,
+      "in a form": (
+        <Form
+          command="work.save"
+          fields={[
+            { input: "title" },
+            { input: "tags", initial: ["outside", "summer"] },
+            { input: "points" },
+            { input: "area_ids" },
+          ]}
+        />
+      ),
+    },
+  },
+  {
+    name: "multi-select",
+    of: ["MultiSelect"],
+    states: {
+      empty: <Chosen />,
+      chosen: <Chosen first={["house", "garden"]} />,
+      full: <Chosen first={["house", "garden", "barn"]} />,
+      "long text": <Chosen first={["long"]} />,
+      disabled: <Chosen first={["house"]} disabled />,
     },
   },
   {

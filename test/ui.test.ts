@@ -10,7 +10,7 @@ import { RESERVED_ERROR_CODES } from "vard-format";
 import { createServer } from "vite";
 import { outOfDate, writeApp } from "../src/cli.ts";
 import { generate } from "../src/generate.ts";
-import { generateUi, InvalidInterface } from "../src/ui.ts";
+import { generateUi, InvalidInterface, usesOf, writeScreens } from "../src/ui.ts";
 import type { UiClient } from "../ui-react/context.tsx";
 import {
   address,
@@ -259,14 +259,14 @@ test("a list nobody touched is left out, and only a list the user emptied is sen
   assert.deepEqual(commandBody(inputs, {}, { tags: [""], parts: ["a"] }, none).body, {
     parts: ["a"],
   });
-  // The list had values, and the user took them away: that is what is sent.
+  // The list had values, and the user took them away: that is what is sent, and never `null`.
   const had = {
     tags: firstOf(inputs.tags, { initial: ["a", "b"] }),
     codes: firstOf(inputs.codes, { initial: ["x"] }),
   };
   assert.deepEqual(commandBody(inputs, {}, { tags: [], codes: [] }, had).body, {
     tags: [],
-    codes: null,
+    codes: [],
   });
   assert.deepEqual(commandBody(inputs, {}, { tags: ["b"], codes: ["x"] }, had).body, {
     tags: ["b"],
@@ -458,6 +458,93 @@ test("the screens of a document with every key compile in a new app", () => {
   const out = mkdtempSync(join(root, "test/.ui-app-"));
   try {
     writeApp(out, generate(baseService, { scaffold: true, ui: base }));
+    const tsc = spawnSync(
+      process.execPath,
+      [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
+      { encoding: "utf8" },
+    );
+    assert.equal(tsc.status, 0, tsc.stdout);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+// --- Version 0.3.0 of the format, which the installed one refuses ---------------------------------
+
+/** The document of the standard, with what the next version adds. */
+function next() {
+  const doc = structuredClone(base);
+  doc.interface.name = { en: "Tasks", nb: "Oppgaver" };
+  doc.errors = { ProjectArchived: { en: "It is archived.", nb: "Det er arkivert." } };
+  const { components } = doc.screens.overview;
+  components.labels = { type: "choice_set", choice_set: "label" };
+  components.mine = {
+    type: "list",
+    view: "task.list",
+    params: { assignee_id: { var: "actor.id" } },
+    columns: [{ field: "title" }],
+    filters: [
+      {
+        param: "project_id",
+        options: { view: "project.list", value: "id", label: ["name", "code"] },
+      },
+    ],
+  };
+  components.more = { type: "group", title: "More", children: ["labels", "mine"] };
+  const { root: before } = doc.screens.overview;
+  components.around = { type: "group", children: [before, "more"] };
+  doc.screens.overview.root = "around";
+  return doc;
+}
+
+test("what a screen uses is named, also in its groups, and not what belongs to its rows", () => {
+  const components = {
+    root: { type: "group", children: ["list", "inner", "words"] },
+    inner: { type: "group", children: ["form", "set", "way", "again"] },
+    list: { type: "list", view: "b.list", row_actions: ["row", "off"] },
+    again: { type: "detail", view: "a.get", actions: ["row"] },
+    form: { type: "form", command: "a.create" },
+    set: { type: "choice_set", choice_set: "label" },
+    way: { type: "link", to: { screen: "home" } },
+    row: { type: "action", command: "a.delete" },
+    off: { type: "link", to: { screen: "other" } },
+    words: { type: "text", text: "x" },
+  };
+  assert.deepEqual(usesOf(components, "root"), {
+    views: ["a.get", "b.list"],
+    commands: ["a.create"],
+    choice_sets: ["label"],
+    links: ["home"],
+  });
+  assert.deepEqual(usesOf(components, "words"), {});
+  const app = generateUi(ui, service).gen["gen/ui/app.tsx"]!;
+  assert.match(app, /projects: \{ component: ProjectsScreen, params: \{\}, uses: \{"views":/);
+});
+
+test("the keys of the next version are written as the components take them", () => {
+  const gen = writeScreens(next());
+  const app = gen["gen/ui/app.tsx"]!;
+  assert.match(app, /"name": \{\s+"en": "Tasks"/);
+  assert.match(app, /"errors": \{\s+"ProjectArchived": \{/);
+  assert.match(app, /"choice_sets":\["label"\]/);
+  const screen = gen["gen/ui/screens/overview.tsx"]!;
+  assert.match(screen, /<ChoiceSet\s+set=\{"label"\}\s+\/>/);
+  assert.match(screen, /const known = useKnown\(\);\n {2}return \(/);
+  assert.match(screen, /params=\{\{ assignee_id: known\("actor\.id"\) \}\}/);
+  assert.match(screen, /label: \["name","code"\]/);
+  assert.match(screen, /import \{ .*ChoiceSet.*useKnown.* \} from/);
+  assert.match(screen, /uses=\{\{"views":\["task\.list"\],"choice_sets":\["label"\]\}\}/);
+  // A screen that reads nothing of the kind has no use of it.
+  assert.doesNotMatch(gen["gen/ui/screens/projects.tsx"]!, /useKnown/);
+  // Until the format has them, a document with them is refused, and never half shown.
+  assert.throws(() => generateUi(next(), baseService), InvalidInterface);
+});
+
+test("the screens with the keys of the next version compile", () => {
+  const out = mkdtempSync(join(root, "test/.ui-next-"));
+  try {
+    const app = generate(baseService, { scaffold: true, ui: base });
+    writeApp(out, { ...app, gen: { ...app.gen, ...writeScreens(next()) } });
     const tsc = spawnSync(
       process.execPath,
       [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
@@ -1942,16 +2029,19 @@ test("a list of values has one label for all of its fields, and each value keeps
   const group = one(host, '[role="group"]');
   const label = dom.document.getElementById(group.getAttribute("aria-labelledby") ?? "");
   assert.equal(textOf(label), "Tags");
+  const field = one(group, "input");
+  assert.equal(field.getAttribute("aria-labelledby"), label!.id);
   for (const value of ["a", "b", "c"]) {
+    await write(field, value);
     await press(group, "Add");
-    await write(all(group, "input").at(-1)!, value);
+    same(dom.document.activeElement, field);
   }
-  const [first, , third] = all(group, "input");
-  assert.equal(first!.getAttribute("aria-labelledby"), label!.id);
-  // The one in the middle is removed: the others are the fields they were.
+  const values = () => all(group, "li").map(textOf);
+  assert.deepEqual(values(), ["a", "b", "c"]);
+  // The one in the middle is removed: the others keep their places.
   await act(async () => all(group, "button")[1]!.click());
-  const left = all(group, "input");
-  assert.ok(left.length === 2 && left[0] === first && left[1] === third);
+  assert.deepEqual(values(), ["a", "c"]);
+  same(one(group, "input"), field);
   await write(fieldOf(host, "Title"), "T");
   await submit(host);
   assert.deepEqual(api.calls.command[0]!.input.tags, ["a", "c"]);
@@ -2349,11 +2439,13 @@ test("a form leaves out a list the user never touched, and sends one the user em
   // A value that was added and taken away again is the same as never touching the list.
   const group = one(host, '[role="group"]');
   await write(fieldOf(host, "Title"), "U");
+  await write(one(group, "input"), "a");
   await press(group, "Add");
-  // The keyboard is at the value that was added, and is not lost when it is removed.
+  // The keyboard is where the next value is written, also when the one that was added is removed.
   same(dom.document.activeElement, one(group, "input"));
-  await press(group, "Remove");
-  same(dom.document.activeElement, buttonOf(group, "Add"));
+  await act(async () => one(group, '[aria-label="Remove: a"]').click());
+  same(dom.document.activeElement, one(group, "input"));
+  assert.equal(all(group, "li").length, 0);
   await submit(host);
   assert.deepEqual(api.calls.command[1]!.input, { project_id: "p1", title: "U" });
   await close();
@@ -2364,10 +2456,10 @@ test("a form leaves out a list the user never touched, and sends one the user em
   // Each button says which value it removes.
   assert.deepEqual(
     all(rows, "button").map((b) => b.getAttribute("aria-label")),
-    ["Remove: 1", "Remove: 2", null],
+    ["Remove: a", "Remove: b", null],
   );
-  await press(rows, "Remove");
-  await press(rows, "Remove");
+  await act(async () => one(rows, '[aria-label="Remove: a"]').click());
+  await act(async () => one(rows, '[aria-label="Remove: b"]').click());
   await submit(had.host);
   assert.deepEqual(api.calls.command[2]!.input, { project_id: "p1", tags: [] });
   await had.close();
@@ -2544,8 +2636,8 @@ test("a date that may be empty can be emptied with a button, and a file above th
 test("a list says where the user is, can be ordered by a column, and a row opens wherever it is clicked", async () => {
   const first = later();
   const rows = [
-    { id: "1", title: "A", status: "todo" },
-    { id: "2", title: null, status: "done" },
+    { id: "1", title: "A", status: "todo", label_id: null },
+    { id: "2", title: null, status: "done", label_id: null },
   ];
   const api = fakeService({
     view: (_name, body) =>
@@ -4551,16 +4643,20 @@ test("a field the caller may not read is not said to be empty", async () => {
     api.client,
   );
   const hidden = "Not shown to you";
+  // A column that every row lacks is gone, with its label. In a row that lacks it, it says so.
+  assert.deepEqual(all(host, "th").map(textOf), ["Name↕", "Owner name"]);
   assert.deepEqual(cells(host), [
-    ["Saw", hidden, hidden],
-    ["Axe", hidden, NONE],
+    ["Saw", hidden],
+    ["Axe", NONE],
   ]);
-  assert.deepEqual(all(host, "dd").map(textOf), ["Saw", hidden, hidden]);
+  // A detail leaves the field out with its label: it does not say that there is a price.
+  assert.deepEqual(all(host, "dt").map(textOf), ["Name"]);
+  assert.deepEqual(all(host, "dd").map(textOf), ["Saw"]);
   assert.equal(textOf(one(host, ".vui-related")), hidden);
   // Rows are not ordered by what the caller may not read.
   assert.deepEqual(
     all(host, "th").map((head) => head.querySelector("button") !== null),
-    [true, false, false],
+    [true, false],
   );
   await close();
 });

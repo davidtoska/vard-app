@@ -23,6 +23,8 @@ export interface FieldMeta {
     min?: number | string;
     max?: number | string;
     pattern?: string;
+    /** The most values a list can have. Without it, that is 1000. */
+    max_items?: number;
   };
   choice_set?: string;
   file?: { accept: string[]; max_bytes: number };
@@ -33,6 +35,8 @@ export interface IncludeMeta {
   entity?: string;
   fields: Record<string, FieldMeta>;
   include?: Record<string, IncludeMeta>;
+  /** The fields that are totals. With no other fields, the relation is one object and no rows. */
+  totals?: string[];
 }
 
 export interface ViewMeta {
@@ -40,6 +44,8 @@ export interface ViewMeta {
   params: Record<string, FieldMeta>;
   fields: Record<string, FieldMeta>;
   include?: Record<string, IncludeMeta>;
+  /** The fields that are totals. Each row is then a group: the rows with the same other fields. */
+  totals?: string[];
   /** The fields the view can be ordered by. */
   sort_by?: string[];
   /** Whether the view can say how many rows there are in all. */
@@ -55,6 +61,8 @@ export interface CommandMeta {
 
 /** The part of gen/meta.ts that the components read. It holds names and types, and no rules. */
 export interface ServiceMeta {
+  /** The time zone decides which day it is. */
+  service?: { name?: string; time_zone?: string };
   types: Record<string, { values: string[] }>;
   views: Record<string, ViewMeta>;
   commands: Record<string, CommandMeta>;
@@ -108,6 +116,28 @@ export function at(row: unknown, path: string): unknown {
   return value;
 }
 
+/** Whether an include is only totals: the row then has one object, such as `hikes.count`. */
+const isOneTotal = (inner: IncludeMeta): boolean =>
+  inner.totals !== undefined &&
+  inner.totals.length > 0 &&
+  Object.keys(inner.fields).every((name) => inner.totals!.includes(name));
+
+/** The fields that make a row of a view with totals a group, or `null` when its rows are rows. */
+export function groupFields(view: Pick<ViewMeta, "fields" | "totals"> | undefined) {
+  if (!view?.totals?.length) return null;
+  return Object.keys(view.fields).filter((name) => !view.totals!.includes(name));
+}
+
+/**
+ * What tells a row from the others: its `id`, or for a group all the fields it is grouped by. A
+ * row with neither has only its place in the list.
+ */
+export function rowKey(row: unknown, index: number, groups: readonly string[] | null = null) {
+  if (groups) return `group ${JSON.stringify(groups.map((name) => at(row, name) ?? null))}`;
+  const id = at(row, "id");
+  return typeof id === "string" || typeof id === "number" ? `id ${id}` : `at ${index}`;
+}
+
 /** What the field at a path in a row of the view is, and the entity that has it. */
 export function viewField(
   view: ViewMeta | undefined,
@@ -119,7 +149,7 @@ export function viewField(
     view ?? { fields: {} };
   for (const part of parts) {
     const inner = node.include?.[part];
-    if (!inner || inner.kind === "many") return undefined;
+    if (!inner || (inner.kind === "many" && !isOneTotal(inner))) return undefined;
     node = inner;
   }
   const field = node.fields[last];
@@ -130,8 +160,9 @@ export function viewField(
 export function relationMeta(view: ViewMeta | undefined, relation: string): ViewMeta | undefined {
   if (!view?.include || !Object.hasOwn(view.include, relation)) return undefined;
   const inner = view.include[relation]!;
-  if (inner.kind !== "many") return undefined;
-  return { entity: inner.entity ?? "", params: {}, fields: inner.fields, include: inner.include };
+  if (inner.kind !== "many" || isOneTotal(inner)) return undefined;
+  const { entity = "", fields, include, totals } = inner;
+  return { entity, params: {}, fields, include, totals };
 }
 
 /** Whether a value is shown as nothing: `null`, an empty text and an empty list. */
@@ -159,6 +190,10 @@ export function broughtLabel(row: unknown, path: string): string | null {
   const label = at(row, `${path.slice(0, -3)}.label`);
   return typeof label === "string" ? label : null;
 }
+
+/** The colour of an option that the view brought along, as it is stored. */
+export const broughtColor = (row: unknown, path: string): unknown =>
+  path.endsWith("_id") ? at(row, `${path.slice(0, -3)}.color`) : undefined;
 
 /**
  * The label of the option of a field with a choice set: the one the view brought along, or the
@@ -405,6 +440,10 @@ export type Mistake =
   | "notEmail"
   /** A number with a sign between the thousands, or with one that may be that. */
   | "grouped"
+  /** Another row has the value, and only one can. */
+  | "taken"
+  /** What the value refers to is not there. */
+  | "gone"
   /** The caller may not read the value there is, so the form cannot know what to send. */
   | "unseen"
   | {
@@ -554,6 +593,9 @@ export function compareDecimal(a: string, b: string): number {
   return x.negative ? size(y, x) : size(x, y);
 }
 
+/** The most values a list can have. The service takes 1000, and an input may take fewer. */
+export const mostItems = (field: FieldMeta) => Math.min(field.constraints?.max_items ?? 1000, 1000);
+
 /** The number of characters of a text, counted as the service counts them: in code points. */
 export const lengthOf = (text: string) => [...text].length;
 
@@ -563,6 +605,10 @@ export const lengthOf = (text: string) => [...text].length;
  */
 export function outside(value: unknown, field: FieldMeta): Mistake | null {
   const limits = field.constraints;
+  if (Array.isArray(value) && field.array) {
+    const most = mostItems(field);
+    if (value.length > most) return { limit: "tooMany", n: most };
+  }
   if (!limits || value === null || value === undefined) return null;
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -869,14 +915,114 @@ export function commandBody(
     const start = from ? fromState(from.state, field) : { empty: true as const };
     const had = "value" in start && !holdsNothing(start.value, field);
     const free = field.optional || field.default !== undefined;
-    if (field.nullable && from?.initial && had) body[name] = null;
-    else if (field.array) {
+    // A list without values is still a list. It is never sent as `null`.
+    if (field.array) {
       if (had || !free) body[name] = [];
-    } else if (free) continue;
+    } else if (field.nullable && from?.initial && had) body[name] = null;
+    else if (free) continue;
     else if (field.nullable) body[name] = null;
     else errors[name] = "needed";
   }
   return { body, errors };
+}
+
+// --- Colours ------------------------------------------------------------------------------------
+
+/** Whether a colour may be used in a style: `#` and six hexadecimal digits, and nothing else. */
+export const isColor = (color: unknown): color is string =>
+  typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color);
+
+// --- Options ------------------------------------------------------------------------------------
+
+/** Letters that do not come apart into a plain one and a mark. */
+const PLAIN: Record<string, string> = { æ: "ae", ø: "o", ß: "ss", đ: "d", ð: "d", þ: "th", ł: "l" };
+
+/**
+ * A key for an option, made from its label: small letters, digits and `_`, as the service takes it.
+ * It is another one when the key is taken. It is empty when the label has no such letter.
+ */
+export function suggestKey(label: string, taken: readonly string[] = []): string {
+  const plain = [...label.trim().toLowerCase()]
+    .map((letter) => PLAIN[letter] ?? letter)
+    .join("")
+    .normalize("NFD")
+    .replaceAll(/\p{M}/gu, "")
+    .replaceAll(/[^a-z0-9]+/g, "_")
+    .replaceAll(/^_+|_+$/g, "");
+  if (plain === "") return "";
+  // A key starts with a letter.
+  const key = (/^[a-z]/.test(plain) ? plain : `option_${plain}`).slice(0, 60).replace(/_+$/, "");
+  if (!taken.includes(key)) return key;
+  for (let n = 2; ; n++) {
+    const next = `${key.slice(0, 60 - `_${n}`.length)}_${n}`;
+    if (!taken.includes(next)) return next;
+  }
+}
+
+interface Placed {
+  id: string;
+  key?: string;
+  sort_order?: number;
+}
+
+/**
+ * What to change so that the options get the order of `ids`. The service has them by `sort_order`,
+ * and by key when that is the same. One option that is moved is one change when there is room
+ * between the two it comes between. Otherwise they are numbered again, and only the ones that get
+ * another number are changed.
+ */
+export function orderChanges(
+  options: readonly Placed[],
+  ids: readonly string[],
+): { id: string; sort_order: number }[] {
+  const placed = ids.flatMap((id) => options.find((option) => option.id === id) ?? []);
+  const number = (option: Placed) => option.sort_order ?? 0;
+  const comes = (a: Placed, b: Placed) =>
+    number(a) - number(b) || ((a.key ?? "") < (b.key ?? "") ? -1 : 1);
+  const fits = (all: readonly Placed[]) =>
+    all.every((option, at) => at === 0 || comes(all[at - 1]!, option) < 0);
+  if (fits(placed)) return [];
+  for (const [at, option] of placed.entries()) {
+    const others = placed.toSpliced(at, 1);
+    if (!fits(others)) continue;
+    const near = [placed[at - 1], placed[at + 1]].flatMap((one) => (one ? [number(one)] : []));
+    for (const sort_order of near.flatMap((n) => [n, n + 1, n - 1])) {
+      if (sort_order < 0) continue;
+      if (fits(placed.with(at, { ...option, sort_order }))) return [{ id: option.id, sort_order }];
+    }
+  }
+  return placed.flatMap((option, sort_order) =>
+    option.sort_order === sort_order ? [] : [{ id: option.id, sort_order }],
+  );
+}
+
+// --- Several values -----------------------------------------------------------------------------
+
+/**
+ * The values in a text that is pasted. Lines and tabs are between them when there are any, as from
+ * a sheet. Otherwise a comma or a semicolon is, except that a comma may be inside a number.
+ */
+export function splitPasted(text: string, type: string): string[] {
+  const lines = /[\n\r\t]/.test(text.trim());
+  const number = ["int", "float", "decimal"].includes(type);
+  const between = lines ? /[\n\r\t]+/ : number ? /[;\s]+/ : /[,;]/;
+  return text
+    .split(between)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+}
+
+/** What is wrong with what one value of a list holds, or `null`. An empty one is no value. */
+export function wrongItem(state: unknown, one: FieldMeta): Mistake | null {
+  const sent = fromState(state, one);
+  if ("error" in sent) return sent.error;
+  return "value" in sent ? outside(sent.value, one) : null;
+}
+
+/** Whether a list of free values is short ones, that the user writes one after the other. */
+export function isTags(field: FieldMeta): boolean {
+  if (field.type === "string") return (field.constraints?.max_len ?? 0) <= LONG_TEXT;
+  return ["email", "uuid", "int", "float", "decimal"].includes(field.type);
 }
 
 // --- Filters ------------------------------------------------------------------------------------
@@ -886,7 +1032,33 @@ export interface Options {
   view: string;
   params?: Record<string, unknown>;
   value: string;
-  label: string;
+  /** The field that is shown, or two or three of them. */
+  label: string | readonly string[];
+}
+
+/** The fields of a label: the first one decides the order of the rows. */
+export const labelFields = (label: Options["label"]): readonly string[] =>
+  typeof label === "string" ? [label] : label;
+
+/** What stands between the parts of a label of several fields. */
+const BETWEEN = " · ";
+
+/**
+ * The label of a row to choose, from one field or several. A part that is `null`, or that the
+ * caller may not read, is passed over. `null` when the caller may read none of them.
+ */
+export function rowLabel(
+  row: unknown,
+  label: Options["label"],
+  view: ViewMeta | undefined,
+  format: Format,
+): string | null {
+  const fields = labelFields(label);
+  if (fields.every((path) => at(row, path) === undefined)) return null;
+  return fields
+    .map((path) => formatValue(at(row, path), viewField(view, path)?.field, format))
+    .filter((part) => part !== "")
+    .join(BETWEEN);
 }
 
 /** A filter of a list: a param of the view, and what the document says about it. */
@@ -1325,6 +1497,118 @@ export function menuKey(key: string, index: number, labels: readonly string[]): 
   return null;
 }
 
+// --- What the caller can use --------------------------------------------------------------------
+
+/** A command the service is asked about, with the inputs that are known. */
+export interface Check {
+  command: string;
+  input?: Record<string, unknown>;
+}
+
+/** What the service answers about the caller. It is names, and a yes or no for each check. */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time at the service. */
+  now: string;
+  views: readonly string[];
+  commands: readonly string[];
+  choice_sets: readonly string[];
+  checks: readonly boolean[];
+}
+
+/**
+ * What a screen or a group has in it, by name. What is in `row_actions` and `actions` is not
+ * counted: it is nothing without its row.
+ */
+export interface Uses {
+  views?: readonly string[];
+  commands?: readonly string[];
+  choice_sets?: readonly string[];
+  /** The screens its links lead to. */
+  links?: readonly string[];
+}
+
+/** Whether something is in one of the lists. `null` when it uses nothing that they decide. */
+function usesAllowed(uses: Uses, caller: Omit<CallerAnswer, "checks" | "now">): boolean | null {
+  const { views = [], commands = [], choice_sets = [] } = uses;
+  if (views.length + commands.length + choice_sets.length === 0) return null;
+  return (
+    views.some((name) => caller.views.includes(name)) ||
+    commands.some((name) => caller.commands.includes(name)) ||
+    choice_sets.some((name) => caller.choice_sets.includes(name))
+  );
+}
+
+/**
+ * The screens the caller can use. One with a view, a command or a choice set can be used when one
+ * of them is in the answer. One with only links can when a link leads to a screen that can: it
+ * starts from none and goes on until nothing changes, so that two screens that only lead to each
+ * other are closed. One with only texts is open, and so is one that does not say what it uses.
+ */
+export function openScreens(
+  screens: Record<string, { uses?: Uses }>,
+  caller: Omit<CallerAnswer, "checks" | "now">,
+): Set<string> {
+  const open = new Set<string>();
+  const byLinks: [string, readonly string[]][] = [];
+  for (const [name, { uses = {} }] of Object.entries(screens)) {
+    const allowed = usesAllowed(uses, caller);
+    if (allowed === null && uses.links?.length) byLinks.push([name, uses.links]);
+    else if (allowed !== false) open.add(name);
+  }
+  for (let before = -1; before !== open.size; ) {
+    before = open.size;
+    for (const [name, links] of byLinks) if (links.some((to) => open.has(to))) open.add(name);
+  }
+  return open;
+}
+
+/** Whether what a group says it uses is all closed by the lists and the screens that are open. */
+export function usesClosed(
+  uses: Uses | undefined,
+  caller: Omit<CallerAnswer, "checks" | "now">,
+  open: ReadonlySet<string>,
+): boolean {
+  const allowed = uses ? usesAllowed(uses, caller) : null;
+  const linked = uses?.links ?? [];
+  if (allowed === null && linked.length === 0) return false;
+  return allowed !== true && !linked.some((to) => open.has(to));
+}
+
+/** The most checks the service takes in one request. */
+export const MOST_CHECKS = 1000;
+
+/** One key for a check, whatever order its inputs are written in. */
+export const checkKey = ({ command, input = {} }: Check): string =>
+  JSON.stringify([command, Object.entries(input).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]);
+
+/** The checks in as few requests as the service takes, and each of them once. */
+export function splitChecks(checks: readonly Check[], most = MOST_CHECKS): Check[][] {
+  const once = [...new Map(checks.map((check) => [checkKey(check), check])).values()];
+  const parts: Check[][] = [];
+  for (let at = 0; at < once.length; at += most) parts.push(once.slice(at, at + most));
+  return parts;
+}
+
+/** The day at a moment in a time zone, as the service writes a date. `null` for an unknown zone. */
+export function dayIn(moment: number, timeZone: string | undefined): string | null {
+  if (!timeZone || !Number.isFinite(moment)) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      calendar: "gregory",
+      numberingSystem: "latn",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(moment);
+    const part = (type: string) => parts.find((one) => one.type === type)?.value ?? "";
+    return `${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`;
+  } catch {
+    return null;
+  }
+}
+
 // --- Addresses ----------------------------------------------------------------------------------
 
 /** A way with a `null` for a param is not offered. */
@@ -1422,10 +1706,81 @@ export function errorCode(error: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
-/** The messages for single fields in a `ValidationError`. */
-export function fieldErrors(error: unknown): { field: string; message: string }[] {
+/** What an answer says about one input. A service of vard/1 0.4.0 names the rule it broke. */
+export interface FieldError {
+  field: string;
+  message: string;
+  rule?: string;
+  limit?: number | string;
+  /** Which value of a list it is about, from 1. */
+  item?: number;
+}
+
+/** The messages for single fields in an answer that is an error. */
+export function fieldErrors(error: unknown): FieldError[] {
   const errors = at(error, "errors");
   return Array.isArray(errors) ? errors : [];
+}
+
+/** The errors whose `errors` are shown at their fields. */
+const AT_FIELDS = [
+  "ValidationError",
+  "UniqueConflict",
+  "ReferenceViolation",
+  "ConstraintViolation",
+];
+
+/** What an answer says about the single inputs of a form. */
+export const inputErrors = (error: unknown): FieldError[] =>
+  AT_FIELDS.includes(errorCode(error) ?? "") ? fieldErrors(error) : [];
+
+const LIMITS = {
+  min_len: "tooShort",
+  max_len: "tooLong",
+  min: "tooSmall",
+  max: "tooLarge",
+  max_items: "tooMany",
+} as const;
+
+/** The rule an input broke, as a mistake that the renderer has words for. */
+function brokenRule(error: FieldError, field: FieldMeta | undefined): Mistake | null {
+  const { rule, limit } = error;
+  if (rule === undefined) return null;
+  if (Object.hasOwn(LIMITS, rule)) {
+    const known = typeof limit === "number" || typeof limit === "string";
+    return known ? { limit: LIMITS[rule as keyof typeof LIMITS], n: limit } : null;
+  }
+  switch (rule) {
+    case "required":
+      return "needed";
+    case "pattern":
+      return "badPattern";
+    case "type":
+      if (field?.type === "email") return "notEmail";
+      if (field?.type === "decimal") return { limit: "notDecimal", n: field.scale ?? 0 };
+      return "invalidValue";
+    case "unknown":
+    case "value":
+      return "invalidValue";
+    case "unique":
+      return "taken";
+    case "reference":
+      return "gone";
+    default:
+      return null;
+  }
+}
+
+/**
+ * What to tell the user about one input, in the words of the renderer: by the rule when the
+ * service names one, and by a message it is known to write. Any other message is shown as it is.
+ */
+export function fieldErrorText(error: FieldError, field: FieldMeta | undefined, format: Format) {
+  const message = String(error.message ?? "");
+  const known = brokenRule(error, field) ?? knownMessage(message);
+  const text = known ? mistakeText(known, format, field) : message || format.words.invalidValue;
+  if (typeof error.item !== "number") return text;
+  return fill(format.words.ofItem, { n: error.item, text });
 }
 
 /** The stored fields that a `UniqueConflict` is about. The service names them first in `detail`. */
@@ -1436,17 +1791,21 @@ export function conflictFields(error: unknown): string[] {
 }
 
 /**
- * What to tell the user about a failed request: never the code or the status. An error of the
- * standard is said in the words of the renderer when the language is not the one the service
- * writes in, and the others with their `detail`. `label` gives the label of a field on the screen.
+ * What to tell the user about a failed request: never the code or the status. The text of the
+ * interface for the code comes first, which `own` gives. Then an error of the standard is said in
+ * the words of the renderer when the language is not the one the service writes in, and the others
+ * with their `detail`. `label` gives the label of a field on the screen.
  */
 export function errorText(
   error: unknown,
   words: Words,
   label: (field: string) => string | undefined = () => undefined,
+  own: (code: string) => string | undefined = () => undefined,
 ): string {
   const code = errorCode(error);
   if (code === null) return words.noAnswer;
+  const said = own(code);
+  if (said) return said;
   if (code === "Unauthorized") return words.mustSignIn;
   if (code === "VersionConflict") return words.changed;
   if (code === "UniqueConflict") {

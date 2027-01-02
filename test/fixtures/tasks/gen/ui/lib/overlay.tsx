@@ -5,12 +5,13 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { type Emphasis, Icon, InRow, Level, NoticePlace, RowName, useBase } from "./base.tsx";
+import { type Emphasis, Icon, InRow, Level, NoticePlace, RowName, useBase, Ways } from "./base.tsx";
 import { Button, type ButtonProps, IconButton, type IconButtonProps } from "./basic.tsx";
 import { address, type Go, menuKey, type Text } from "./core.ts";
 import type { IconName } from "./icons.ts";
@@ -377,8 +378,19 @@ export function Menu(props: MenuProps) {
   return props.open ? <OpenMenu {...props} /> : null;
 }
 
-function OpenMenu({ onClose, label, items, anchor, align, start, id }: MenuProps) {
+/** The items that are shown: not a way the user cannot go, and no line with nothing beside it. */
+function shownItems(items: readonly MenuEntry[], leads: (to: Go) => boolean): MenuEntry[] {
+  const shown = items.filter((item) => item === "separator" || !item.to || leads(item.to));
+  return shown.filter(
+    (item, index) =>
+      item !== "separator" ||
+      (index > 0 && index < shown.length - 1 && shown[index + 1] !== "separator"),
+  );
+}
+
+function OpenMenu({ onClose, label, items: given, anchor, align, start, id }: MenuProps) {
   const { t } = useBase();
+  const items = shownItems(given, useContext(Ways));
   const own = useId();
   const list = useRef<HTMLDivElement>(null);
   const all = () =>

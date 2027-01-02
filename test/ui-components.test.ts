@@ -1154,6 +1154,7 @@ test("a value of an enum is a badge, and a style sheet can know which one it is 
 
 // --- The look ------------------------------------------------------------------------------------
 
+const choiceSet = readFileSync(join(root, "ui-react/choice-set.tsx"), "utf8");
 test("the colours can be read on what is behind them, in light and in dark", () => {
   const colour = (name: string) => {
     const found = new RegExp(`--vui-${name}: light-dark\\((#\\w{6}), (#\\w{6})\\)`).exec(css);
@@ -1196,16 +1197,46 @@ test("the colours can be read on what is behind them, in light and in dark", () 
     for (const bg of ["success-bg", "information-bg", "error-bg"]) {
       pairs.push([`text on ${bg}`, at("text"), at(bg)]);
     }
+    pairs.push(["a value of a list", at("text"), hover]);
+    pairs.push(["what unfolds the rest", at("primary"), surface]);
     pairs.push(["text on a warning", at("text"), warning]);
     // WCAG 2.1, 1.4.3: four and a half to one.
     for (const [name, text, behind] of pairs) {
       const found = ratio(text, behind);
       assert.ok(found >= 4.5, `${name} is ${found.toFixed(2)} in ${scheme ? "dark" : "light"}`);
     }
+    // 1.4.11: what has no text needs three to one. These are the ready colours of an option.
+    const ready = [...choiceSet.matchAll(/^ {2}(\w+): "(#\w{6})",$/gm)];
+    assert.equal(ready.length, 8);
+    for (const [, name, hex] of ready) {
+      const dot = [1, 3, 5].map((i) => Number.parseInt(hex!.slice(i, i + 2), 16));
+      for (const behind of [surface, at("bg"), badge]) {
+        const found = ratio(dot, behind);
+        assert.ok(found >= 3, `${name} is ${found.toFixed(2)} in ${scheme ? "dark" : "light"}`);
+      }
+    }
   }
   assert.match(css, /color-mix\(in srgb, var\(--vui-warning\) 12%, var\(--vui-surface\)\)/);
   assert.match(css, /--vui-badge-bg, color-mix\(in srgb, var\(--vui-text\) 9%, transparent\)/);
   assert.match(css, /--vui-shadow-above: /);
+});
+
+test("what stays while a table is scrolled covers what goes under it, and prints in full", () => {
+  const rule = (selector: string, from = css) => {
+    const start = from.indexOf(`\n${selector} {`);
+    assert.ok(start >= 0, selector);
+    return from.slice(start, from.indexOf("}", start));
+  };
+  for (const selector of [".vui-stick-head thead th", ".vui-stick-column tr > :first-child"]) {
+    assert.match(rule(selector), /position: sticky/);
+    assert.match(rule(selector), /background: [^;]*var\(--vui-surface\)/);
+  }
+  // On a narrow screen a row is a card, and nothing stays. The totals keep their names there.
+  const narrow = css.slice(css.indexOf("  .vui-stick-head {"));
+  assert.match(narrow, /^ {2}\.vui-stick-head \{\s+max-height: none/);
+  assert.match(css, /\.vui-table tfoot th \{\s+display: block/);
+  const paper = css.slice(css.indexOf("@media print"));
+  assert.match(paper, /\.vui-scroll \{\s+max-height: none;\s+overflow: visible/);
 });
 
 test("what is hidden inside something that scrolls does not make the page wider", () => {
@@ -1251,6 +1282,43 @@ test("the catalogue has every component, and every one of them in several states
   );
   const names = catalogue.entries.map((entry) => entry.name);
   assert.equal(new Set(names).size, names.length);
+});
+
+test("the catalogue shows the same screen to three callers, and when there is no answer", async () => {
+  const states = catalogue.entries.find(({ name }) => name === "rights")!.states;
+  const before = made.speed.ms;
+  made.speed.ms = 0;
+  const seen: Record<string, { text: string; buttons: string[] }> = {};
+  try {
+    for (const [state, node] of Object.entries(states)) {
+      const around = { client: made.madeUpClient(0), meta: made.meta, ui: made.ui, screens: {} };
+      const { host, close } = await mount(h(Provider, { ...around, language: "en" }, node));
+      await settle(30);
+      await settle(30);
+      seen[state] = {
+        text: textOf(host),
+        buttons: all(host, "button, a").map((button) => nameOf(button)!),
+      };
+      await close();
+    }
+  } finally {
+    made.speed.ms = before;
+  }
+  const { "a leader": leader, "a worker": worker, "nobody is signed in": guest } = seen;
+  const has = (who: typeof leader, name: string) => who!.buttons.includes(name);
+  assert.ok(has(leader, "Report") && has(leader, "Areas"));
+  assert.ok(has(leader, "Delete: Paint the fence") && has(leader, "Approve: Mend the roof"));
+  assert.ok(has(worker, "Approve: Paint the fence"), JSON.stringify(worker));
+  for (const name of ["Report", "Areas", "Delete: Paint the fence", "Approve: Mend the roof"]) {
+    assert.equal(has(worker, name), false, name);
+  }
+  for (const who of [guest, seen["a slow answer"], seen["no answer"]]) {
+    assert.doesNotMatch(who!.text, /Paint the fence|New work|The report/);
+    assert.equal(has(who, "Save"), false);
+  }
+  assert.ok(has(guest, "Sign in"), JSON.stringify(guest));
+  assert.ok(has(seen["no answer"], "Try again"));
+  assert.match(seen["a slow answer"]!.text, /Loading/);
 });
 
 test("everything in the catalogue can be shown, in both languages, without an error", async () => {

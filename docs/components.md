@@ -2,7 +2,7 @@
 
 The screens of an app are made of the components in `gen/ui/lib`. Most apps never use them by hand: `vard-app gen` writes the screens from `interface.vard-ui.ts`. They are here for a screen that the interface cannot describe, and that you write yourself.
 
-All of them come from one file: `gen/ui/lib/components.tsx`. They import React, and nothing else. They never decide who may see or do something: that is in the service.
+All of them come from one file: `gen/ui/lib/components.tsx`. They import React, and nothing else. They never decide who may see or do something: that is in the service, and they show [what it answers](#who-may-do-what).
 
 `List`, `Detail`, `Form`, `Action`, `Group`, `Tabs`, `Text` and `Link` are the components of vard-ui/1, and do by hand what they do in a generated screen. This page is about the others.
 
@@ -273,9 +273,182 @@ export const about = (
 );
 ```
 
+## Who may do what
+
+The service decides, and the components pass its answer on. When the client has `caller`, the screens ask `POST /caller` before the first one is shown, for another user, after `Forbidden`, and for the rows that are shown. `List`, `Form`, `Action`, `Link`, `Tabs`, `Group` and the menu then show what the caller can use. Until there is an answer, nothing that waits for it can be used. Without `caller` in the client, everything is shown, and the service refuses what it refuses.
+
+An answer is no promise, and no lock. **The service checks every view and every command in full when it is used, whatever was answered before.** It is only for what the user sees.
+
+On a screen of your own, `Can` shows what is in it when the service says yes, and `useCan` gives the same as `true` or `false`. Give the inputs you know, and leave out what the user is to fill in. `useCaller` has the names of what the caller can use. It has no role, and no component takes one: a screen that reads a role has a rule of its own, which the service knows nothing of.
+
+`useKnown` gives who is signed in, and the day. The day is the one at the service, in its time zone, and never the one of the user's machine.
+
+```tsx
+import { Button, Can, Text, useCaller, useCan, useKnown } from "../gen/ui/lib/components.tsx";
+
+export function Close({ taskId, close }: { taskId: string; close(): void }) {
+  const caller = useCaller();
+  const known = useKnown();
+  const canMove = useCan("task.move", { task_id: taskId });
+  return (
+    <>
+      <Can
+        command="task.close"
+        input={{ task_id: taskId }}
+        otherwise={<Text text="Only the owner can close it." />}
+      >
+        <Button label="Close" onClick={close} />
+      </Can>
+      {canMove && <Button label="Move" />}
+      {caller.views.includes("task.report") && <Text text="There is a report of this too." />}
+      <Text text={`Today is ${known("request.today") ?? "not known"}.`} />
+    </>
+  );
+}
+```
+
+A screen of your own that should be closed for who can use nothing in it says what it has, in `uses`. It is then out of the menu, and its address says that it cannot be used.
+
+```tsx
+import { type ScreenDef, Tab, Tabs, Text } from "../gen/ui/lib/components.tsx";
+
+function Report() {
+  return (
+    <Tabs>
+      <Tab title="Tasks" uses={{ views: ["task.report"] }}>
+        <Text text="The tasks." />
+      </Tab>
+      <Tab title="Invoices" uses={{ views: ["invoice.report"], commands: ["invoice.send"] }}>
+        <Text text="The invoices." />
+      </Tab>
+    </Tabs>
+  );
+}
+
+export const own: Record<string, ScreenDef> = {
+  report: { component: Report, params: {}, uses: { views: ["task.report", "invoice.report"] } },
+};
+```
+
+## DataTable
+
+A table over the rows of a view, which it reads itself, or over rows that the page has. A column says what it shows with `type`, such as `"date"` or `{ type: "decimal", scale: 2 }`, or with a `cell` of its own. A view says itself what its fields are. `stickyHead` and `stickyColumn` keep the head and the first column in place. On a narrow screen each row is a card.
+
+`totals` are the lines below the rows. Name the view that works them out, or give them. **The table never adds up rows itself**: the rows it has are a page and not all of them, and a decimal that is added up in a browser is no longer exact. When the totals are not of the same rows as the table, the table says so: give `followsFilters` when it cannot see that from the `params`. A total that is left out is "Not shown to you", and never zero.
+
+```tsx
+import { Badge, DataTable } from "../gen/ui/lib/components.tsx";
+
+interface Invoice {
+  id: string;
+  sent: string;
+  amount: string;
+  paid: boolean;
+}
+
+export const fromView = (
+  <DataTable
+    view="invoice.list"
+    params={{ year: 2027 }}
+    caption="Invoices"
+    columns={[{ field: "customer.name", label: "Customer" }, { field: "amount" }]}
+    totals={{ view: "invoice.total", params: { year: 2027 }, fields: { amount: "sum" } }}
+    stickyHead
+  />
+);
+
+export function Invoices({ rows, sum }: { rows: Invoice[] | null; sum: string }) {
+  return (
+    <DataTable
+      caption="Invoices"
+      rows={rows}
+      columns={[
+        { field: "sent", label: "Sent", type: "date" },
+        { field: "amount", label: "Amount", type: { type: "decimal", scale: 2 } },
+        { field: "paid", label: "Paid", cell: (row) => row.paid && <Badge text="Paid" /> },
+      ]}
+      totals={{ values: { amount: sum }, followsFilters: true }}
+      empty="No invoices yet."
+    />
+  );
+}
+```
+
+## Stat, StatGroup and DescriptionList
+
+A `Stat` is one figure to see at a glance: one the page has, or a field of the first row of a view. `undefined` is a figure that the caller may not read. A `DescriptionList` shows the fields of a row, each with its label, as a detail does. A field that is not in the row is left out.
+
+```tsx
+import { DescriptionList, Stat, StatGroup } from "../gen/ui/lib/components.tsx";
+
+export const figures = (
+  <>
+    <StatGroup label="This year">
+      <Stat label="Hours" view="task.total" field="hours" note="All projects" />
+      <Stat label="Cost" value="1250.50" type={{ type: "decimal", scale: 2 }} />
+    </StatGroup>
+    <DescriptionList
+      row={{ name: "Ada", born: "1815-12-10" }}
+      fields={[{ field: "name", label: "Name" }, { field: "born", label: "Born" }]}
+      types={{ born: "date" }}
+    />
+  </>
+);
+```
+
+## ChoiceSet, ColorField and OptionBadge
+
+`ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change.
+
+A `ColorField` has a few ready colours, and takes `#` and six hexadecimal digits. `OptionBadge` is a label with a dot in its colour. Nothing that is not such a colour comes into a style, and a text never stands on the colour.
+
+```tsx
+import { useState } from "react";
+import { ChoiceSet, ColorField, OptionBadge } from "../gen/ui/lib/components.tsx";
+
+export function Areas() {
+  const [color, setColor] = useState<string | null>("#2f8a45");
+  return (
+    <>
+      <ChoiceSet set="area" />
+      <ColorField label="Colour" value={color} onChange={setColor} />
+      <OptionBadge label="Garden" color={color} />
+    </>
+  );
+}
+```
+
+## TagInput and MultiSelect
+
+A list of values. In a `TagInput` the user writes them, and Enter adds one. Several can be pasted, with a line or a comma between. In a `MultiSelect` they are chosen among the ones there are, by searching. The values are in the order they were added. The arrow keys move between them, and Delete and Backspace remove one. The same text may come twice, unless `unique` is given. A field of a generated form that takes a list is one of these already.
+
+```tsx
+import { useState } from "react";
+import { MultiSelect, TagInput } from "../gen/ui/lib/components.tsx";
+
+export function Labels() {
+  const [words, setWords] = useState<string[]>([]);
+  const [areas, setAreas] = useState<string[]>([]);
+  return (
+    <>
+      <TagInput label="Words" value={words} onChange={setWords} maxLength={20} max={10} unique />
+      <MultiSelect
+        label="Areas"
+        choices={[
+          { value: "garden", label: { en: "Garden", nb: "Hage" }, color: "#2f8a45" },
+          { value: "house", label: { en: "House", nb: "Hus" } },
+        ]}
+        value={areas}
+        onChange={setAreas}
+      />
+    </>
+  );
+}
+```
+
 ## The look
 
-The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page.
+The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
 
 A cell of a list and a field of a detail have `data-field` and `data-type`, and `data-value` when the field is an enum: the name of the value in the service. An enum is shown as a badge, and a style sheet can give a status its colour:
 

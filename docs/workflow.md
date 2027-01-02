@@ -105,7 +105,7 @@ The numbers are the steps that are written. Everything in the upper part is the 
 | 7 | Generate the screens | `vard-app gen` | `vard.json`, `vard-ui.json` | `gen/ui/` |
 | 8 | Make it look right | You | `gen/ui/lib/ui.css` | `web/styles.css` |
 
-A screen that `interface.vard-ui.ts` cannot describe is written by hand, in `web/`. `web/App.tsx` gives it to the generated `App`, as `screens` and `navigation`, and gives the words of another language as `words`. [The components](components.md) tells how, and shows each component with an example. It also tells how a style sheet colours a status by its `data-value`.
+A screen that `interface.vard-ui.ts` cannot describe is written by hand, in `web/`. `web/App.tsx` gives it to the generated `App`, as `screens` and `navigation`, and gives the words of another language as `words`. [The components](components.md) tells how, and shows each component with an example: tables with totals, key figures, and who may do what among them. It also tells how a style sheet colours a status by its `data-value`.
 
 ## One direction
 
