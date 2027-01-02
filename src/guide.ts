@@ -105,6 +105,7 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 | \`update(id, { field: undefined })\` empties the field | \`undefined\` leaves it as it is. \`null\` empties it |
 | \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
 | A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies, divides and compares. \`percent\` is for VAT, \`part\` for 17 of 31 days and \`split\` for parts that must add up, each rounded once and the way you say: \`decimal.percent(net, "25", 2, "half_up")\` |
+| \`ctx.now.slice(0, 10)\` is today | It is the day in UTC, which is yesterday for an hour or two after midnight in Norway. \`dates\` in \`gen/runtime/dates.ts\` has \`dates.dayOf(ctx.now, "Europe/Oslo")\`, the moment a day begins, \`addDays\`, \`addMonths\` and \`daysBetween\`. Keep the name of the zone in one place, in \`src/lib/\` |
 | A test with a role the service does not have shows that a rule refuses | It is answered \`Unauthorized\`, and shows nothing. Use a role the service has |
 | An enum can have any name | \`gen/types.ts\` has types of its own, such as \`Role\`, \`Actor\`, \`Commands\` and \`<Entity>Row\`. \`gen\` refuses a name that is taken, writes nothing, and says what to change |
 
