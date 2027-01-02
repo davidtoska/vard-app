@@ -106,9 +106,10 @@ function loadTarget(rt: Runtime, caller: Caller, name: string, input: Record<str
   const { entity, by, field = "id", allow_hidden } = target;
   const c = createCtx(rt.doc, caller);
   const rows = { row: { alias: "target", entity } };
-  const visible = allow_hidden
-    ? TRUE
-    : policySql(c, rt.doc.entities[entity].visibility.row, { known: c.base, rows });
+  const visible =
+    allow_hidden || caller.system
+      ? TRUE
+      : policySql(c, rt.doc.entities[entity].visibility.row, { known: c.base, rows });
   const sql = `SELECT target.*, ${outSql(visible)} AS "__visible" FROM ${q(entity)} AS target WHERE target.${q(field)} = ${c.binder.bind(input[by])}`;
   const row =
     input[by] === null || input[by] === undefined ? undefined : rt.get(sql, c.binder.params);
@@ -122,6 +123,7 @@ function loadTarget(rt: Runtime, caller: Caller, name: string, input: Record<str
 
 /** Step 6. */
 function checkAccess(rt: Runtime, caller: Caller, name: string, input: any, target: any): void {
+  if (caller.system) return;
   const command = rt.doc.commands[name];
   const c = createCtx(rt.doc, caller);
   const known = { ...c.base, input: { value: input, fields: commandInput(rt.doc, name) as any } };
@@ -160,8 +162,14 @@ function checkFiles(rt: Runtime, caller: Caller, command: string, fields: any, i
   for (const [name, def] of Object.entries<any>(fields)) {
     if (def.type !== "file" || input[name] === undefined || input[name] === null) continue;
     const file = rt.get(`SELECT * FROM "_vard_files" WHERE "id" = :id`, { id: input[name] });
-    const mine = file && caller.actor.id !== null && file.owner_id === caller.actor.id;
-    if (!mine || file.attached || file.command !== command || file.input !== name) {
+    // The application has the files it made itself, and never one that somebody uploaded.
+    const mine = caller.system
+      ? file?.owner_id === null && file.command === null
+      : caller.actor.id !== null &&
+        file?.owner_id === caller.actor.id &&
+        file.command === command &&
+        file.input === name;
+    if (!file || !mine || file.attached) {
       throw new Problem(422, "InvalidFile", `${name} is not a file you have uploaded for this.`);
     }
   }

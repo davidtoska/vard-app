@@ -87,6 +87,23 @@ A file on a row, and in an input, is only its description or its id. The content
 - \`ctx.files.create({ filename: "march.csv", content_type: "text/csv", content: lines.join("\\n") })\` makes one, such as an export, and gives the id to write to a file field. Put the field in \`writes\`, and in a view: the screens then offer it as a download.
 - A port whose input has an \`f.file(...)\` gets a reader as its second argument: \`async send(input, files) { const file = files.read(input.file); ... }\`.
 
+### Work at a time
+
+What no user starts, such as a reminder each morning or a booking that expires, is a command of its own with \`clients: []\`. No request can run it, and \`gen\` says \`EMPTY_CLIENTS\` of it, which is what you want here. Its \`access\` is never asked, so write \`allow.authenticated()\`, and it has no \`ctx.actor.id\`. The application runs it, from \`src/main.ts\`:
+
+\`\`\`ts
+vard.schedule([
+  { command: "booking.expire", everyMinutes: 15 },
+  { command: "reminder.send", at: "06:00", timeZone: "Europe/Oslo" },
+]);
+\`\`\`
+
+- Each time is done once, also with two servers on one database. What was missed while no server ran is done once when one starts. A new job starts at its next time.
+- The command finds what is due itself, from \`ctx.now\`: \`ctx.tx.Booking.find({ status: "held", held_until: { lt: ctx.now } })\`. Never count on that it ran at the exact minute.
+- When it fails nothing is stored, \`scheduled_run_failed\` is logged, and it is tried again after a minute, and then after longer and longer.
+- A test sets the clock with \`createTestApp({ now })\`, and runs the command with \`await t.app.run("booking.expire", {})\`, which gives its output. \`vard.run\` does the same in the application.
+- A command that people run too is refused. Share the code between the two in \`src/lib/\`.
+
 ## Signing in, and calling the service
 
 - Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`. Call its enum \`UserRole\`: \`Role\` is taken.

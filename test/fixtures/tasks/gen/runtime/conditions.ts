@@ -56,6 +56,8 @@ export interface Caller {
   actor: { id: string | null; role: string | null; kind: string };
   client: string;
   now: string;
+  /** The application itself, in a command that no client can call: no rule of access is asked. */
+  system?: true;
 }
 
 export function createCtx(doc: Doc, caller: Caller): Ctx {

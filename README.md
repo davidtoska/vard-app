@@ -125,6 +125,15 @@ export const handler: TaskCreateHandler = (ctx) => {
 
 The types stop a handler that writes a field it may not, and the runtime stops it again if the types are cast away. When a command only stores its input, the draft that vard-app writes is already the whole handler.
 
+## Commands that the application runs
+
+A command with `clients: []` can be reached by no request, and the application itself can run it. Its `access` is not asked, the actor is `{ id: null, role: null, kind: "system" }`, and every other check is the same:
+
+| | |
+|---|---|
+| `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer |
+| `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }` |
+
 ## React client & hooks
 
 `gen/client.ts` exposes typed methods for views, commands, choice sets (`options`), and file uploads/downloads (`files`), with zero Node.js imports. `gen/react.tsx` builds on it:

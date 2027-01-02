@@ -173,6 +173,8 @@ export interface MakesFiles {
         .map(([name]) => name),
     )};`,
     `export type ActorKind = ${union([...new Set(Object.values<any>(doc.clients).map((c) => c.actor_kind))])};`,
+    "/** The application itself, in a command that lists no client. It is no User, and has no role. */",
+    'export interface SystemActor {\n  id: null;\n  role: null;\n  kind: "system";\n}',
     "export interface Actor {\n  /** The id of the caller's User row, or null for an anonymous caller. */\n  id: string | null;\n  role: Role | null;\n  kind: ActorKind;\n}",
     "/** The caller of a command that no client without sign-in can reach. */",
     "export interface SignedInActor extends Actor {\n  id: string;\n  role: Role;\n}",
@@ -403,10 +405,11 @@ interface Deletes {
       tx.push(`${entity}: ${parts.join(" & ")};`);
     }
 
+    const system = (command.clients as string[]).length === 0;
     const anonymous = (command.clients as string[]).some((c) => doc.clients[c]?.auth === "none");
     const context = [
-      anonymous ? "actor: Actor;" : "actor: SignedInActor;",
-      "client: ClientName;",
+      system ? "actor: SystemActor;" : anonymous ? "actor: Actor;" : "actor: SignedInActor;",
+      system ? 'client: "system";' : "client: ClientName;",
       "/** The time of the request. Use this, and not the clock. */",
       "now: string;",
       `input: ${type}Input;`,
@@ -479,6 +482,35 @@ interface Deletes {
   }
   out.push(
     `export interface Commands ${object(commands, "")}`,
+    `/** The commands that list no client. No request can run one: the application does, with \`vard.run\` and \`vard.schedule\`. */
+export type SystemCommand = ${union(
+      Object.entries<any>(doc.commands)
+        .filter(([, c]) => c.clients.length === 0)
+        .map(([name]) => name),
+    )};
+/** A command that the application runs by itself, every so many minutes or each day at a time. */
+export type Job = {
+  [C in SystemCommand]: {
+    command: C;
+    /** What the job is called in the database and the log. Needed when a command has two jobs. */
+    name?: string;
+  } & ({} extends Commands[C]["body"]
+    ? { input?: Commands[C]["body"] }
+    : { input: Commands[C]["body"] });
+}[SystemCommand] &
+  (
+    | {
+        /** Counted from midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        everyMinutes: number;
+        at?: never;
+      }
+    | {
+        /** The time of day, as "06:00", in the time zone. */
+        at: string;
+        timeZone: string;
+        everyMinutes?: never;
+      }
+  );`,
     `/** The answer of a command: its output is in \`data\`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];

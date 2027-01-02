@@ -246,7 +246,12 @@ export function handlerDraft(doc: Doc, name: string): string {
     ...declared(command).map((l) => `//   ${l}`),
     "//",
     "// This file is yours. vard-app wrote it once and never touches it again.",
-    "// Who may run the command, the input and the target are already checked when this runs.",
+    ...(command.clients.length
+      ? ["// Who may run the command, the input and the target are already checked when this runs."]
+      : [
+          "// No client can call this: the application runs it, with vard.run or vard.schedule in",
+          "// src/main.ts. Nobody is asked for access, and ctx.actor.id is null.",
+        ]),
   ];
   const outcome = storesInput(doc, name);
   const stored = "why" in outcome ? null : outcome;
@@ -593,6 +598,8 @@ export function testDraft(doc: Doc, name: string): string {
     return "otherUserRow";
   };
 
+  // A command that lists no client is run by the application itself.
+  const bySystem = command.clients.length === 0;
   const user = client && role ? seed("User") : null;
   const caller = user
     ? `t.as({ id: ${user}.id, role: ${JSON.stringify(role)}, client: ${JSON.stringify(client)} })`
@@ -627,6 +634,16 @@ export function testDraft(doc: Doc, name: string): string {
     } else if (def.type === "file" && !def.array) {
       const file = sampleFile(def.file?.accept ?? []);
       const variable = `${field.replace(/_(\w)/g, (_, ch: string) => ch.toUpperCase())}File`;
+      if (bySystem) {
+        uploads.push(
+          `const ${variable} = await t.app.system((_tx, files) =>`,
+          `  files.create({ filename: ${JSON.stringify(file.name)}, content_type: ${JSON.stringify(file.type)}, content: ${file.bytes} }),`,
+          ");",
+        );
+        given = variable;
+        body.push(`  ${key(field)}: ${given},`);
+        continue;
+      }
       uploads.push(
         `const ${variable} = ok(`,
         `  await caller.upload(${JSON.stringify(name)}, ${JSON.stringify(field)}, ${file.bytes}, ${JSON.stringify(file.name)}, ${JSON.stringify(file.type)}),`,
@@ -644,13 +661,16 @@ export function testDraft(doc: Doc, name: string): string {
   const emits: string[] = command.emits ?? [];
   const errors = Object.keys(command.errors ?? {});
   const ports: string[] = command.uses_ports ?? [];
-  const call = `caller.command(${JSON.stringify(name)}, `;
+  const call = `${bySystem ? "t.app.run" : "caller.command"}(${JSON.stringify(name)}, `;
   // A command that must have an idempotency key is refused without one.
-  const idempotent = command.idempotency === "required" ? ', { idempotencyKey: "first" }' : "";
+  const idempotent =
+    command.idempotency === "required"
+      ? `, { ${bySystem ? "key" : "idempotencyKey"}: "first" }`
+      : "";
   const lines = [
     ...(emits.length ? ['import assert from "node:assert/strict";'] : []),
     'import { test } from "node:test";',
-    'import { createTestApp, ok } from "../gen/testing.ts";',
+    `import { createTestApp${bySystem ? "" : ", ok"} } from "../gen/testing.ts";`,
     "",
     `// ${name}${command.description ? `: ${command.description}` : ""}`,
     "//",
@@ -674,17 +694,19 @@ export function testDraft(doc: Doc, name: string): string {
       : []),
     "  const t = createTestApp();",
     ...setup.map((l) => `  ${l}`),
-    `  const caller = ${caller};`,
+    ...(bySystem ? [] : [`  const caller = ${caller};`]),
     ...uploads.map((l) => `  ${l}`),
     ...(body.length
-      ? [
-          "  ok(",
-          `    await ${call}{`,
-          ...body.map((l) => `    ${l}`),
-          `    }${idempotent}),`,
-          "  );",
-        ]
-      : [`  ok(await ${call}{}${idempotent}));`]),
+      ? bySystem
+        ? [`  await ${call}{`, ...body.map((l) => `  ${l}`), `  }${idempotent});`]
+        : [
+            "  ok(",
+            `    await ${call}{`,
+            ...body.map((l) => `    ${l}`),
+            `    }${idempotent}),`,
+            "  );",
+          ]
+      : [bySystem ? `  await ${call}{}${idempotent});` : `  ok(await ${call}{}${idempotent}));`]),
     ...(emits.length
       ? [
           "  assert.deepEqual(",
@@ -693,14 +715,18 @@ export function testDraft(doc: Doc, name: string): string {
           "  );",
         ]
       : []),
-    "  // The output of the command is in `.data` of what ok() gives.",
+    bySystem
+      ? "  // What t.app.run gives is the output of the command."
+      : "  // The output of the command is in `.data` of what ok() gives.",
     "  // Check what the command stored: through a view, as a caller who may see it. Its rows are in",
     '  // `.items`: ok(await caller.view("...")).items',
     ...(errors.length
       ? [
-          "  // Every error the command declares deserves a test. Import `failed` from gen/testing.ts:",
-          ...errors.map(
-            (code) => `  //   failed(await ${call}{ ... }${idempotent}), ${JSON.stringify(code)});`,
+          `  // Every error the command declares deserves a test. Import ${bySystem ? "`assert` from node:assert/strict" : "`failed` from gen/testing.ts"}:`,
+          ...errors.map((code) =>
+            bySystem
+              ? `  //   await assert.rejects(${call}{ ... }${idempotent}), { code: ${JSON.stringify(code)} });`
+              : `  //   failed(await ${call}{ ... }${idempotent}), ${JSON.stringify(code)});`,
           ),
         ]
       : []),

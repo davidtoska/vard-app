@@ -124,7 +124,12 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
     once,
     alongside,
     warnings: [
-      ...checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
+      // For a command that is what it means: the application runs it. Elsewhere it is a mistake.
+      ...checked.warnings.map((w) =>
+        w.code === "EMPTY_CLIENTS" && w.path.startsWith("/commands/")
+          ? `${w.code} ${w.path}: No client is listed, so no request can run this. The application can, with vard.run and vard.schedule.`
+          : `${w.code} ${w.path}: ${w.message}`,
+      ),
       ...types.warnings,
       ...(screens?.warnings ?? []),
       ...(screens?.own ?? []),
@@ -163,22 +168,27 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
+import type { Schedule } from "./runtime/system.ts";
 import type {
+  Commands,
   Handlers,
+  Job,
   MakesFiles,
   Ports,
   ReadsFiles,
   Role,
   SignedInClient,
   StoredRows,
+  SystemCommand,
   SystemRows,
 } from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
+export type { Schedule } from "./runtime/system.ts";
 
-export interface App extends Omit<RuntimeApp, "system"> {
+export interface App extends Omit<RuntimeApp, "system" | "run" | "schedule"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
   /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
@@ -192,6 +202,24 @@ export interface App extends Omit<RuntimeApp, "system"> {
    * \`files\` reads the content of stored files, and makes new ones.
    */
   system<T>(work: (tx: SystemRows, files: ReadsFiles & MakesFiles) => T): Promise<T>;
+  /**
+   * Runs a command as the application itself, and gives its output. Only a command with
+   * \`clients: []\` can be run so: no request can reach it, and its \`access\` is never asked. It throws
+   * a \`Problem\` with a \`code\` when the command is refused. With a \`key\`, a second call with the
+   * same key and input does nothing, and gives the first answer.
+   */
+  run<C extends SystemCommand>(
+    command: C,
+    ...args: {} extends Commands[C]["body"]
+      ? [input?: Commands[C]["body"], options?: { key?: string }]
+      : [input: Commands[C]["body"], options?: { key?: string }]
+  ): Promise<Commands[C]["output"]>;
+  /**
+   * Runs commands with \`clients: []\` at their times. Call it once, when the server starts. A time
+   * is done once, also when several processes have the same database, and one that was missed while
+   * no server ran is done when one starts. A command that fails is tried again.
+   */
+  schedule(jobs: Job[]): Schedule;
 }
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
@@ -389,6 +417,8 @@ export function createApp(options: Options): App {
     handle: core.handle,
     bodyLimit: core.bodyLimit,
     system: core.system,
+    run: core.run as App["run"],
+    schedule: core.schedule,
     runtime: core.runtime,
   };
 }

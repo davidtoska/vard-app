@@ -13,6 +13,7 @@ import {
 import { isFilename, SIGNATURES, systemFiles } from "./files.ts";
 import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
+import { type Job, runAsSystem, type Schedule, schedule } from "./system.ts";
 import { compareText, invalid, isObject, Problem, parseFields, uuidv7 } from "./util.ts";
 import { runView } from "./views.ts";
 
@@ -85,6 +86,13 @@ export interface App {
    * of stored files, and makes new ones.
    */
   system<T>(work: (tx: any, files: any) => T): Promise<T>;
+  /**
+   * Runs a command as the application itself, and gives its output. Only a command that lists no
+   * client can be run so. It throws a `Problem` when the command is refused, with its `code`.
+   */
+  run(command: string, input?: unknown, options?: { key?: string }): Promise<any>;
+  /** Runs such commands at their times. Call it once, when the application starts. */
+  schedule(jobs: Job[]): Schedule;
   runtime: Runtime;
 }
 
@@ -611,7 +619,16 @@ export function createApp(options: AppOptions): App {
     }
   }
 
-  return { call, handle, bodyLimit, system, runtime: rt };
+  const now = () => fixedNow ?? rt.now();
+  return {
+    call,
+    handle,
+    bodyLimit,
+    system,
+    run: (name, input, { key } = {}) => runAsSystem(rt, now, name, input, key),
+    schedule: (jobs) => schedule(rt, now, jobs),
+    runtime: rt,
+  };
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };
