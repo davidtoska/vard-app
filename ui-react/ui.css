@@ -556,6 +556,18 @@ button.vui-account:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Why a button cannot be used is in its tooltip, and a finger cannot open that. */
+@media (hover: none) {
+  .vui-stuck-why {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    color: var(--vui-muted);
+    font-size: 0.9em;
+  }
+}
 .vui-waiting {
   margin: 0;
 }

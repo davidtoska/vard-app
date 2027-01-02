@@ -24,6 +24,8 @@ export interface Choices {
   more(): void;
   /** Without it, trying again is of no use. */
   retry?(): void;
+  /** What to call the one that is chosen, when it is not among the choices. */
+  unknown?: string;
 }
 
 export const nothing = () => {};
@@ -176,7 +178,9 @@ export function ComboInput(props: {
   const waiting = loading || (!found.done && error === null);
   const text = search ?? chosen?.label ?? "";
   // What is chosen and has no name is said where the name would be: an id is of no use.
-  const placeholder = unnamed ? (waiting ? "…" : ui.words.notAvailable) : undefined;
+  const placeholder = unnamed
+    ? (found.unknown ?? (waiting ? "…" : ui.words.notAvailable))
+    : undefined;
   const label = props.shared["aria-labelledby"] ?? `${id}-label`;
   const said = !open
     ? ""

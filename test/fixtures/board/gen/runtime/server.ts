@@ -6,7 +6,7 @@ import { statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { type App, overloaded, Problem } from "./app.ts";
-import { addressIn, isLoopback, isLoopbackHost } from "./auth.ts";
+import { addressIn, isLoopback, isLoopbackHost, place } from "./auth.ts";
 import { automaticBackups } from "./backup.ts";
 import type { ServerSettings } from "./config.ts";
 import { flushLog, inRequest, type LogEntry, type RequestContext } from "./log.ts";
@@ -16,6 +16,11 @@ import { uuidv7 } from "./util.ts";
 export interface Limits {
   /** Requests at once. */
   requests: number;
+  /**
+   * Of those, from one address, that wait for the caller and not for the server. Above it the
+   * oldest of them gives its place to a new request, when every place is taken.
+   */
+  held: number;
   /** For the first lines of a request to arrive, in milliseconds. */
   headers: number;
   /** For a body that is not a file to arrive, in milliseconds. */
@@ -35,6 +40,7 @@ export interface Limits {
 }
 export const LIMITS: Limits = {
   requests: 200,
+  held: 10,
   headers: 10_000,
   body: 30_000,
   answer: 30_000,
@@ -174,6 +180,16 @@ function endInPieces(res: ServerResponse): void {
  */
 const HEALTH = new Set(["/health", "/health/live", "/health/ready"]);
 
+/** A request that has one of the places. */
+interface Taken {
+  /** Who it is from, as far as the limits tell callers apart. */
+  from: string;
+  /** Whether it is the caller who decides how long it takes: half a body, or an answer not taken. */
+  held: () => boolean;
+  /** Ends it, so that another gets the place. */
+  cut: () => void;
+}
+
 /** What is known about a connection. */
 interface Connection {
   /** Requests whose first lines have come, and that are not answered yet. */
@@ -200,7 +216,10 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     log(entry);
   };
   let stopping: Promise<boolean> | null = null;
+  /** Requests that are not answered yet, also those that were turned away. A stop waits for them. */
   let running = 0;
+  /** Those that the limit is for, the oldest first. */
+  const places = new Set<Taken>();
   let overloadedAt = 0;
   const connections = new Map<Socket, Connection>();
   /** What ends each request that still waits for its body, when that is not a file. */
@@ -262,6 +281,49 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
       });
     }
     return address;
+  }
+
+  /**
+   * Whether there is a place for one more. A caller who sends half a body, or reads nothing of an
+   * answer, holds a place at no cost, and could hold all of them. So when none is left, the address
+   * that holds the most gives back its oldest. A request that the server works on is never ended.
+   */
+  function hasPlace(): boolean {
+    if (places.size < limits.requests) return true;
+    const holding = new Map<string, Taken[]>();
+    for (const one of places) {
+      if (!one.held()) continue;
+      const same = holding.get(one.from);
+      if (same) same.push(one);
+      else holding.set(one.from, [one]);
+    }
+    let most: Taken[] = [];
+    for (const same of holding.values()) if (same.length > most.length) most = same;
+    const full = `More than ${limits.requests} requests at once.`;
+    if (most.length <= limits.held) {
+      sayOverloaded(`${full} Those above it are answered 503.`);
+      return false;
+    }
+    const [oldest] = most as [Taken];
+    sayOverloaded(
+      `${full} ${most.length} of them are from one address, and wait for it to send or to read. The oldest of those are ended, so that others get their places.`,
+      oldest.from,
+    );
+    places.delete(oldest);
+    oldest.cut();
+    return true;
+  }
+
+  /** The address is that of the one who does it, as in the lines about signing in. */
+  function sayOverloaded(reason: string, address?: string): void {
+    if (Date.now() - overloadedAt <= 60_000) return;
+    overloadedAt = Date.now();
+    log({
+      level: "warn",
+      event: "overloaded",
+      reason: `${reason} Said at most once a minute.`,
+      ...(address === undefined ? {} : { address }),
+    });
   }
 
   function refuse(res: ServerResponse, context: RequestContext, problem: Problem): void {
@@ -351,6 +413,8 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     const hasBody =
       req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"]) > 0;
     let slow = false;
+    let cut = false;
+    let taken: Taken | undefined;
     const tooLate = () => {
       if (req.complete || context.slowBody) return;
       slow = true;
@@ -363,9 +427,10 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     endInPieces(res);
     res.on("close", () => {
       running -= 1;
+      if (taken) places.delete(taken);
       clearTimeout(late);
       arriving.delete(tooLate);
-      const whole = res.writableFinished && !slow;
+      const whole = res.writableFinished && !slow && !cut;
       const status = whole ? res.statusCode : 499;
       if (health && status === 200) return;
       log({
@@ -378,7 +443,13 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
           status,
           ...(!whole
             ? {
-                code: slow ? "BodyTimeout" : connection.stalled ? "AnswerTimeout" : "ClientLeft",
+                code: cut
+                  ? "PlaceTaken"
+                  : slow
+                    ? "BodyTimeout"
+                    : connection.stalled
+                      ? "AnswerTimeout"
+                      : "ClientLeft",
               }
             : context.code
               ? { code: context.code }
@@ -395,17 +466,27 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
           "This server answers only the machine it runs on. NODE_ENV=production lets others reach it.";
         return refuse(res, context, new Problem(403, "OnlyThisMachine", detail));
       }
-      // Whether the server lives must be answered also when it has too much to do.
-      if (running > limits.requests && !health) {
-        if (Date.now() - overloadedAt > 60_000) {
-          overloadedAt = Date.now();
-          const reason = `More than ${limits.requests} requests at once. Those above it are answered 503. Said at most once a minute.`;
-          log({ level: "warn", event: "overloaded", reason });
-        }
-        return refuse(res, context, overloaded());
-      }
       // What watches the server asks it directly, and that says nothing of the proxy in front.
       context.address = health ? null : callerOf(req);
+      // Whether the server lives must be answered also when it has too much to do.
+      if (!health) {
+        if (!hasPlace()) return refuse(res, context, overloaded());
+        taken = {
+          from: (context.address && place(context.address)) ?? "unknown",
+          held: () =>
+            req.socket.writableLength > 0 ||
+            // Files have a limit of their own. A body that nobody has asked for yet stops by itself.
+            (hasBody &&
+              !req.complete &&
+              !context.slowBody &&
+              req.readableLength < req.readableHighWaterMark),
+          cut: () => {
+            cut = true;
+            req.socket.destroy();
+          },
+        };
+        places.add(taken);
+      }
       return listener(req, res, context.address);
     });
   }

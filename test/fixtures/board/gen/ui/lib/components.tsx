@@ -69,10 +69,11 @@ import {
   finished,
   firstOf,
   formatValue,
+  formErrors,
   type Go,
   holdsNothing,
-  inputErrors,
   isNothing,
+  keepsOption,
   LONG_TEXT,
   languageName,
   listRequest,
@@ -952,6 +953,8 @@ export interface FormField {
   help?: TextValue;
   /** The value the field starts with. Without the key, it starts with the default of the input. */
   initial?: unknown;
+  /** What the option of a choice set that it starts with is called, when the view brought it. */
+  storedLabel?: unknown;
   options?: Options;
 }
 
@@ -993,6 +996,8 @@ export const Form = /* @__PURE__ */ isPart(
     const [asking, setAsking] = useTheirs(false);
     // The fields that were changed after the last answer: what it said about them is old.
     const [mended, setMended] = useState<readonly string[]>([]);
+    // The inputs whose option can no longer be chosen.
+    const [archived, setArchived] = useState<readonly string[]>([]);
     // In a row the form is in a dialog. Another user who signs in does not find it open.
     const [open, setOpen] = useTheirs(false);
     const [checked, setChecked] = useState(0);
@@ -1037,7 +1042,6 @@ export const Form = /* @__PURE__ */ isPart(
     }, [running.error]);
     useGuard(Object.keys(typed).length > 0, () => unsaved(typed, given.current, first));
 
-    const invalid = inputErrors(running.error);
     // A field that chooses among rows the caller cannot read is not shown when it can be left out.
     // What it starts with is still sent. It is shown, with why, when a value is needed, and when the
     // service would fill in its default over a value that is not known here.
@@ -1049,6 +1053,7 @@ export const Form = /* @__PURE__ */ isPart(
       return from.initial && (from.hidden || (from.value === null && !field.nullable));
     });
     const shownInputs = new Set(fields.map((f) => f.input));
+    const invalid = formErrors(running.error, shownInputs);
     const others = invalid.filter((e) => !shownInputs.has(e.field));
     const labelOf = (input: string) => {
       const field = props.fields.find((f) => f.input === input);
@@ -1056,7 +1061,10 @@ export const Form = /* @__PURE__ */ isPart(
     };
     // A value that was in use is about the fields it names, and is old when one of them is changed.
     const settledSince = conflictFields(running.error).some((name) => mended.includes(name));
+    // Nor does the service name the input of an option that is archived. The form knows which it is.
+    const refused = errorCode(running.error) === "OptionArchived" ? archived : [];
     const messagesOf = (input: string) => {
+      if (refused.includes(input) && !mended.includes(input)) return [ui.words.archivedOption];
       const messages = mended.includes(input)
         ? []
         : invalid
@@ -1077,7 +1085,11 @@ export const Form = /* @__PURE__ */ isPart(
         delete held[input];
         if (initial && !hidden && fieldOf(input).nullable) values[input] = null;
       }
-      return commandBody(inputs, values, held, first);
+      return commandBody(inputs, values, held, first, gone);
+    };
+    const gone = {
+      inputs: archived,
+      changes: under(ui.meta.commands, props.command)?.target !== undefined,
     };
 
     // The keyboard is moved to the first field with an error: after a check here, and after the
@@ -1164,6 +1176,10 @@ export const Form = /* @__PURE__ */ isPart(
       if (field.type === "file" && !field.optional && field.nullable && isNothing(states[input])) {
         return ui.words.fileGoes;
       }
+      if (archived.includes(input) && messagesOf(input).length === 0) {
+        const kept = keepsOption(input, field, states[input], from, gone);
+        return kept ? ui.words.keepsOption : ui.words.archivedOption;
+      }
       if (!from || !changedUnder(under(typed, input), from)) return undefined;
       const options = props.fields.find((f) => f.input === input)?.options;
       // An id says nothing to the user.
@@ -1213,6 +1229,13 @@ export const Form = /* @__PURE__ */ isPart(
               state={states[field.input]}
               onChange={(state) => change(field.input, state)}
               options={field.options}
+              storedLabel={Object.hasOwn(typed, field.input) ? null : field.storedLabel}
+              onArchived={(is) =>
+                setArchived((now) => {
+                  const rest = now.filter((one) => one !== field.input);
+                  return is ? [...rest, field.input] : rest;
+                })
+              }
               upload={{ command: props.command, input: field.input }}
               onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
             />
@@ -1227,7 +1250,7 @@ export const Form = /* @__PURE__ */ isPart(
             </ul>
           )}
           {/* What the answer says of single fields is said at them, and not once more here. */}
-          {invalid.length === 0 && !settledSince && (
+          {invalid.length === 0 && !settledSince && refused.length === 0 && (
             <CommandFailure running={running} retry={again()} label={labelOf} />
           )}
           {/* The service says no by now. What the user has typed is theirs to copy. */}
@@ -1418,11 +1441,15 @@ export const Action = /* @__PURE__ */ isPart(
           <Icon name={props.icon} />
           {label}
         </button>
-        {stuck && (
-          <span id={`${id}-stuck`} className="vui-hidden">
-            {why}
-          </span>
-        )}
+        {stuck &&
+          (row === "" ? (
+            <Stuck id={`${id}-stuck`} why={why} />
+          ) : (
+            // A list would say it in every row, so there it is in the tooltip where one can be opened.
+            <span id={`${id}-stuck`} className="vui-hidden vui-stuck-why">
+              {why}
+            </span>
+          ))}
         {rest}
       </span>
     );

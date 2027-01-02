@@ -314,7 +314,7 @@ vard-app writes Node.js, SQLite and React, and nothing else. That is a choice: t
 
 ## What is not there yet
 
-- **Themes.** Step 8 is a list of values at the top of `gen/ui/lib/ui.css`, which `web/styles.css` gives other values. Whether that list is the fixed interface for the look is not decided. An app cannot yet replace one component with its own.
+- **A component of your own in place of one that is there.** The look is changed by the values at the top of `gen/ui/lib/ui.css`, which are the fixed interface for it: see "The look" in [components.md](components.md). An app cannot yet replace one component with its own.
 - **Tests in a browser.** The screens are checked by types, by tests without a browser, and by hand. The repository of vard-app has a page with every component in every state: `pnpm exec vite test/catalogue --port 3240`.
 
 See the [roadmap](roadmap.md) for the order, and [what we have learned](lessons.md) for why the loop looks like this.

@@ -436,7 +436,7 @@ test("what a server in production says when it is refused has no value that some
     );
     // A database from before vard-app kept a record can have a text where there is an enum now.
     const level = service({ code: { type: "Level" } });
-    level.types = { Level: { kind: "enum", values: ["low"] } };
+    level.types = { Level: { values: ["low"] } };
     assert.deepEqual(unknownValues(db, level), [
       `Task.code has a value that Level does not have in 2 row(s), such as ${id(1)}. Give the rows another value.`,
     ]);

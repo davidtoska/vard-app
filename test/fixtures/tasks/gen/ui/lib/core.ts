@@ -63,6 +63,8 @@ export interface ViewMeta {
 export interface CommandMeta {
   input: Record<string, FieldMeta>;
   idempotency?: string;
+  /** The row that the command is about. */
+  target?: { entity: string; by: string };
 }
 
 /** The part of gen/meta.ts that the components read. It holds names and types, and no rules. */
@@ -279,7 +281,7 @@ function formatOne(value: unknown, field: FieldMeta, format: Format): string {
     case "json":
       return JSON.stringify(value);
     case "file":
-      return String(at(value, "filename") ?? "");
+      return fileName(at(value, "filename"));
     case "string":
     case "email":
     case "uuid":
@@ -718,6 +720,13 @@ export function outside(value: unknown, field: FieldMeta): Mistake | null {
   return null;
 }
 
+/**
+ * The name of a file as it is shown. A character that turns the direction of text is shown as one
+ * that is unknown: with it, a name that ends in ".exe" looks as if it ended in ".png".
+ */
+export const fileName = (name: unknown): string =>
+  String(name ?? "").replace(/[\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+
 /** A size in bytes as a person reads it: "5 MB". */
 export function formatBytes(bytes: number, language: string): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte"];
@@ -891,19 +900,23 @@ export function needsValue(field: FieldMeta): boolean {
 /** A text that may be longer than this is written in a field of several lines. */
 export const LONG_TEXT = 200;
 
+/** What in a pattern can fit a line break: what is not something, and the kinds that have it. */
+const MAY_BREAK = /\[\^|[\n\r]|\\[snrvfcuxDWPp]/;
+
 /**
  * How a text is filled in: `long` over several lines, when its limit is far above one line.
  * `open` starts as one line and grows: a text without a limit, or one that has line breaks. A
  * field of one line takes the line breaks out of what it is given. `null` is such a field, and so
- * is a `short` one, such as a value in a list, until it is given a text with line breaks.
+ * is a `short` one, such as a value in a list, until it is given a text with line breaks. A code
+ * with a pattern is one too: a line break would only make it wrong, in a way nobody sees.
  */
 export function textShape(field: FieldMeta, state: unknown, short = false): "long" | "open" | null {
   if (field.type !== "string") return null;
   const most = field.constraints?.max_len;
   if (most !== undefined && most > LONG_TEXT) return "long";
-  return (most === undefined && !short) || (typeof state === "string" && /[\r\n]/.test(state))
-    ? "open"
-    : null;
+  const { pattern } = field.constraints ?? {};
+  const open = most === undefined && !short && (!pattern || MAY_BREAK.test(pattern));
+  return open || (typeof state === "string" && /[\r\n]/.test(state)) ? "open" : null;
 }
 
 /**
@@ -1074,6 +1087,35 @@ function untouched(state: unknown, field: FieldMeta, first: First | undefined): 
   );
 }
 
+/** The inputs whose option is archived by now, and whether the command changes a row that is there. */
+export interface Archived {
+  inputs: readonly string[];
+  changes: boolean;
+}
+const NONE_ARCHIVED: Archived = { inputs: [], changes: false };
+
+/**
+ * Whether a row goes on with the archived option it has. The service keeps it, and refuses it when
+ * it is sent, so a form that the user did not touch there leaves it out, as it does with a value
+ * the caller may not read. Only when that changes nothing: the input may be left out and has no
+ * default, and the command changes a row. In a new row it would be gone, and nobody told. There it
+ * is sent as it is, and the service says no.
+ */
+export const keepsOption = (
+  name: string,
+  field: FieldMeta,
+  state: unknown,
+  from: First | undefined,
+  archived: Archived,
+): boolean =>
+  archived.changes &&
+  archived.inputs.includes(name) &&
+  !isNothing(state) &&
+  field.optional === true &&
+  field.default === undefined &&
+  from?.initial === true &&
+  same(state, from.state);
+
 /**
  * The body of a command. A value from `initial` that the user emptied is sent as `null` when the
  * input may be `null`. Otherwise a field the user left empty is left out when the input may be
@@ -1090,6 +1132,7 @@ export function commandBody(
   values: Record<string, unknown> = {},
   states: Record<string, unknown> = {},
   first: Record<string, First> = {},
+  archived: Archived = NONE_ARCHIVED,
 ): { body: Row; errors: Record<string, Mistake> } {
   const body: Row = {};
   const errors: Record<string, Mistake> = {};
@@ -1109,6 +1152,7 @@ export function commandBody(
       if (!field.optional || field.default !== undefined) errors[name] = "unseen";
       continue;
     }
+    if (keepsOption(name, field, state, from, archived)) continue;
     const sent = fromState(state, field);
     if ("error" in sent) {
       errors[name] = sent.error;
@@ -2000,6 +2044,21 @@ const AT_FIELDS = [
 /** What an answer says about the single inputs of a form. */
 export const inputErrors = (error: unknown): WrongInput[] =>
   AT_FIELDS.includes(errorCode(error) ?? "") ? fieldErrors(error) : [];
+
+/**
+ * The same in a form with the fields `shown`. Values that are taken together are one error, and not
+ * one for each of them: with several of the fields in the form it is said once, for the whole form,
+ * and with one of them it is said at that one.
+ */
+export function formErrors(error: unknown, shown: ReadonlySet<string>): WrongInput[] {
+  const errors = inputErrors(error);
+  const together = conflictFields(error);
+  if (together.length < 2) return errors;
+  const here = together.filter((field) => shown.has(field));
+  return errors.filter(
+    (one) => one.rule !== "unique" || (here.length === 1 && one.field === here[0]),
+  );
+}
 
 const LIMITS = {
   min_len: "tooShort",

@@ -8,6 +8,7 @@ import { FileChooser } from "./controls.tsx";
 import {
   errorText,
   fileKinds,
+  fileName,
   fileRefused,
   fill,
   formatBytes,
@@ -253,7 +254,7 @@ export function FileField(props: FileFieldProps) {
       return {
         key: `${made}-${count.current++}`,
         file,
-        name: file.name,
+        name: fileName(file.name),
         size: file.size,
         state: refused ? "failed" : "waiting",
         error: refused || undefined,
@@ -273,7 +274,7 @@ export function FileField(props: FileFieldProps) {
     ...value.map(
       (one, index): FieldFile => ({
         key: `${index} ${one.file}`,
-        name: one.filename,
+        name: fileName(one.filename),
         size: one.size,
         state: "sent",
       }),

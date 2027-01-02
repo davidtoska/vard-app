@@ -30,7 +30,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 
 ## The screens
 
-`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. The menu follows the role when it is changed, as the rest of the screens do. With the sign-in for development there is also a line above the screens, where you choose who to be. A role is shown by the labels that the interface has in `enums` for the type of `User.role`.
+`SignIn` in `web/App.tsx` is made of the same components as the rest of the app, and looks like it. It shows the sign-in until somebody is signed in. Then the header of the screens has their name, with a menu: **Accounts** for a manager, **Change password** and **Sign out**. The accounts are a step in the history of the browser, so its button leads back from them. Somebody who is signed in and opens the link of another user is told so before they choose a password. The menu follows the role when it is changed, as the rest of the screens do. With the sign-in for development there is also a line above the screens, where you choose who to be. A role is shown by the labels that the interface has in `enums` for the type of `User.role`.
 
 | Of `SignIn` | For |
 |---|---|
@@ -214,7 +214,7 @@ An app made before vard-app had this keeps its own `src/auth.ts`, and works as i
 1. **The role.** Give `User` a field `role`, as above. In a service that is in use the rows need a value: `npm run migration user-role`, and give them the role that may do the least. A person decides who gets more.
 2. **`src/auth.ts`**: replace it with the one at the top of this page. Where it read API keys, they go in `otherwise`.
 3. **`src/main.ts`**: replace it, as "An app from before" in [production.md](production.md) says. Remove `/dev/users`. The first user gets a `role`, and is only made in `developmentData`.
-4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy, and add the `cssTarget` that `npm run gen` names.
+4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy. Add `cssTarget` if `npm run gen` names it.
 5. **`package.json`**: add the script `"user": "node gen/user.ts"`. Then `npm run user list`, and `npm run user invite` for each user who is there.
 
 ```tsx

@@ -167,9 +167,11 @@ function element(name: string, props: Props, children: string[] | null, pad: str
 class ScreenWriter {
   used = new Set<string>();
   screen: Doc;
+  service: Doc | undefined;
 
-  constructor(screen: Doc) {
+  constructor(screen: Doc, service?: Doc) {
     this.screen = screen;
+    this.service = service;
   }
 
   private use(name: string): string {
@@ -212,11 +214,18 @@ class ScreenWriter {
     return ["(row) => (", `${pad}    <>`, ...inner, `${pad}    </>`, `${pad}  )`].join("\n");
   }
 
-  private field(field: Doc): string {
+  private field(field: Doc, command: string): string {
     const parts = [`input: ${js(field.input)}`];
     if (field.label !== undefined) parts.push(`label: ${js(field.label)}`);
     if (field.help !== undefined) parts.push(`help: ${js(field.help)}`);
     if (field.initial !== undefined) parts.push(`initial: ${this.expr(valueExpr(field.initial))}`);
+    // An option that is archived is not among the choices, and the row may know what it is called.
+    const input = this.service?.commands?.[command]?.input?.[field.input];
+    const path: unknown = field.initial?.field;
+    const chosen = input?.choice_set && !input.array && !field.options;
+    if (chosen && typeof path === "string" && path.endsWith("_id")) {
+      parts.push(`storedLabel: ${this.expr(`at(row, ${js(`${path.slice(0, -3)}.label`)})`)}`);
+    }
     if (field.options) parts.push(this.options(field.options));
     return `{ ${parts.join(", ")} }`;
   }
@@ -279,7 +288,7 @@ class ScreenWriter {
             command: js(c.command),
             title: text(c.title),
             fields: this.lines(
-              (c.fields as Doc[]).map((f) => this.field(f)),
+              (c.fields as Doc[]).map((f) => this.field(f, c.command)),
               pad,
             ),
             values: values(c.values),
@@ -341,14 +350,14 @@ class ScreenWriter {
 
   /** The same writer over other components, so that what it uses is remembered here. */
   private fork(components: Doc): ScreenWriter {
-    const writer = new ScreenWriter({ ...this.screen, components });
+    const writer = new ScreenWriter({ ...this.screen, components }, this.service);
     writer.used = this.used;
     return writer;
   }
 }
 
-function screenFile(name: string, component: string, screen: Doc): string {
-  const writer = new ScreenWriter(screen);
+function screenFile(name: string, component: string, screen: Doc, service?: Doc): string {
+  const writer = new ScreenWriter(screen, service);
   const body = element(
     "Screen",
     { title: js(screen.title) },
@@ -535,7 +544,7 @@ export function writeScreens(doc: Doc, service?: Doc): Record<string, string> {
     "gen/ui/sign-in.tsx": signInFile(doc, service),
   };
   for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
-    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
+    gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen, service);
   }
   return gen;
 }

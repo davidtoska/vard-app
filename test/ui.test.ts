@@ -559,6 +559,29 @@ test("what a screen uses is named, also in its groups, and not what belongs to i
   assert.match(app, /projects: \{ component: ProjectsScreen, params: \{\}, uses: \{"views":/);
 });
 
+test("a form that starts with an option says what it was called, when the row knows", () => {
+  const doc = next();
+  const field = (input: string) => ({ input, initial: { field: input } });
+  doc.screens.overview.components.edit = {
+    type: "form",
+    command: "task.label",
+    fields: [field("label_id"), field("project_id")],
+  };
+  doc.screens.overview.components.mine.row_actions = ["edit"];
+  const input = { label_id: { type: "uuid", choice_set: "label" }, project_id: { type: "uuid" } };
+  const gen = writeScreens(doc, {
+    roles: ["member"],
+    commands: { "task.label": { input } },
+    entities: {},
+  });
+  const screen = gen["gen/ui/screens/overview.tsx"]!;
+  assert.match(
+    screen,
+    /\{ input: "label_id", initial: at\(row, "label_id"\), storedLabel: at\(row, "label\.label"\) \}/,
+  );
+  assert.match(screen, /\{ input: "project_id", initial: at\(row, "project_id"\) \}/);
+});
+
 test("what came last in the format is written as the components take it", () => {
   const gen = writeScreens(next());
   const app = gen["gen/ui/app.tsx"]!;
@@ -1137,7 +1160,10 @@ const meta: ServiceMeta = {
         title: { type: "string", constraints: { max_len: 200 } },
         description: { type: "string", nullable: true, optional: true },
         due_on: { type: "date", nullable: true, optional: true },
+        label_id: { type: "uuid", choice_set: "label", nullable: true, optional: true },
+        kind_id: { type: "uuid", choice_set: "label" },
       },
+      target: { entity: "Task", by: "task_id" },
     },
   },
 };
@@ -2089,6 +2115,11 @@ test("an action with a null for an input that does not take it is shown, but can
   assert.deepEqual(described(buttonOf(host, "Rename")), [
     "This cannot be done here: a value is missing.",
   ]);
+  // And it is there to be seen: a finger opens no tooltip.
+  const why = dom.document.getElementById(
+    buttonOf(host, "Rename").getAttribute("aria-describedby")!,
+  )!;
+  assert.equal((why.getAttribute("class") ?? "").includes("vui-hidden"), false);
   await press(host, "Rename");
   assert.equal(api.calls.command.length, 0);
   // A way with a null for a param is not offered.
@@ -5114,6 +5145,67 @@ test("a pattern that does not fit is said with an example when one can be made",
   assert.equal(say("[A-Z]+", { min_len: 5 }), plain);
 });
 
+test("a row keeps an option that is archived when its form is saved", async () => {
+  let refuses = false;
+  const api = fakeService({
+    command: () => {
+      if (refuses) throw problem("OptionArchived", "label_id can no longer be chosen.");
+      return {};
+    },
+    options: () => ({ items: [{ id: "o1", label: "Roof", active: true }] }),
+  });
+  const row = { label_id: "old", label: { label: "Plumbing" } };
+  const form = (command: string, input: string, more: object = {}) =>
+    h(lib.Form, {
+      command,
+      fields: [
+        { input: "title", initial: "Tap" },
+        { input, initial: row.label_id, storedLabel: lib.at(row, "label.label") },
+      ],
+      values: { task_id: "t1", expected_version: 2 },
+      ...more,
+    } as any);
+  const edit = await show(form("task.edit", "label_id"), api.client);
+  const field = fieldOf(edit.host, "Label id");
+  const chosen = field.options.find((option) => option.selected);
+  assert.deepEqual([chosen?.value, textOf(chosen!)], ["old", "Plumbing"]);
+  assert.deepEqual(described(field), [
+    "This can no longer be chosen. It stays until you choose another.",
+  ]);
+  await write(fieldOf(edit.host, "Title"), "Sink");
+  await submit(edit.host);
+  const sent = () => api.calls.command.at(-1)!.input;
+  assert.deepEqual(sent(), { title: "Sink", task_id: "t1", expected_version: 2 });
+  // Another one, and none at all, are what the user says.
+  await write(field, "o1");
+  await submit(edit.host);
+  assert.equal(sent().label_id, "o1");
+  await write(field, "");
+  await submit(edit.host);
+  assert.equal(sent().label_id, null);
+  await edit.close();
+
+  // An input that must be sent, and a row that is new: what is there is sent, and the service
+  // refuses it. It is said at the field, before and after.
+  refuses = true;
+  for (const [command, input, label] of [
+    ["task.edit", "kind_id", "Kind id"],
+    ["task.create", "label_id", "Label id"],
+  ] as const) {
+    const { host, close } = await show(form(command, input), api.client);
+    const said = ["This can no longer be chosen. Choose another."];
+    assert.deepEqual(described(fieldOf(host, label)), said);
+    await submit(host);
+    assert.equal(sent()[input], "old");
+    assert.deepEqual(described(fieldOf(host, label)), said);
+    assert.equal(fieldOf(host, label).getAttribute("aria-invalid"), "true");
+    assert.ok(!textOf(host).includes("One of the choices"));
+    await write(fieldOf(host, label), "o1");
+    assert.deepEqual(described(fieldOf(host, label)), []);
+    await close();
+  }
+});
+
 test("a value that is in use names the labels of the fields, and never the names they are stored by", async () => {
   let detail = "";
   const api = fakeService({
@@ -5149,6 +5241,47 @@ test("a value that is in use names the labels of the fields, and never the names
   }
 });
 
+test("values that are taken together are one error, which is old when one of them is changed", async () => {
+  const api = fakeService({
+    command: () => {
+      throw Object.assign(problem("UniqueConflict", "It is in use."), {
+        errors: ["sku", "count"].map((field) => ({ field, message: "In use.", rule: "unique" })),
+      });
+    },
+  });
+  const sku = { input: "sku", label: { en: "Product", nb: "Vare" } };
+  const alerts = (host: any) => all(host, '[role="alert"]').map(textOf);
+  const wrong = (host: any) => all(host, '[aria-invalid="true"]').length;
+
+  // Both are in the form: it is said once, with both names.
+  const both = await inShop(saveItem([sku, "count", "weight"]), api.client, "nb");
+  await submit(both.host);
+  assert.deepEqual(alerts(both.host), [
+    "Vare, Count: disse verdiene er allerede i bruk sammen. Endre en av dem.",
+  ]);
+  assert.equal(wrong(both.host), 0);
+  await write(fieldOf(both.host, "Weight"), "1");
+  assert.equal(alerts(both.host).length, 1);
+  await write(fieldOf(both.host, "Count"), "2");
+  assert.deepEqual(alerts(both.host), []);
+  await both.close();
+
+  // The screen gives the other: it is said at the one there is, and nowhere else.
+  const alone = await inShop(saveItem([sku, "weight"]), api.client, "nb");
+  await submit(alone.host);
+  const field = fieldOf(alone.host, "Vare");
+  assert.deepEqual(described(field), ["Dette er allerede i bruk. Velg noe annet."]);
+  assert.equal(wrong(alone.host), 1);
+  assert.equal(
+    all(alone.host, ".vui-error").length,
+    all(alone.host, ".vui-field .vui-error").length,
+  );
+  await write(field, "ABC-1234");
+  assert.equal(wrong(alone.host), 0);
+  assert.equal(all(alone.host, ".vui-error").length, 0);
+  await alone.close();
+});
+
 test("an error of the standard is in the language of the screen, and one of the application as it is", () => {
   const nb = wordsFor("nb");
   const refused = problem("Forbidden", "You cannot do this.");
@@ -5169,7 +5302,8 @@ test("an error of the standard is in the language of the screen, and one of the 
   ];
   never.push("MethodNotAllowed", "UnsupportedMediaType", "IdempotencyKeyReused", "InvalidCursor");
   assert.deepEqual(
-    RESERVED_ERROR_CODES.filter(
+    // The last two are the server's own.
+    [...RESERVED_ERROR_CODES, "DatabaseChanged", "Overloaded"].filter(
       (code: string) => ![...own, ...never].includes(code) && !Object.hasOwn(nb.codes, code),
     ),
     [],

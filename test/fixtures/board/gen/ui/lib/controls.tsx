@@ -179,7 +179,7 @@ export function FileChooser({
 /** One choice among a few, in the list of the browser. */
 export function SelectInput(props: {
   shared: Shared;
-  found: Pick<Choices, "loading" | "error">;
+  found: Pick<Choices, "loading" | "error" | "unknown">;
   choices: readonly Choice[];
   /** The value that is chosen, or "". */
   value: string;
@@ -188,6 +188,7 @@ export function SelectInput(props: {
 }) {
   const { shared, found, choices, value, canBeEmpty } = props;
   const { words } = useBase();
+  const unknown = found.unknown ?? (found.loading ? "…" : words.notAvailable);
   const known = choices.some((choice) => choice.value === value);
   // An empty list of choices is only shown when there are none.
   const unread = choices.length === 0 && (found.loading || found.error !== null);
@@ -200,7 +201,7 @@ export function SelectInput(props: {
         {...rest}
         type="text"
         readOnly
-        value={chosen ?? (value === "" ? words.none : found.loading ? "…" : words.notAvailable)}
+        value={chosen ?? (value === "" ? words.none : unknown)}
       />
     );
   }
@@ -219,9 +220,7 @@ export function SelectInput(props: {
         value === "" && <option value="" disabled hidden />
       )}
       {/* A value that is not among the choices stays what it is until the user chooses. */}
-      {value !== "" && !known && (
-        <option value={value}>{found.loading ? "…" : words.notAvailable}</option>
-      )}
+      {value !== "" && !known && <option value={value}>{unknown}</option>}
       {choices.map((choice) => (
         <option key={choice.value} value={choice.value}>
           {choice.label}

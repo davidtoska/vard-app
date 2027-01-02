@@ -265,7 +265,7 @@ export const parts = (
 
 ## Buttons
 
-A `Button` never sends a form unless it is told to, with `type="submit"`. With `busy` it does nothing, and keeps the keyboard. `disabled` takes the reason as a text, and the user can then read it. An `IconButton` must have a `label`: it is its name, and is shown when the pointer or the keyboard is at it.
+A `Button` never sends a form unless it is told to, with `type="submit"`. With `busy` it does nothing, and keeps the keyboard. `disabled` takes the reason as a text, and the user can then read it. An `Action` that cannot be used has the reason written beside its button. In the rows of a list it is the tooltip of the button, and is written there where nothing but a finger can point. An `IconButton` must have a `label`: it is its name, and is shown when the pointer or the keyboard is at it.
 
 ```tsx
 import { Button, ButtonGroup, IconButton } from "../gen/ui/lib/components.tsx";
@@ -764,7 +764,7 @@ export const charts = (
 
 ## ChoiceSet, ColorField and OptionBadge
 
-`ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change. The user is asked before what they have typed in a dialog of it is lost, and is told when a change fails after they closed the dialog.
+`ChoiceSet` is for who manages the options of a choice set: add, rename, give a colour, order, archive and bring back. It is only there when the service says that the caller manages the set. An option is never deleted, since rows still refer to it. A row that has an archived one keeps it, and its edit form can be saved: an optional input that is not touched is left out of the command, and the field says that the option stays until another is chosen. Where the input must be given, the service refuses it, and the field says that another must be chosen. Its key is suggested from the label, and cannot be changed after it is added. Everything on the screen that may show an option is read again after a change. The user is asked before what they have typed in a dialog of it is lost, and is told when a change fails after they closed the dialog.
 
 A `ColorField` has a few ready colours, and takes `#` and six hexadecimal digits. `OptionBadge` is a label with a dot in its colour. Nothing that is not such a colour comes into a style, and a text never stands on the colour.
 
@@ -1147,7 +1147,11 @@ export const receipt = (
 
 The values at the top of `gen/ui/lib/ui.css` are for `web/styles.css` to change. Each tone has a colour and a background: `--vui-success` and `--vui-success-bg`, `--vui-information` and `--vui-information-bg`. `--vui-shadow-above` is the shadow of what lies above the page. `--vui-side-width` is how wide a menu at the side is. `--vui-width` is how wide a page gets, and `--vui-wide` the same for one with a table of many columns, or with a table of four or more beside something else. `--vui-more` is the shadow where a table goes on. `--vui-table-height` is how high a table with `stickyHead` gets before its rows are scrolled.
 
-The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there must add it under `build`, or the screens lose their colours in production: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
+These values, and the attributes below, are the fixed interface for the look: a name that is there keeps its meaning, and the changelog says when one goes. The names of the classes, `.vui-...`, are not. They are how the components are built, and can change in any version: a style sheet that uses one may have to be changed after an upgrade. When a value is missing, ask for it in an [issue](https://github.com/davidtoska/vard-app/issues) before you reach for a class.
+
+Two things have no value of their own. The width where the screens are laid out for a phone, 640 px, cannot have one: CSS does not let a media query read a value. The menu for the language follows the values of every other field, `--vui-field-border`, `--vui-surface` and `--vui-radius`, so that it never looks like something else than a field.
+
+The colours are given with `light-dark()`, and `vite.config.ts` says so to the build with `cssTarget`. An app that was made before this line was there has the right colours too, since the style sheet in `gen/` is written for both. It needs the line in one case: when `web/styles.css` sets `--vui-scheme`, and has pairs with `light-dark()` of its own. Without it those pairs follow the system of the user, and not the scheme. `npm run gen` says so, and the line goes under `build`: `cssTarget: ["chrome123", "firefox120", "safari17.5"]`.
 
 A cell of a list and a field of a detail have `data-field` and `data-type`, and `data-value` when the field is an enum: the name of the value in the service. An enum is shown as a badge, and a style sheet can give a status its colour:
 

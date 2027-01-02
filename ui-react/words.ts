@@ -8,7 +8,7 @@
 export type Words = Record<keyof typeof en, string> & {
   /**
    * What the service says with a code of the standard. It writes `detail` in English, so there it
-   * is shown as it is. An application cannot use these codes for errors of its own.
+   * is shown as it is, but for the few that name an input. An application cannot use these codes for errors of its own.
    */
   codes: Record<string, string>;
 };
@@ -70,6 +70,8 @@ const en = {
   cannotSee: "This cannot be done here: it needs a value that is not shown to you.",
   hidden: "Not shown to you",
   unseen: "There may be a value here that is not shown to you.",
+  archivedOption: "This can no longer be chosen. Choose another.",
+  keepsOption: "This can no longer be chosen. It stays until you choose another.",
   fileGoes: "No file is chosen. A file that is stored already is taken away.",
   mayBeMore: "These are the first {n}. There may be more.",
   inUse: "This is already in use. Change one of the values.",
@@ -305,6 +307,8 @@ const nb: Words = {
   cannotSee: "Dette kan ikke gjøres her: det trengs en verdi som ikke vises for deg.",
   hidden: "Vises ikke for deg",
   unseen: "Her kan det være en verdi som ikke vises for deg.",
+  archivedOption: "Dette kan ikke lenger velges. Velg noe annet.",
+  keepsOption: "Dette kan ikke lenger velges. Det blir stående til du velger noe annet.",
   fileGoes: "Ingen fil er valgt. En fil som er lagret fra før, blir fjernet.",
   mayBeMore: "Dette er de første {n}. Det kan være flere.",
   inUse: "Dette er allerede i bruk. Endre en av verdiene.",
@@ -502,11 +506,23 @@ const nb: Words = {
     InvariantViolation: "Verdiene passer ikke sammen.",
     ValidationError: "Noen av verdiene er ikke gyldige.",
     InternalError: "Noe gikk galt i tjenesten.",
+    DatabaseChanged: "Tjenesten blir endret. Prøv igjen om litt.",
+    Overloaded: "Tjenesten har for mye å gjøre nå. Prøv igjen om litt.",
   },
 };
 
 /** The languages that are here. */
-export const WORDS: { en: Words; nb: Words } = { en: { ...en, codes: {} }, nb };
+export const WORDS: { en: Words; nb: Words } = {
+  en: {
+    ...en,
+    // What the service says of these has the name of the input in it, which no user knows.
+    codes: {
+      InvalidOption: "One of the choices cannot be used here.",
+      OptionArchived: "One of the choices can no longer be used.",
+    },
+  },
+  nb,
+};
 
 /** The first part of a language: `en` of `en-GB`. */
 export const baseOf = (language: string) => language.toLowerCase().split("-")[0]!;
@@ -556,6 +572,8 @@ const SIGN_IN_WORDS = {
     continueAs: "Continue as {name}",
     signOut: "Sign out",
     choose: "Choose a password",
+    linkOver:
+      "You are signed in as {name}. This link is for one user, and that can be somebody else. The password is theirs, and when you save it, you are signed in as them.",
     change: "Change password",
     changed: "Your password is changed.",
     current: "Your password now",
@@ -606,6 +624,8 @@ const SIGN_IN_WORDS = {
     continueAs: "Fortsett som {name}",
     signOut: "Logg ut",
     choose: "Velg et passord",
+    linkOver:
+      "Du er logget inn som {name}. Denne lenken er til én bruker, og det kan være en annen. Passordet blir den brukerens, og når du lagrer, blir du logget inn som den.",
     change: "Bytt passord",
     changed: "Passordet ditt er byttet.",
     current: "Passordet ditt nå",

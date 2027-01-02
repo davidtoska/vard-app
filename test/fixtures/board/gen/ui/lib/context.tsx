@@ -1139,6 +1139,8 @@ export function useCommand(
         announce(null);
       } else report(t(where), failure, () => void follow(sender.again()));
       if (errorCode(failure) === "VersionConflict") refresh();
+      // The choices are old: one of them was archived after they were read.
+      if (errorCode(failure) === "OptionArchived") refresh([OPTIONS]);
       return false;
     } finally {
       setBusy(false);

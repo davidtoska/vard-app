@@ -1,5 +1,6 @@
-// Signing in: the screens in front of the interface, and the line above it with the one who is
-// signed in. They talk to the addresses under /auth, and never to the service: what somebody may
+// Signing in: the screens in front of the interface, and the menu under the name of the one who is
+// signed in, which the header of the interface shows. A line above the interface has the same when
+// it has no such header, and with the sign-in for development. They talk to the addresses under /auth, and never to the service: what somebody may
 // see and do is decided there. See docs/signing-in.md of vard-app.
 import {
   type ReactNode,
@@ -17,6 +18,7 @@ import { Alert, Badge, Button, Skeleton } from "./basic.tsx";
 import { keepLanguage, keptLanguage, onKeptLanguage, speaksFor } from "./context.tsx";
 import { CopyButton } from "./copy.tsx";
 import {
+  at,
   errorCode,
   errorText,
   fieldErrors,
@@ -31,6 +33,7 @@ import {
 import { Checkbox, SearchField, TextField } from "./fields.tsx";
 import { FormLayout } from "./form.tsx";
 import { focusField } from "./frame.tsx";
+import { focusAround } from "./inputs.tsx";
 import { ConfirmDialog, Dialog, type MenuItem } from "./overlay.tsx";
 import { BaseProvider } from "./provider.tsx";
 import { AccountMenu, PageHeader } from "./shell.tsx";
@@ -156,6 +159,28 @@ const linkToken = (): string | null => LINK.exec(window.location.hash)?.[1] ?? n
 /** Takes what comes after the # out of the address, and out of the history of the browser. */
 const clearAddress = () =>
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+/**
+ * The accounts are a step in the history of the browser, so that its button leads from them to the
+ * screen the user came from. They have the address of that screen: what is behind them stays.
+ */
+const ACCOUNTS = "vui-accounts";
+const inAccounts = (): boolean => at(window.history.state, ACCOUNTS) === true;
+function stepIntoAccounts(): void {
+  const state = { ...Object(window.history.state), [ACCOUNTS]: true };
+  // A browser may refuse, such as when it is asked too often. Then only the page's own button leads back.
+  try {
+    window.history.pushState(state, "");
+  } catch {}
+}
+/** The step is there and the accounts are not: it is one of the screens now. */
+function forgetAccounts(): void {
+  if (!inAccounts()) return;
+  const { [ACCOUNTS]: _, ...state } = Object(window.history.state);
+  try {
+    window.history.replaceState(state, "");
+  } catch {}
+}
 
 /** Who the one who develops chose to be. Only the id, and only with the sign-in for development. */
 const DEVELOPER_KEY = "vui-developer";
@@ -341,6 +366,8 @@ function PasswordForm(props: {
   current?: boolean;
   /** There are screens behind it. */
   over: boolean;
+  /** What the user must know before they choose. */
+  about?: string;
   send(password: string, current: string): Promise<void>;
   onCancel(): void;
 }) {
@@ -370,6 +397,7 @@ function PasswordForm(props: {
   }, [form.error]);
   return (
     <Front title={props.title} onClose={props.over ? onCancel : undefined}>
+      {props.about && <p>{props.about}</p>}
       <Problem text={weak || wrong ? null : form.text} />
       <FormLayout
         onSubmit={start}
@@ -665,9 +693,24 @@ function Inside<C>(props: SignInProps<C>) {
   /** `undefined` until the server has answered. */
   const [me, setMe] = useState<Session | null | undefined>(undefined);
   const [failure, setFailure] = useState<unknown>(null);
+  /** Somebody has just signed in, and the screens have not come back yet. */
+  const came = useRef(false);
   /** Counts the times somebody signed in: each has a client of its own, which asks again. */
   const [round, setRound] = useState(0);
-  const [place, setPlace] = useState<"screens" | "password" | "accounts">("screens");
+  const [place, goTo] = useState<"screens" | "password" | "accounts">("screens");
+  const setPlace = useCallback((to: "screens" | "password" | "accounts") => {
+    if (to !== "accounts") forgetAccounts();
+    else if (!inAccounts()) stepIntoAccounts();
+    goTo(to);
+  }, []);
+  useEffect(() => {
+    // After a reload the screens are shown.
+    forgetAccounts();
+    const moved = () =>
+      goTo((now) => (inAccounts() ? "accounts" : now === "accounts" ? "screens" : now));
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  }, []);
   /**
    * The sign-in is shown over the screens, which wait. `other` has signed in meanwhile. `instead` is
    * when the user is signed in, and wants to be somebody else.
@@ -748,6 +791,7 @@ function Inside<C>(props: SignInProps<C>) {
   /** Somebody signed in. The screens of the same user are as they were, and ask again. */
   const arrived = (answer: Answer) => {
     turn.current++;
+    came.current = true;
     if (developers) {
       // A real session is used, and not the one of the sign-in for development.
       keepDeveloper("");
@@ -882,6 +926,7 @@ function Inside<C>(props: SignInProps<C>) {
         own={own}
         over={Boolean(me)}
         title={own.choose}
+        about={me ? fill(own.linkOver, { name: me.name }) : undefined}
         send={async (password) => {
           arrived(await request<Answer>("set-password", {}, { token, password }));
           setPlace("screens");
@@ -916,7 +961,7 @@ function Inside<C>(props: SignInProps<C>) {
         me={me}
         roleName={roleName}
         headers={headers}
-        onLeave={() => setPlace("screens")}
+        onLeave={() => (inAccounts() ? window.history.back() : setPlace("screens"))}
         onEnded={() => void ask()}
         onRefused={() => void changed()}
       />
@@ -951,22 +996,35 @@ function Inside<C>(props: SignInProps<C>) {
   const was = useRef<Element | null>(null);
   const behind = useRef<HTMLDivElement>(null);
   const had = useRef(covered);
+  // Read before anything is in front: a dialog takes the keyboard as soon as it is there.
+  if (covered && !had.current && behind.current?.contains(document.activeElement)) {
+    was.current = document.activeElement;
+  }
   useLayoutEffect(() => {
     if (had.current === covered) return;
     had.current = covered;
     if (covered) {
-      was.current = behind.current?.contains(document.activeElement)
-        ? document.activeElement
-        : was.current;
       if (!main.current?.contains(document.activeElement)) main.current?.focus();
       return;
     }
     const before = was.current;
+    const again = came.current;
     was.current = null;
+    came.current = false;
     const screens = behind.current;
-    if (!screens || screens.contains(document.activeElement)) return;
-    const back = before && screens.contains(before) ? before : screens.querySelector(".vui-main");
-    (back as HTMLElement | null)?.focus({ preventScroll: true });
+    if (!screens) return;
+    const now = document.activeElement;
+    const there = screens.contains(now);
+    const back = (
+      there
+        ? now
+        : before && screens.contains(before)
+          ? before
+          : (screens.querySelector("dialog[open]") ?? screens.querySelector(".vui-main"))
+    ) as HTMLElement | null;
+    // The button that led here goes away with its error, now that somebody has signed in.
+    if (again && back?.closest('[role="alert"]')) focusAround(back);
+    else if (!there) back?.focus({ preventScroll: true });
   }, [covered]);
 
   const shows = me && (taken === 0 || (covered && !over));

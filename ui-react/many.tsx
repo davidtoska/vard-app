@@ -12,7 +12,7 @@ import {
   errorText,
   fieldErrorText,
   fill,
-  inputErrors,
+  formErrors,
   newKey,
   type Row,
   type Text,
@@ -97,7 +97,7 @@ export function ManyBar(props: {
 
   /** Why a row was not done, as the user reads it. */
   const whyOf = (error: unknown, command: string): string => {
-    const fields = inputErrors(error);
+    const fields = formErrors(error, new Set());
     const input = inputsOf(command)?.input ?? {};
     return fields.length > 0
       ? fields.map((one) => fieldErrorText(one, under(input, one.field), ui)).join(" ")

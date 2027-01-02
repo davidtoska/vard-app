@@ -28,6 +28,7 @@ import {
   errorText,
   type FieldMeta,
   fileKinds,
+  fileName,
   fileRefused,
   fill,
   formatBytes,
@@ -65,15 +66,22 @@ const WAITS = "data-waits";
  */
 function keepKeyboard(pressed: HTMLElement) {
   if (document.activeElement !== pressed) return;
-  const place = pressed.closest<HTMLElement>(STAYS);
+  const place = focusAround(pressed);
   if (!place) return;
+  place.setAttribute(WAITS, "");
+  place.addEventListener("blur", () => place.removeAttribute(WAITS), { once: true });
+}
+
+/** Gives the keyboard to what is around something that goes away. Gives what that is. */
+export function focusAround(goes: HTMLElement): HTMLElement | null {
+  const place = goes.closest<HTMLElement>(STAYS);
+  if (!place) return null;
   if (!place.hasAttribute("tabindex")) {
     place.setAttribute("tabindex", "-1");
     place.addEventListener("blur", () => place.removeAttribute("tabindex"), { once: true });
   }
-  place.setAttribute(WAITS, "");
-  place.addEventListener("blur", () => place.removeAttribute(WAITS), { once: true });
   place.focus({ preventScroll: true });
+  return place;
 }
 
 /**
@@ -158,6 +166,10 @@ export interface InputProps {
    * form is sent.
    */
   restores?: boolean;
+  /** What the option that is stored is called, for one that is not among the choices any more. */
+  storedLabel?: unknown;
+  /** Says whether an option that is chosen is archived. */
+  onArchived?(archived: boolean): void;
 }
 
 /** The same answer as the service would give, when it has said so already. */
@@ -291,11 +303,11 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       )}
       {uploaded && (
         <span className="vui-uploaded">
-          {uploaded.filename}
+          {fileName(uploaded.filename)}
           <button
             type="button"
             className={button("normal", true)}
-            aria-label={`${ui.words.remove}: ${uploaded.filename}`}
+            aria-label={`${ui.words.remove}: ${fileName(uploaded.filename)}`}
             onClick={remove}
           >
             {ui.words.remove}
@@ -591,7 +603,22 @@ function Many(props: InputProps & { found: Choices }) {
 /** An input for one field of the service. Its type and limits come from the service. */
 export function ValueInput(props: InputProps) {
   const ui = useUi();
-  const found = useChoices(props.field, props.options);
+  const choices = useChoices(props.field, props.options);
+  const { storedLabel: called } = props;
+  const found = typeof called === "string" ? { ...choices, unknown: called } : choices;
+  // Only the options that can be chosen are among the choices, when all of them are read.
+  const archived =
+    props.field.choice_set !== undefined &&
+    !props.options &&
+    found.done &&
+    found.error === null &&
+    [props.state]
+      .flat()
+      .some((id) => !isNothing(id) && !found.choices?.some((choice) => choice.value === id));
+  const { onArchived } = props;
+  const tell = useRef(onArchived);
+  tell.current = onArchived;
+  useEffect(() => tell.current?.(archived), [archived]);
   return (
     <>
       {props.field.array ? <Many {...props} found={found} /> : <One {...props} found={found} />}

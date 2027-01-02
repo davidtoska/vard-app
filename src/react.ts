@@ -412,9 +412,10 @@ import { SignIn } from "../gen/ui/sign-in.tsx";
 // This file is yours. The screens are generated from interface.vard-ui.ts: change them there, and
 // run "npm run gen".
 //
-// SignIn shows the sign-in until somebody is signed in, and a line above the screens to change
-// the password and to sign out. With "npm run dev" the line also lets you choose who to be. The
-// client sends which user the page is for, so give it the headers it gets.
+// SignIn shows the sign-in until somebody is signed in. Then the header of the screens has a menu
+// under their name, to change the password and to sign out. With "npm run dev" a line above the
+// screens lets you choose who to be. The client sends which user the page is for, so give it the
+// headers it gets.
 export function App() {
   return (
     <SignIn client={(headers) => createClient({ url: "/api", headers })}>

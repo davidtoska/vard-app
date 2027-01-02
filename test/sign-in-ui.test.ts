@@ -350,6 +350,8 @@ test("a link lets a user choose a password, and is taken out of the address", as
   await page.write("New password", "a third long password");
   await page.send();
   await page.says("This link has been used or is too old. Ask for a new one.");
+  // Whoever opens it is told that it may not be theirs: a manager can have made it.
+  await page.says("You are signed in as Ada. This link is for one user");
   await page.press("Cancel");
   await until("the screens are not back", () => !page.field("New password"));
   assert.equal((page.screens()!.parentElement as FakeElement).hasAttribute("hidden"), false);
@@ -410,6 +412,65 @@ test("a manager invites a user, and closes an account", async () => {
   await until("the accounts are not back", () => page.button("New link: Bo"));
   await page.press("Back");
   await page.says("Screens of Cy");
+  await page.close();
+  app.close();
+});
+
+test("the button of the browser leads from the accounts to the screen that was there", async () => {
+  const app = await start();
+  const page = await mount();
+  await signIn(page, app.cy.login);
+  await page.says("seen");
+  await act(async () => dom.go("#/tasks"));
+  const waits = () => (page.screens()!.parentElement as FakeElement).hasAttribute("hidden");
+  await page.press("Accounts");
+  await until("no accounts", () => page.button("New link: Ada"));
+  assert.ok(waits());
+  await act(async () => dom.back());
+  assert.equal(page.button("New link: Ada"), undefined);
+  assert.equal(waits(), false);
+  assert.equal(dom.window.location.hash, "#/tasks");
+  // The button of the page leads to the same place, and leaves no step behind.
+  await page.press("Accounts");
+  await page.press("Back");
+  assert.equal(waits(), false);
+  assert.equal(dom.window.location.hash, "#/tasks");
+  await act(async () => dom.back());
+  assert.equal(dom.window.location.hash, "");
+  await page.close();
+  app.close();
+});
+
+test("the keyboard has a place when the user has signed in again from an error", async () => {
+  const app = await start();
+  const page = await mount();
+  await signIn(page, app.ada.login);
+  await page.says("seen");
+  // As the error of a form in a dialog: its button is gone when the screens are back.
+  const box = dom.document.createElement("dialog");
+  const error = dom.document.createElement("div");
+  error.setAttribute("role", "alert");
+  const button = dom.document.createElement("button");
+  page.screens()!.appendChild(box);
+  box.appendChild(error);
+  error.appendChild(button);
+  button.focus();
+  const at = (one: unknown) => dom.document.activeElement === one;
+  const where = () => `at ${(dom.document.activeElement as FakeElement).tagName}`;
+  app.end();
+  await page.press("Ask");
+  await page.says("What you have typed is kept");
+  // Without signing in, the button is still there, and has it.
+  await page.press("Cancel");
+  assert.ok(at(button), where());
+  await page.press("Ask");
+  await page.write("Password", PASSWORD);
+  await page.send();
+  await until("the sign-in is still there", () => !page.text().includes("What you have typed"));
+  assert.ok(at(box), where());
+  error.removeChild(button);
+  assert.ok(at(box), where());
+  page.screens()!.removeChild(box);
   await page.close();
   app.close();
 });

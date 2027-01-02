@@ -384,6 +384,10 @@ export function installDom(): Dom {
       get state() {
         return steps[now]!.state;
       },
+      pushState(state: unknown) {
+        steps = [...steps.slice(0, now + 1), { hash: steps[now]!.hash, state }];
+        now++;
+      },
       // As in a browser: the address may be another one, and nobody is told.
       replaceState(state: unknown, _title?: string, url?: string) {
         steps[now]!.state = state;
