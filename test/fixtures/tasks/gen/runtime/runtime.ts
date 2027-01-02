@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
 import { type Caller, compile, createCtx } from "./conditions.ts";
 import { fromDb, prepareDatabase, q, toDb } from "./schema.ts";
-import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
+import { type Doc, type FieldDef, Problem, UNKNOWN_TYPE, uuidv7 } from "./util.ts";
 
 export interface LogEntry {
   level: "info" | "error";
@@ -165,7 +165,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       info(id) {
         if (id === null) return null;
         const sql = `SELECT "id", "filename", "content_type", "size" FROM "_vard_files" WHERE "id" = :id`;
-        return (rt.get(sql, { id }) as FileInfo | undefined) ?? null;
+        const file = rt.get(sql, { id }) as FileInfo | undefined;
+        // A file that was stored before a missing type got one.
+        return file ? { ...file, content_type: file.content_type || UNKNOWN_TYPE } : null;
       },
       describe(id) {
         const info = rt.files.info(id);

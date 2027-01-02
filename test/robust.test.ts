@@ -1,6 +1,8 @@
 // What the runtime does when something goes wrong: an error that is caught, work that goes on too
 // long or too late, a body that never comes, a table that has grown.
 import assert from "node:assert/strict";
+import { createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,6 +20,7 @@ import {
   write,
 } from "vard-spec";
 import { type App, type AppOptions, createApp } from "../runtime/app.ts";
+import { createApp as createCasework } from "./conformance/casework/gen/app.ts";
 import { createTestApp, failed } from "./fixtures/tasks/gen/testing.ts";
 
 const open = { row: allow.authenticated() };
@@ -468,4 +471,150 @@ test("a database that is closed while an event is delivered is no error", async 
   s.db.close();
   await sleep(40);
   assert.deepEqual(s.logged, []);
+});
+
+// --- Files --------------------------------------------------------------------------------------
+
+/** Serves the application over HTTP while the work is done. */
+async function serving(app: App, work: (port: number) => Promise<void>) {
+  const server = createServer(app.handle);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    await work((server.address() as AddressInfo).port);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+const UPLOAD = "/files/paper.add/file";
+/** Starts an upload of more than it sends, and gives the status when there is an answer. */
+function unfinished(port: number, headers: Record<string, string> = {}) {
+  const sent = { "content-length": 5_000_000, "vard-filename": "a.txt", ...headers };
+  const req = request({ host: "127.0.0.1", port, path: UPLOAD, method: "POST", headers: sent });
+  req.on("error", () => {});
+  req.write(Buffer.alloc(100_000));
+  const status = new Promise<number>((done) => {
+    req.on("response", (res) => done(res.statusCode!));
+  });
+  return { req, status };
+}
+
+test("an upload is refused before its body is read", async () => {
+  const s = setup();
+  await serving(s.app, async (port) => {
+    const { req, status } = unfinished(port);
+    assert.equal(await soon(status), 401);
+    req.destroy();
+  });
+  // One who may use the command is asked for the body, and only then.
+  const order: string[] = [];
+  const t = setup({
+    authenticate: (req) => {
+      order.push(`authenticate ${req.body}`);
+      return { client: "web", id: A, role: "member" };
+    },
+  });
+  const reply = await t.app.call(
+    { method: "POST", path: UPLOAD, headers: { "vard-filename": "a.txt" } },
+    async (limit) => {
+      order.push(`body ${limit}`);
+      return { body: Buffer.from("text"), truncated: false };
+    },
+  );
+  assert.equal(reply.status, 201);
+  assert.deepEqual(order, ["authenticate undefined", "body 60000000"]);
+});
+
+test("a generated application refuses an upload before its body is read", async () => {
+  const logged: string[] = [];
+  const app = createCasework({
+    db: new DatabaseSync(":memory:"),
+    authenticate: (req) => {
+      assert.equal(req.body, undefined);
+      return req.headers.actor ? JSON.parse(req.headers.actor) : null;
+    },
+    log: (entry) => logged.push(entry.event),
+  });
+  const user = await app.system((tx) => tx.User.create({ name: "Cleo" }));
+  const upload = (body: ReadableStream, headers: Record<string, string> = {}) =>
+    app.fetch(
+      new Request("http://vard.local/files/case.addPhoto/image", {
+        method: "POST",
+        headers,
+        body,
+        duplex: "half",
+      } as RequestInit),
+    );
+  const endless = new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) });
+  assert.equal((await soon(Promise.resolve(upload(endless)))).status, 401);
+
+  // A sender that goes away is no error in the service.
+  const broken = new ReadableStream({ pull: (c) => c.error(new Error("aborted")) });
+  const actor = JSON.stringify({ client: "web", id: user.id, role: "caseworker" });
+  assert.equal((await upload(broken, { actor })).status, 400);
+  assert.deepEqual(logged, []);
+});
+
+test("a sender that goes away is not logged as an error", async () => {
+  const s = setup();
+  await serving(s.app, async (port) => {
+    for (let i = 0; i < 3; i++) {
+      const { req } = unfinished(port, s.actor);
+      await sleep(30);
+      req.destroy();
+    }
+    await sleep(50);
+  });
+  assert.deepEqual(s.logged, []);
+});
+
+test("a body is read whole over HTTP, and one that is too large is refused", async () => {
+  const s = setup();
+  await serving(s.app, async (port) => {
+    const view = (body: string) =>
+      fetch(`http://127.0.0.1:${port}/views/team.list`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...s.actor },
+        body,
+      });
+    assert.equal((await view("{}")).status, 200);
+    assert.equal((await view(`{}${" ".repeat(1_048_574)}`)).status, 200);
+    assert.equal((await view(`{}${" ".repeat(1_048_575)}`)).status, 413);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/nothing`)).status, 404);
+  });
+});
+
+test("a file without a type gets one, and is found by its row whatever the case of the id", async () => {
+  const s = setup();
+  const sent = await s.app.call({
+    method: "POST",
+    path: UPLOAD,
+    headers: { "vard-filename": "a.txt", ...s.actor },
+    body: Buffer.from("text"),
+  });
+  const file = sent.json as any;
+  assert.deepEqual([sent.status, file.content_type], [201, "application/octet-stream"]);
+  const added = await s.post("/commands/paper.add", { file: file.file });
+  const id: string = added.json.data.paper_id;
+  // A file that was stored before it got a type.
+  s.db.exec(`UPDATE "_vard_files" SET "content_type" = ''`);
+  const download = (wanted: string) =>
+    s.app.call({ method: "GET", path: `/files/Paper/${wanted}/file`, headers: s.actor });
+  for (const wanted of [id, id.toUpperCase()]) {
+    const reply = await download(wanted);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers["Content-Type"], "application/octet-stream");
+  }
+  const list = await s.post("/views/paper.list");
+  assert.equal(list.json.items[0].file.content_type, "application/octet-stream");
+  assert.equal((await download("nothing")).status, 404);
+
+  // The same holds for an id that a handler or the application has from outside.
+  const upper = id.toUpperCase();
+  await s.app.system((tx) => {
+    assert.equal(tx.Paper.get(upper).id, id);
+    assert.equal(tx.Paper.update(upper, { size: 2 }).size, 2);
+    tx.Paper.delete(upper);
+    assert.equal(tx.Paper.count(), 0);
+  });
 });

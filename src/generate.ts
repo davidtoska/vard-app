@@ -154,6 +154,7 @@ import { handlers } from "./handlers.ts";
 import {
   type App as RuntimeApp,
   type AppOptions,
+  bodyStopped,
   createApp as createRuntimeApp,
   type Request as VardRequest,
   type Response as VardResponse,
@@ -250,7 +251,9 @@ async function readBounded(
   let size = 0;
   let truncated = false;
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(() => {
+      throw bodyStopped();
+    });
     if (done) break;
     if (truncated) continue;
     size += value.byteLength;
@@ -292,21 +295,16 @@ export function createApp(options: Options): App {
     raw.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    const limit = core.bodyLimit(method, path);
-    const hasBody = method !== "GET" && method !== "HEAD" && limit !== null;
-    const payload = hasBody
-      ? await readBounded(raw.body, limit)
-      : { body: new Uint8Array(), truncated: false };
-    const reply = await core.call({
-      method,
-      path,
-      headers,
-      body: payload.body,
-      truncated: payload.truncated,
+    let truncated = false;
+    // The service says when: the body of an upload is not read before the caller is checked.
+    const reply = await core.call({ method, path, headers }, async (limit) => {
+      const payload = await readBounded(raw.body, limit);
+      truncated = payload.truncated;
+      return payload;
     });
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
-    if (payload.truncated) response.headers.set("Connection", "close");
+    if (truncated) response.headers.set("Connection", "close");
     return response;
   };
 

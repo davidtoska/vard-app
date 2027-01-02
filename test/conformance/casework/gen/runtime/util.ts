@@ -29,6 +29,9 @@ export class Problem extends Error {
 export const invalid = (errors: FieldError[]) =>
   new Problem(422, "ValidationError", "The request has invalid values.", errors);
 
+/** The type of a file that came without one. */
+export const UNKNOWN_TYPE = "application/octet-stream";
+
 export const isObject = (v: unknown): v is Record<string, any> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 

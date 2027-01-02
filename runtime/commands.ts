@@ -314,6 +314,12 @@ export interface Rights {
   delete?: boolean;
 }
 
+/** An id as it is stored: one from outside may have capital letters, and is the same id. */
+const storedId = (id: string): string => {
+  const parsed = parseValue({ type: "uuid" }, id);
+  return parsed.ok ? (parsed.value as string) : id;
+};
+
 /**
  * The stored rows of every entity, without policies: `ctx.tx` of a handler, and what the
  * application itself uses outside a request. `who` is named when something is not allowed.
@@ -349,7 +355,7 @@ export function storedRows(
     tx[entity] = during(rt, life, `tx.${entity}.`, {
       get(id: string) {
         mustRead();
-        const row = loadRow(rt, entity, id);
+        const row = loadRow(rt, entity, storedId(id));
         return row ? presentRow(rt, entity, row) : null;
       },
       find(match: Record<string, any> = {}, options: FindOptions = {}) {
@@ -395,11 +401,11 @@ export function storedRows(
       },
       update(id: string, patch: Record<string, any>) {
         mayWrite("update", Object.keys(patch));
-        return updateRow(rt, caller.now, entity, id, patch);
+        return updateRow(rt, caller.now, entity, storedId(id), patch);
       },
       delete(id: string) {
         if (!may.delete) throw new Error(`${who} cannot delete ${entity}.`);
-        removeRow(rt, caller.now, entity, id);
+        removeRow(rt, caller.now, entity, storedId(id));
       },
     });
   }
