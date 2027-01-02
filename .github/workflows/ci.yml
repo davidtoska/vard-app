@@ -2,6 +2,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
@@ -36,3 +37,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/image-test.sh
+  # A new app is pinned to the tag of the version in package.json, so the two must be the same. Then
+  # the app is made as the README says, from GitHub, with what the tag really is.
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release:check "$GITHUB_REF_NAME"
+      - name: A new app, from the tag
+        working-directory: ${{ runner.temp }}
+        run: |
+          npx --yes "github:davidtoska/vard-app#$GITHUB_REF_NAME" init app
+          cd app
+          grep -F "vard-app#$GITHUB_REF_NAME" package.json
+          npm run check
+          for command in reset production release migration approve; do
+            npx --no-install vard-app --help | grep "vard-app $command"
+          done

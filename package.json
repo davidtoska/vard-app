@@ -34,6 +34,7 @@
     "gen": "node scripts/gen-all.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "conformance": "node --disable-warning=ExperimentalWarning test/conformance/run.ts",
+    "release:check": "node scripts/release-check.ts",
     "check": "pnpm gen --check && pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
