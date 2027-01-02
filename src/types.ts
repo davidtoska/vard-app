@@ -438,6 +438,8 @@ interface Deletes {
         ? [
             `/** The day of the request in ${doc.service.time_zone}. \`dates.addDays\` gives the day some days later. */`,
             "today: string;",
+            `/** The day a moment is on in ${doc.service.time_zone}: what a date is compared with. */`,
+            "dayOf(moment: string): string;",
           ]
         : []),
       `input: ${type}Input;`,

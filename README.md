@@ -117,7 +117,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 | | |
 |---|---|
 | `ctx.input`, `ctx.target`, `ctx.actor`, `ctx.now` | Checked input, the row the command is about, the caller, and the time of the request |
-| `ctx.today` | The day of the request, when the service has a `time_zone` |
+| `ctx.today`, `ctx.dayOf(moment)` | The day of the request, and the day a moment is on, when the service has a `time_zone` |
 | `ctx.options.<set>` | `byKey(key)` and `get(id)` give an option of a choice set, or `null` |
 | `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
 | `ctx.files` | `read` gives the content of a file in the input or on a row the command may read, and `create` stores one that the handler made, for a command that writes a file field |

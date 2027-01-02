@@ -96,18 +96,35 @@ const MenuPlan = entity("MenuPlan", {
   fields: { title: f.string(), starts_on: f.date() },
   visibility: { row: allow.authenticated(), open: ["title"] },
 });
+const Booking = entity("Booking", {
+  fields: {
+    title: f.string(),
+    status: f.enum(Status).default("closed"),
+    from_on: f.date(),
+    to_on: f.date(),
+    seats: f.int().min(1).max(8),
+    paid_at: f.timestamp().nullable(),
+  },
+  relations: { tickets: hasMany("Seat", "booking_id") },
+  invariants: { ends_after: e.gt("row.to_on", "row.from_on") },
+  visibility: { row: allow.authenticated(), open: ["title"] },
+});
+const Seat = entity("Seat", {
+  fields: { booking_id: f.ref(Booking), taken: f.bool().default(true) },
+  visibility: { row: allow.authenticated(), open: [] },
+});
 
 const viaProperty = (path: "target.unit.property") =>
   allow.where(e.exists(path, "p", (p) => e.eq("actor.id", p.manager_id)));
 
 const doc = compile(
   defineService({
-    service: { id: "drafts", name: "Drafts", version: "0.1.0" },
+    service: { id: "drafts", name: "Drafts", version: "0.1.0", time_zone: "Europe/Oslo" },
     clients: { web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true } },
     roles: ["tenant", "manager", "owner"],
     types: [UserRole, Status],
     choice_sets: [tag],
-    entities: [User, Property, Member, Unit, Case, Ticket, Label, MenuPlan],
+    entities: [User, Property, Member, Unit, Case, Ticket, Label, MenuPlan, Booking, Seat],
     views: [],
     commands: [
       // The manager of the property of the unit of the case.
@@ -176,6 +193,44 @@ const doc = compile(
         output: { plan_id: f.uuid() },
         writes: [write.create(MenuPlan, "title", "starts_on")],
       }),
+      // Stopped by the state of the row, by the day, and by what is sent.
+      command("booking.move", {
+        access: staff,
+        input: {
+          booking_id: f.ref(Booking),
+          from_on: f.date(),
+          to_on: f.date(),
+          seats: f.int().min(1).max(8),
+        },
+        target: { entity: Booking, by: "booking_id" },
+        errors: {
+          Begun: { status: 409, when: e.lte("target.from_on", "request.today") },
+          Closed: { status: 409, when: e.neq("target.status", "open") },
+          Paid: { status: 409, when: e.notNull("target.paid_at") },
+          TooSoon: { status: 422, when: e.lt("input.from_on", e.today(7)) },
+          TooLate: { status: 422, when: e.gt("input.to_on", e.today(30)) },
+          WrongOrder: { status: 422, when: e.lte("input.to_on", "input.from_on") },
+          Fewer: { status: 409, when: e.lte("input.seats", "target.seats") },
+          Taken: {
+            status: 409,
+            when: e.exists("target.tickets", "s", (s) => e.eq(s.taken, true)),
+          },
+        },
+        writes: [write.update(Booking, "from_on", "to_on", "seats")],
+      }),
+      command("booking.expire", {
+        clients: [],
+        access: allow.authenticated(),
+        input: { booking_id: f.ref(Booking), status: f.enum(Status) },
+        target: { entity: Booking, by: "booking_id" },
+        errors: {
+          NotDue: {
+            status: 409,
+            when: e.or(e.isNull("target.paid_at"), e.gt("target.paid_at", "request.now")),
+          },
+        },
+        writes: [write.update(Booking, "status")],
+      }),
       // The id of something else, which nothing in the command gives.
       command("plan.copy", {
         access: staff,
@@ -222,6 +277,27 @@ test("the draft of a test reads the rules, the target and the options of its com
     generate(unread, { scaffold: true }).alongside[testPath("case.rename")]!.text,
     /could not be read in full/,
   );
+});
+
+test("the draft of a test gives rows and input that no error with a condition stops", () => {
+  const { alongside } = generate(doc, { scaffold: true });
+  const move = alongside[testPath("booking.move")]!.text;
+  assert.match(move, /createTestApp\(\{ now: \(\) => "2026-01-01T12:00:00\.000Z" \}\)/);
+  assert.match(
+    move,
+    /t\.seed\("Booking", \{[^}]*status: "open",[^}]*from_on: "2026-01-02",[^}]*to_on: "2026-01-03",/,
+  );
+  assert.doesNotMatch(move, /could not be read in full/);
+  assert.doesNotMatch(alongside[testPath("plan.create")]!.text, /now:/);
+  // Two that can never both be false are left to the person, and the rules of access are still read.
+  const never = structuredClone(doc);
+  never.commands["booking.move"]!.errors!.Open = {
+    status: 409,
+    when: { op: "eq", left: { var: "target.status" }, right: { lit: "open" } },
+  };
+  const draft = generate(never, { scaffold: true }).alongside[testPath("booking.move")]!.text;
+  assert.match(draft, /could not be read in full/);
+  assert.match(draft, /role: "manager", client: "web"/);
 });
 
 test("the drafts compile, and pass as they are when the document says everything", () => {

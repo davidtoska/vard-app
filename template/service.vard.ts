@@ -22,6 +22,9 @@ const Note = entity("Note", {
 });
 
 export default defineService({
+  // A service with dates needs to know where a day begins: time_zone: "Europe/Oslo". Then a rule can
+  // use "request.today". What else the service can do for you, such as sums and errors that stop a
+  // command by themselves, is in "Let the service do it" in AGENTS.md.
   service: { id: "starter", name: "Starter", version: "0.1.0" },
   clients: {
     web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },

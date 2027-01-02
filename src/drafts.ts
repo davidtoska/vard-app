@@ -3,7 +3,7 @@
 // Both are written once and then belong to the person who makes the app. A draft must compile as
 // it is. What cannot be worked out from the document is left as a line in a comment, never guessed.
 import { commandInput, entityFields, parseValue } from "vard-format";
-import { neededFor, type Setting } from "./rules.ts";
+import { NOW, neededBySystem, neededFor, type Setting, TODAY } from "./rules.ts";
 import { pascal } from "./types.ts";
 
 type Doc = Record<string, any>;
@@ -442,10 +442,10 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
       value = NO_ID;
       break;
     case "date":
-      value = '"2026-01-01"';
+      value = JSON.stringify(TODAY);
       break;
     case "timestamp":
-      value = '"2026-01-01T12:00:00.000Z"';
+      value = JSON.stringify(NOW);
       break;
     case "decimal":
       value = JSON.stringify(String(number()));
@@ -521,8 +521,11 @@ export function testDraft(doc: Doc, name: string): string {
   const client = (command.clients as string[]).find((c) => doc.clients[c]?.auth !== "none");
   const named = rolesNamed(command.access?.permit).filter((r) => doc.roles.includes(r));
   const roles = [...new Set<string>([...named, ...doc.roles])];
-  const needed = client && roles.length ? neededFor(doc, name, client, roles) : null;
-  const role = needed?.role ?? roles[0];
+  // A command that lists no client is run by the application itself.
+  const bySystem = command.clients.length === 0;
+  const allowed = client && roles.length ? neededFor(doc, name, client, roles) : null;
+  const needed = bySystem ? neededBySystem(doc, name) : allowed;
+  const role = allowed?.role ?? roles[0];
   const settings: Record<string, Setting> = { ...needed?.settings };
   // The input that finds the row has the value of this field of it.
   const findsBy: string = target?.field ?? "id";
@@ -536,6 +539,12 @@ export function testDraft(doc: Doc, name: string): string {
         (is === "other" || is === "caller") &&
         !(field === "User.id" && is === "caller"),
     );
+
+  /** What a field must be, when it is not so by itself: empty, or its default. */
+  const asked = (setting: Setting | undefined, def: Field) =>
+    setting?.is === "left out" || (setting?.is === "value" && setting.value === def.default)
+      ? undefined
+      : setting;
 
   const option = (set: string) => {
     if (!options.has(set)) {
@@ -559,7 +568,7 @@ export function testDraft(doc: Doc, name: string): string {
     const ruled = entity !== "User" || (another === undefined) !== targetIsOther;
     const isCaller = entity === "User" && !another;
     for (const [field, def] of Object.entries<Field>(doc.entities[entity].fields)) {
-      const setting = ruled ? settings[`${entity}.${field}`] : undefined;
+      const setting = asked(ruled ? settings[`${entity}.${field}`] : undefined, def);
       // An app that keeps the role of a user on User has the same one there.
       const holdsRole = isCaller && role && doc.types?.[def.type]?.values?.includes(role);
       if (!setting && !holdsRole && (def.nullable || def.default !== undefined || def.array)) {
@@ -612,8 +621,6 @@ export function testDraft(doc: Doc, name: string): string {
     return "otherUserRow";
   };
 
-  // A command that lists no client is run by the application itself.
-  const bySystem = command.clients.length === 0;
   const user = client && role ? seed("User") : null;
   const caller = user
     ? `t.as({ id: ${user}.id, role: ${JSON.stringify(role)}, client: ${JSON.stringify(client)} })`
@@ -637,12 +644,14 @@ export function testDraft(doc: Doc, name: string): string {
   const body: string[] = [];
   for (const [field, def] of Object.entries(input)) {
     let given: string | null = null;
+    const wanted = asked(settings[`input.${field}`], def);
     if (target && field === target.by) {
       const nullable = entityFields(doc, target.entity)[findsBy]?.nullable;
       given = targetRow && `${targetRow}.${findsBy}${nullable ? "!" : ""}`;
     } else if (target?.check_version && field === "expected_version") {
       given = targetRow && `${targetRow}.version`;
-    } else if (def.optional || def.default !== undefined) continue;
+    } else if (wanted?.is === "value") given = JSON.stringify(wanted.value);
+    else if ((def.optional || def.default !== undefined) && !wanted) continue;
     else if (def.choice_set) {
       given = def.array ? `[${option(def.choice_set)}]` : option(def.choice_set);
     } else if (def.type === "file" && !def.array) {
@@ -673,6 +682,9 @@ export function testDraft(doc: Doc, name: string): string {
   }
 
   const emits: string[] = command.emits ?? [];
+  const asksForNow = /"request\.(now|today)"/.test(
+    JSON.stringify([command, target && doc.entities[target.entity].visibility]),
+  );
   const errors = Object.keys(command.errors ?? {});
   const ports: string[] = command.uses_ports ?? [];
   const call = `${bySystem ? "t.app.run" : "caller.command"}(${JSON.stringify(name)}, `;
@@ -692,10 +704,10 @@ export function testDraft(doc: Doc, name: string): string {
     "// It is a draft: the rows, the caller and the input are guesses from the document. A guess can",
     "// break a rule that the document has and the draft does not read: an invariant, or a date that",
     "// must be in the future. While it is marked todo it does not fail the run.",
-    ...(client && roles.length && (!needed || needed.unread)
+    ...((bySystem || (client && roles.length)) && (!needed || needed.unread)
       ? [
-          "// The rules of who may run the command, or see its row, could not be read in full: the caller",
-          "// may be refused until the rows are as the rules ask for.",
+          "// Who may run the command, who sees its row, or what stops it could not be read in full: the",
+          "// command may be refused until the rows are as the rules ask for.",
         ]
       : []),
     "// Make it right, and remove `todo`. Or remove the file, and test the command with others: it is",
@@ -706,7 +718,10 @@ export function testDraft(doc: Doc, name: string): string {
           `  // The command calls ${ports.join(", ")}: give createTestApp({ ports: { ... } }) what the test needs.`,
         ]
       : []),
-    "  const t = createTestApp();",
+    // The day and the time of the request are those of the values below.
+    asksForNow
+      ? `  const t = createTestApp({ now: () => ${JSON.stringify(NOW)} });`
+      : "  const t = createTestApp();",
     ...setup.map((l) => `  ${l}`),
     ...(bySystem ? [] : [`  const caller = ${caller};`]),
     ...uploads.map((l) => `  ${l}`),

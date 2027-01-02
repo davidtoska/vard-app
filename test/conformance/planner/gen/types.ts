@@ -533,6 +533,8 @@ export interface MessageSendContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: MessageSendInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
@@ -565,6 +567,8 @@ export interface ProjectCreateContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProjectCreateInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
@@ -595,6 +599,8 @@ export interface ProjectCloseContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProjectCloseInput;
   /** The Project that project_id points to. Access is already checked. */
   target: ProjectRow;
@@ -631,6 +637,8 @@ export interface ProjectDeleteContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProjectDeleteInput;
   /** The Project that project_id points to. Access is already checked. */
   target: ProjectRow;
@@ -674,6 +682,8 @@ export interface TaskCreateContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskCreateInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
@@ -711,6 +721,8 @@ export interface TaskStartContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskStartInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -750,6 +762,8 @@ export interface TaskFinishContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskFinishInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -791,6 +805,8 @@ export interface TaskEscalateContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskEscalateInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -831,6 +847,8 @@ export interface TaskAssignContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskAssignInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -867,6 +885,8 @@ export interface TaskPlanContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskPlanInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -903,6 +923,8 @@ export interface TaskSetTagsContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskSetTagsInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -938,6 +960,8 @@ export interface TaskAttachContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskAttachInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -972,6 +996,8 @@ export interface TaskFlagContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: TaskFlagInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -1020,6 +1046,8 @@ export interface ProbeValuesContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProbeValuesInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
@@ -1058,6 +1086,8 @@ export interface ProbeLimitsContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProbeLimitsInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
@@ -1087,6 +1117,8 @@ export interface ProbeOutsideContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProbeOutsideInput;
   /** The Task that task_id points to. Access is already checked. */
   target: TaskRow;
@@ -1122,6 +1154,8 @@ export interface ProbeAdminsOnlyContext {
   now: string;
   /** The day of the request in Europe/Oslo. `dates.addDays` gives the day some days later. */
   today: string;
+  /** The day a moment is on in Europe/Oslo: what a date is compared with. */
+  dayOf(moment: string): string;
   input: ProbeAdminsOnlyInput;
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */

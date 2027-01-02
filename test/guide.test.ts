@@ -14,7 +14,9 @@ import {
   enumType,
   f,
   forbid,
+  hasMany,
   view,
+  write,
 } from "vard-spec";
 import { createApp } from "../runtime/app.ts";
 import { appGuide } from "../src/guide.ts";
@@ -131,4 +133,154 @@ test("the guide says what a guess gets wrong without an error", async () => {
   const problems = validate(compile(wrong)).errors.map((error) => error.message);
   assert.deepEqual(problems, ['Write it as "0.00".']);
   says('`f.decimal(2).default("0")`', "A default has all its decimals");
+});
+
+test("the guide says what a guess about totals, days and conditions gets wrong", async () => {
+  const Status = enumType("JobStatus", ["planned", "started", "done"]);
+  const Van = entity("Van", {
+    fields: { name: f.string() },
+    relations: {
+      jobs: hasMany("Job", "van_id"),
+      // The same rows once more, for another count of them.
+      open_jobs: hasMany("Job", "van_id"),
+    },
+    visibility: { row: allow.authenticated(), open: ["name"] },
+  });
+  const Job = entity("Job", {
+    fields: {
+      van_id: f.ref(Van),
+      driver_id: f.ref("User"),
+      status: f.enum(Status).default("planned"),
+      km: f.int(),
+      ends_at: f.timestamp(),
+    },
+    visibility: {
+      row: allow.any(allow.owner("driver_id"), allow.role("boss")),
+      open: ["van_id", "status", "km"],
+    },
+  });
+  const totals = { jobs: { op: "count" }, km_sum: { op: "sum", field: "km" } } as const;
+  const service = (extra: object = totals) =>
+    compile(
+      defineService({
+        service: { id: "vans", name: "Vans", version: "1.0.0", time_zone: "Europe/Oslo" },
+        clients: {
+          web: { label: "Web", auth: "session", actor_kind: "user", default_exposed: true },
+        },
+        roles: ["driver", "boss"],
+        types: [Status],
+        entities: [Van, Job],
+        views: [
+          view("job.totals", { from: Job, fields: ["status"], totals: extra as typeof totals }),
+          view("van.list", {
+            from: Van,
+            fields: ["name"],
+            include: {
+              jobs: { fields: [], totals },
+              open_jobs: {
+                fields: [],
+                totals: { number_open: { op: "count" } },
+                where: e.neq("row.status", "done"),
+              },
+            },
+          }),
+        ],
+        commands: [
+          command("job.start", {
+            access: allow.authenticated(),
+            input: { job_id: f.ref(Job), before: f.date().optional() },
+            target: { entity: Job, by: "job_id" },
+            output: { day: f.date() },
+            errors: {
+              WrongStatus: { status: 409, when: e.neq("target.status", "planned") },
+              VanBusy: {
+                status: 409,
+                when: e.exists("target.van.jobs", "j", (j) => e.eq(j.status, "started")),
+              },
+              // Without e.notNull, which is the mistake.
+              TooLate: { status: 422, when: e.lt("input.before", "request.today") },
+            },
+            writes: [write.update(Job, "status")],
+          }),
+        ],
+      }),
+    );
+  const actor = { client: "web", id: "", role: "boss" };
+  const app = createApp({
+    doc: service(),
+    db: new DatabaseSync(":memory:"),
+    authenticate: () => actor,
+    // Half past midnight in Norway, and the day before in UTC.
+    now: () => "2027-06-30T22:30:00.000Z",
+    handlers: { "job.start": (ctx: any) => ({ day: ctx.dayOf(ctx.target.ends_at) }) },
+    log: () => {},
+  });
+  const post = async (path: string, body: unknown = {}) => {
+    const headers = { "content-type": "application/json" };
+    const bytes = Buffer.from(JSON.stringify(body));
+    return (await app.call({ method: "POST", path, headers, body: bytes })).json as any;
+  };
+  const { anna, started, planned } = await app.system((tx) => {
+    const user = (name: string) => tx.User.create({ name, email: `${name}@example.com` }).id;
+    const [anna, bo] = [user("anna"), user("bo")];
+    const van = tx.Van.create({ name: "One" }).id;
+    tx.Van.create({ name: "Two" });
+    const ends_at = "2027-07-31T22:30:00.000Z";
+    const job = (driver_id: string, status: string, km: number, van_id = van) =>
+      tx.Job.create({ van_id, driver_id, status, km, ends_at }).id;
+    const started = job(anna, "started", 10);
+    job(bo, "started", 20);
+    return { anna, started, planned: job(anna, "planned", 1, tx.Van.create({ name: "X" }).id) };
+  });
+  actor.id = anna;
+
+  // Nothing is done, so there is no group for it, and an include without rows is there all the same.
+  const groups = async () =>
+    (await post("/views/job.totals")).items.map((row: any) => [row.status, row.jobs, row.km_sum]);
+  assert.deepEqual(await groups(), [
+    ["planned", 1, 1],
+    ["started", 2, 30],
+  ]);
+  const vans = (await post("/views/van.list")).items;
+  assert.deepEqual(
+    vans.find((van: any) => van.name === "Two"),
+    { name: "Two", jobs: { jobs: 0, km_sum: 0 }, open_jobs: { number_open: 0 } },
+  );
+  says("Every group is there, also one with no rows", "is always there, with `0`");
+  says("A total can have a `where`", "two relations with the same foreign key");
+
+  actor.role = "driver";
+  assert.deepEqual(await groups(), [
+    ["planned", 1, 1],
+    ["started", 1, 10],
+  ]);
+  says("A total is the same for everyone", "nothing says that it is not all");
+
+  // The job that is started is the one that keeps the van busy, and V is before W.
+  const later = { before: "2027-07-02" };
+  const busy = await post("/commands/job.start", { job_id: started, ...later });
+  assert.deepEqual(
+    [busy.code, busy.detail],
+    ["VanBusy", "This is not possible as things are now."],
+  );
+  says("The errors are tried in the order they are written", "first in the alphabet");
+  says("An error with a `when` can say what was wrong", busy.detail);
+
+  assert.equal((await post("/commands/job.start", { job_id: planned })).code, "TooLate");
+  says("An error with a `when` stops only when", 'e.notNull("input.ends_on")');
+  assert.ok(validate(service()).warnings.some((one) => one.code === "NULLABLE_IN_FORBID"));
+
+  // The day before is over in Norway, and the job ends on the first of the next month there.
+  const before = { job_id: planned, before: "2027-06-30" };
+  assert.equal((await post("/commands/job.start", before)).code, "TooLate");
+  const done = await post("/commands/job.start", { job_id: planned, ...later });
+  assert.deepEqual(done.data, { day: "2027-08-01" });
+  says("`ctx.now.slice(0, 10)` is today", "`ctx.dayOf(row.ends_at)`");
+
+  const named = validate(service({ km: { op: "sum", field: "km" } })).errors;
+  assert.deepEqual(
+    named.map((error) => error.code),
+    ["NAME_COLLISION"],
+  );
+  says("A total can have the name of the field it sums", "NAME_COLLISION");
 });

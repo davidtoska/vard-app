@@ -615,13 +615,15 @@ function handlerContext(
       );
     },
   });
-  const time = { now: caller.now } as { now: string; today?: string };
-  // The day is there when the service says in which time zone.
-  if (doc.service?.time_zone) time.today = todayOf(doc, caller.now);
+  // The days are there when the service says in which time zone.
+  const days = doc.service?.time_zone
+    ? { today: todayOf(doc, caller.now), dayOf: (moment: string) => todayOf(doc, moment) }
+    : {};
   return {
     actor: caller.actor,
     client: caller.client,
-    ...time,
+    now: caller.now,
+    ...days,
     input,
     target,
     tx,

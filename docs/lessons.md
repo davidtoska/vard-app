@@ -53,6 +53,20 @@ On 1 and 2 January 2027 twenty apps were built from `AGENTS.md` alone. What they
 - **The guide was silent where a guess fails without an error**: a hidden field that is missing, a `where` over a hidden field, an enum sorted as a text. **Fixed**: each is in "Easy to guess wrong", and `test/guide.test.ts` holds the runtime to it.
 - **Texts for developers were shown in forms.** **Fixed** for the service, in English. An interface in another language still shows them in English: **open**.
 
+## Three apps with vard/1 0.4.0
+
+`crm`, `fleet` and `leave`, which were built before, had their service files and handlers written again with what the format can now say. The old service files were valid as they were, and their tests passed unchanged.
+
+| | crm | fleet | leave |
+|---|---|---|---|
+| Lines of handlers and their shared code, before and after | 259, 203 | 383, 236 | 241, 209 |
+| `ctx.fail` in them, before and after | 8, 1 | 25, 6 | 16, 10 |
+
+- **What is gone:** the sums and the counts that commands wrote again, the moments when something is overdue, an entity for the total of a stage, the code that recounted, and the code that added options at the start.
+- **What had to stay:** the next date of something, since there is no smallest value. What is left of an allowance is a sum of rows with a plus or a minus, since a total cannot be taken from another. The last admin is counted in the handler, and so is every error whose text has a number or a name in it.
+- **What was lost on the way:** a stage without deals has no group, so the list no longer shows it with a zero. An error with a `when` hides its button and does not say why.
+- **Found while writing:** two conditions that both hold answer with the code that is first in the alphabet. A handler had to name the time zone a second time to compare a moment with a date. **Fixed**: `ctx.dayOf`. The draft of a test did not know about the conditions, so it was stopped by them. **Fixed**: it gives rows and input that get past them, where they can be read.
+
 ## The formats
 
 ### vard/1 could not say
@@ -63,13 +77,13 @@ On 1 and 2 January 2027 twenty apps were built from `AGENTS.md` alone. What they
 | Input with lines, such as an order | Nordvik ERP | `json`, checked by hand, without errors for each field. **Open**, in the changelog of vard-format |
 | More than one role for a caller | Nordvik ERP | **Open**, in the changelog |
 | A default order for a view | Nordvik ERP | Rows come by `id`. **Open**, in the changelog |
-| A date compared with now | vetclinic, library | `TYPE_MISMATCH Compares date with timestamp`. The client sends the date as a param, or the row stores the moment when it is too late, which `dates` in `gen/runtime` works out. **Open** |
+| A date compared with now | vetclinic, library | `TYPE_MISMATCH Compares date with timestamp`. **Fixed in 0.4.0**: `request.today`, in the `time_zone` of the service |
 | Sorting by a field of a related row | vetclinic | **Open** |
-| Sums and computed fields in views | Nordvik ERP | **Open** |
+| Sums and computed fields in views | Nordvik ERP | **Fixed in 0.4.0** for counts and sums: `totals`. A product, a difference and the smallest or largest are **open** |
 | A claim of the caller, such as the active organisation | fieldops, helpdesk | A membership entity and `exists` in every policy. Can wait until 1.1 |
-| Time with arithmetic, such as "within seven days" | helpdesk | The handler stores the time limit as a field, and a command that `vard.schedule` runs acts on it. **Open** |
+| Time with arithmetic, such as "within seven days" | helpdesk | The handler stores the time limit as a field, and a command that `vard.schedule` runs acts on it. Days from today are **fixed in 0.4.0**: `e.today(7)`. Hours are **open** |
 | A rule over several rows, such as "at most five loans" | library, helpdesk | An invariant cannot use `exists`, so it is code in the handler with an error of its own. **Open** |
-| Which status may follow which | library, helpdesk, vetclinic | A `forbid` for each command, and the rest in the handler. **Open** |
+| Which status may follow which | library, helpdesk, vetclinic | **Fixed in 0.4.0** for what the stored row decides: an error with a `when`. What depends on both the old and the new value is a longer condition, or the handler |
 | A role for a client that is not a person | library | The kiosk carries the role `member`. Nothing says that it must have one. **Open** |
 
 ### vard-ui/1 could not say

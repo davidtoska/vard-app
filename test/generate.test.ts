@@ -89,7 +89,9 @@ test("generated app includes Hono server, browser-safe meta and React runtime", 
 
 test("gen/meta.ts holds names and types, and no rule", () => {
   const casework = loadApp("casework", "app");
-  for (const doc of [staff, casework]) {
+  // It has errors with a condition, totals, and a service with a time zone.
+  const planner = loadApp("planner", "app");
+  for (const doc of [staff, casework, planner]) {
     const text = generate(doc).gen["gen/meta.ts"]!;
     const meta = JSON.parse(text.slice(text.indexOf("= {") + 2, text.lastIndexOf(";")));
     const keys = new Set<string>();
@@ -110,6 +112,7 @@ test("gen/meta.ts holds names and types, and no rule", () => {
       "permit",
       "forbid",
       "where",
+      "when",
       "invariants",
       "writes",
       "reads",

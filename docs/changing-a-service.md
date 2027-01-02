@@ -124,6 +124,27 @@ PRAGMA foreign_keys = ON;
 
 Make the new table under another name, and give it the name last, in that order: the tables that refer to `Task` then still do. Name every column, so that each value lands where it belongs. `PRAGMA foreign_key_check` must return nothing before `COMMIT`: a row it names refers to a row that is not there. The indexes went with the old table, and the server makes them again when it starts.
 
+## From what the handlers keep to what the service works out
+
+A service that was written before vard-app knew totals, `request.today` and errors with a condition often stores what it can now ask for. Move one thing at a time, and keep the tests green between:
+
+| The app has | Move it like this |
+|---|---|
+| A sum or a count on a row, which every command writes again | Add the `totals` to the view, beside the old field, and compare the two on a copy of the database. Then change the screens, and remove the field from the entity, from `writes` and from the handlers |
+| A field with the moment when something is overdue | Give the service a `time_zone`, and compare the date with `request.today` in `where`. Then remove the field |
+| An entity only for the words on a row | Add the list, and fill it from the rows of the entity before that table is removed |
+| A check of the state at the top of a handler | Give the error a `when`, and remove the lines from the handler. Keep it there when the text has a number or a name in it: the text is then a general one |
+| Options that `src/main.ts` adds | Write them in `options` of the choice set, with the same keys. Those that are there are not changed |
+
+`gen` says what each step means. Some of it waits for a person, as it should:
+
+- **A field that is gone** is `data`. The values are lost, so compare before the column is removed.
+- **A `time_zone`** that is new, or another one, is `review`: it decides which day it is in every rule that asks.
+- **An error that loses its `when`**, or gets one that stops less, is `review`.
+- **A new total** is `info`, so nobody is asked. It adds only the rows a caller may see, so a field that was the sum for everyone can become a smaller number for some. Look at the view as each role.
+
+Some things must still be stored: the smallest or the largest of something, such as the next date, and a number that is a product or a difference. For what is left of something, store what each row changes, with a minus for what is used.
+
 ## What a person decides
 
 - Every change that `gen` reports as `review`.

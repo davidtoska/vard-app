@@ -72,6 +72,34 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
+### Let the service do it
+
+Write a rule in the service when it can be said there. It is then the same for every client, a screen can ask about it beforehand, and no handler can forget it. Before you add a field that is worked out from others, look here:
+
+| You are about to | Write this instead |
+|---|---|
+| Store a sum or a count on a row, and write it again in every command | \`totals\` in the view, or in an \`include\` of it: \`include: { lines: { fields: [], totals: { lines_sum: { op: "sum", field: "amount" }, number_of_lines: { op: "count" } } } }\` is one object, which is there also when there are no lines |
+| Count in a handler, only to show it | The same. In a handler \`count\` and \`sum\` are for what it must decide |
+| Store the moment when something is overdue, or run a command each night that marks it | \`time_zone\` in \`service\`, and \`e.lt("row.due_on", "request.today")\` in \`where\`. \`e.today(14)\` is the day in 14 days |
+| Send the day or the time of now from a screen | A default on the input: \`f.date().default("request.today")\`, \`f.timestamp().default("request.now")\` |
+| Make an entity only for words on a row, such as tags | \`f.string().array()\`, or a list of an enum. Make an entity when each one has something of its own, refers to a row, or is an option of a choice set |
+| Add the first options of a choice set in \`src/main.ts\` | \`options\` in the \`choiceSet\` |
+| Check the state of the row first in a handler | An error with a \`when\` |
+
+There are five places for a rule, and each answers in its own way:
+
+| The rule is about | Where | The caller is told |
+|---|---|---|
+| Who may see a row or a field | \`visibility\` | Nothing: to them it is not there |
+| Who may run the command | \`access\` | \`Forbidden\`, with one fixed text |
+| What state the row, or a row related to it, must be in | \`when\` of an error: \`errors: { AlreadySent: { status: 409, when: e.neq("target.status", "draft") } }\` | The code, and a general text. A button for it is not shown |
+| What must always be true of one row, whichever command writes it | \`invariants\` | \`InvariantViolation\` |
+| What needs a count, a sum, a port, or a number or a name in the text | The handler: \`return ctx.fail("TooFewLeft", \\\`Only \${left} are left.\\\`)\` | The code, and your text |
+
+An error with a \`when\` is right for a button that should not be there, such as "Send" on an invoice that is sent. When people must learn why, keep the error in the handler, or give the code words in the interface: \`ui.define({ errors: { AlreadySent: "..." } })\`. An answer that says too much is a leak: the text of \`ctx.fail\` must not name what the caller may not see.
+
+In a test, \`await ada.can("invoice.send", { invoice_id })\` says whether the command would be let through to the handler, and \`ok(await ada.view("..."))\` gives the totals as this caller sees them.
+
 In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A command that is not done within 30 seconds is rolled back, unless \`handlerTimeoutMs\` in \`src/main.ts\` says otherwise. Await everything a handler starts: \`ctx\` throws once the command has ended, and the caller is not told. An error that nobody awaits would end the server for everyone, so \`src/main.ts\` catches it with \`process.on("unhandledRejection", ...)\` and writes \`unhandled_rejection\`: keep that, and add it to a \`src/main.ts\` that lacks it. Never call \`vard.system\`, \`vard.run\`, \`vard.schedule\` or \`vard.call\` from a handler or a port: they throw there. A file in an input is the id that the upload answered with.
 
 \`find\`, \`count\` and \`sum\` take the same question, and the database answers it. Never read every row to compare in the handler:
@@ -154,13 +182,22 @@ vard.schedule([
 | The \`where\` of a view reads every row, as \`visibility\` does | It reads only what the caller may see. A condition on a field hidden from them is never true, and the list is empty without a word: a list for managers over \`person.manager_id\` needs \`manager_id\` to be readable for the manager |
 | \`exists\` over a relation means "when I may see that row" | In \`visibility\` and \`access\` it reads stored rows, without rules. Write the rule of the other row again |
 | \`forbid\` can say why | It answers \`Forbidden\` with one fixed text. When the user should know the reason, such as an invoice that is issued, declare an error with a condition on the command: \`errors: { InvoiceIssued: { status: 409, when: e.eq("target.status", "issued") } }\`. The service stops with it by itself, before the handler, and a screen can be told beforehand. What a condition cannot say is checked in the handler: \`return ctx.fail("InvoiceIssued", "The text the user reads.")\` |
-| An error with a \`when\` stops only when the condition is true | It also stops when it is unknown, as when it compares an empty field. Check that with \`e.isNull\` |
+| An error with a \`when\` stops only when the condition is true | It also stops when it is unknown, as when it compares an empty field or an input that was left out. Write \`e.and(e.notNull("input.ends_on"), e.lt("input.ends_on", "input.starts_on"))\`, or the command stops for everyone who leaves it out. \`gen\` warns with \`NULLABLE_IN_FORBID\` |
+| The errors are tried in the order they are written | When several conditions hold, the code that is first in the alphabet is the answer. Make them exclude each other when it matters: a trip that is started already is the trip that keeps its vehicle busy, so \`VehicleBusy\` must ask for another trip, \`e.neq(trip.id, "target.id")\`, or \`WrongStatus\` is never said |
+| An error with a \`when\` can say what was wrong | The text is the same for all of them: "This is not possible as things are now." The screen gives words for the code, or the handler stops with the error |
 | A condition cannot ask for today | It can when the service has a \`time_zone\`: \`"request.today"\`, and \`e.today(14)\` for the day 14 days later. A handler has \`ctx.today\`. A status that changes with the day is set by a command that runs at a time |
 | \`sort_by: [{ field: "name" }]\` sorts a view | A request must say \`dir\` too: \`"asc"\` or \`"desc"\`. In \`find\` of a handler it may be left out |
 | An enum is sorted as a text | It is, in views and in \`find\`. Write the values from the lowest to the highest |
 | A view can be sorted by a field of a related row | Only by fields of its own entity. Keep a copy of the name on the row, and write it in every command that changes it |
 | A stored list can be \`null\` | It is never \`null\`, and one that is left out is \`[]\`. A list of ids cannot refer to rows: make an entity with a row for each. A handler finds rows by a value in it with \`find({ tags: { has: "urgent" } })\` |
 | A view cannot add up | It can count and sum, with \`totals\`: of everything with \`fields: []\`, or of the rows with the same values in \`fields\`. It adds only what the caller may see, and leaves a sum out when one of the rows hides its value. There is no sum of a product, such as price times number: store that on the row |
+| A total is the same for everyone | It is of the rows the caller may see. A driver who sees only their own trips gets their own kilometers, and nothing says that it is not all. When that would mislead, make a view of its own for those who see everything, and leave it to them: \`where: e.eq("actor.role", "manager")\` |
+| Every group is there, also one with no rows | A group is there when it has a row. A screen that shows each status with a zero must say so itself. An \`include\` with \`fields: []\` is always there, with \`0\` |
+| A view can take one total from another, such as given minus used | It cannot, and it cannot give the largest or the earliest either. Store rows that say how much each one changes, with a minus for what is used: their sum is what is left. The next date is still a field that the commands write |
+| A list can be sorted by the total of an \`include\` | Only by fields of its own entity, or by the totals of the view itself. For the largest customers, make the view from the orders, grouped by \`customer_id\`, with the customer as an \`include\` and the total in \`sort_by\` |
+| Rows can be grouped by month | Only by fields that are open. Store the first day of the month on the row, as a date, or refer to a row for the period |
+| A total can have the name of the field it sums | \`NAME_COLLISION\`. Call it \`amount_sum\` |
+| A total can have a \`where\`, such as the open ones of all | The \`include\` has it. For two counts of the same rows, give the entity two relations with the same foreign key, and make an \`include\` of each: \`open_jobs: hasMany("Job", "vehicle_id")\` and \`jobs: hasMany("Job", "vehicle_id")\` |
 | An option of a choice set can have properties | It has a label, a color and an order. When it must carry more, such as whether an absence counts, make it an entity. Those the service cannot do without are written in its \`options\`, and a handler finds one with \`ctx.options.<set>.byKey("road")\`. \`vard.system\` does not reach options: a person with a role in \`managed_by_roles\` makes them through \`/api/options\`, and \`t.option\` in a test |
 | The service can refuse two rows that overlap | No rule looks at other rows, except \`unique\`. Ask with \`ctx.tx.<Entity>.count\` and a range, in one function in \`src/lib/\` that every command calls that could make an overlap. Commands run one at a time, so nothing comes between |
 | \`.pattern("[A-Z]{3}")\` finds it anywhere in the text | It must match the whole text. Say how it is written with \`.describe("Such as BLT-0042.")\` on the input: the user is told that when it does not fit |
@@ -168,7 +205,7 @@ vard.schedule([
 | \`update(id, { field: undefined })\` empties the field | \`undefined\` leaves it as it is. \`null\` empties it |
 | \`find\` gives the first page | It gives every row that matches, unless it gets a \`limit\` |
 | A decimal is a number | It is a string, such as \`"12.50"\`. Never use \`+\` or \`Number()\` on money: \`decimal\` in \`gen/runtime/decimal.ts\` adds, multiplies, divides and compares. \`percent\` is for VAT, \`part\` for 17 of 31 days and \`split\` for parts that must add up, each rounded once and the way you say: \`decimal.percent(net, "25", 2, "half_up")\` |
-| \`ctx.now.slice(0, 10)\` is today | It is the day in UTC, which is yesterday for an hour or two after midnight in Norway. Give the service a \`time_zone\`, and use \`ctx.today\`. \`dates\` in \`gen/runtime/dates.ts\` has \`dates.dayOf(ctx.now, "Europe/Oslo")\`, the moment a day begins, \`addDays\`, \`addMonths\` and \`daysBetween\`. Keep the name of the zone in one place, in \`src/lib/\` |
+| \`ctx.now.slice(0, 10)\` is today | It is the day in UTC, which is yesterday for an hour or two after midnight in Norway. Give the service a \`time_zone\`, and use \`ctx.today\`, and \`ctx.dayOf(row.ends_at)\` for the day of another moment. \`dates\` in \`gen/runtime/dates.ts\` has \`addDays\`, \`addMonths\`, \`daysBetween\` and the moment a day begins. Do not write the name of the zone a second time |
 | A test with a role the service does not have shows that a rule refuses | It is answered \`Unauthorized\`, and shows nothing. Use a role the service has |
 | An enum can have any name | \`gen/types.ts\` has types of its own, such as \`Role\`, \`Actor\`, \`Commands\` and \`<Entity>Row\`. \`gen\` refuses a name that is taken, writes nothing, and says what to change |
 

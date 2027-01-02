@@ -3,21 +3,27 @@
 // It reads the rules of a command, and of the row it is about, and answers with a role for the
 // caller and values for fields. It is a reader for drafts and nothing else: what it does not
 // understand is counted, and never guessed. Who gets through is decided in runtime/.
-import { entityFields, entityRelations } from "vard-format";
+import { commandInput, entityFields, entityRelations } from "vard-format";
+import { dates } from "../runtime/dates.ts";
 
 type Doc = Record<string, any>;
 type Field = Record<string, any>;
 
 /**
  * What a field must be: the id of the caller, the id of someone else, a fixed value, the row it
- * points to, or only a value.
+ * points to, only a value, or no value at all.
  */
 export type Setting =
-  { is: "caller" | "other" | "row" | "given" } | { is: "value"; value: string | number | boolean };
+  | { is: "caller" | "other" | "row" | "given" | "left out" }
+  | { is: "value"; value: string | number | boolean };
+
+/** The clock of a draft, for a rule that asks for the day or the time. */
+export const NOW = "2026-01-01T12:00:00.000Z";
+export const TODAY = NOW.slice(0, 10);
 
 export interface Needed {
   role: string;
-  /** By `<Entity>.<field>`. A draft has one row of each entity. */
+  /** By `<Entity>.<field>`, or `input.<name>`. A draft has one row of each entity. */
   settings: Record<string, Setting>;
   /** Entities with a row that must be there, beside those that the row of the command points to. */
   also: string[];
@@ -25,11 +31,23 @@ export interface Needed {
   unread: number;
 }
 
-type Answer = Omit<Needed, "role">;
+/** One side of an order: a value that is known, or a field with the value it has at first. */
+interface Side {
+  at?: { entity: string; name: string; def: Field };
+  value: string | number;
+}
+/** What must come before, or be less than, what. */
+interface Order {
+  low: Side;
+  high: Side;
+  strict: boolean;
+}
+type Answer = Omit<Needed, "role"> & { orders: Order[] };
 /** The row that each name in a condition is, by entity. `null` is one the draft cannot make. */
 type Scope = Record<string, string | null>;
 
-const NOTHING: Answer = { settings: {}, also: [], unread: 0 };
+const LEFT_OUT: Setting = { is: "left out" };
+const NOTHING: Answer = { settings: {}, orders: [], also: [], unread: 0 };
 const UNREAD: Answer = { ...NOTHING, unread: 1 };
 // A rule with many ways through needs only some of them to be looked at.
 const ENOUGH = 64;
@@ -39,14 +57,17 @@ function both(a: Answer, b: Answer): Answer | null {
   const settings = { ...a.settings };
   for (const [field, setting] of Object.entries(b.settings)) {
     const there = settings[field];
-    // "given" is any value, so the other one is a value too.
-    if (!there || there.is === "given") settings[field] = setting;
-    else if (setting.is !== "given" && JSON.stringify(there) !== JSON.stringify(setting)) {
-      return null;
+    if (!there) settings[field] = setting;
+    else if (JSON.stringify(there) !== JSON.stringify(setting)) {
+      // "given" is any value, so the other one is a value too.
+      const other = there.is === "given" ? setting : setting.is === "given" ? there : null;
+      if (!other || other.is === "left out") return null;
+      settings[field] = other;
     }
   }
   return {
     settings,
+    orders: [...a.orders, ...b.orders],
     also: [...new Set([...a.also, ...b.also])],
     unread: a.unread + b.unread,
   };
@@ -62,12 +83,66 @@ const all = (lists: Answer[][]): Answer[] =>
     [NOTHING],
   );
 
+/** What comes so many days later, or is so much more. */
+function later(value: string | number, by: number): string | number {
+  if (typeof value === "number") return value + by;
+  return dates.addDays(value.slice(0, 10), by) + value.slice(10);
+}
+
+/**
+ * Gives the fields that are compared a value each, so that every order holds: the later one is
+ * moved until it does, or the earlier one when the later one cannot be. `null` when none fit.
+ */
+function inOrder({ orders, ...answer }: Answer): Omit<Needed, "role"> | null {
+  const settings = { ...answer.settings };
+  const values = new Map<string, string | number>();
+  const id = (at: NonNullable<Side["at"]>) => `${at.entity}.${at.name}`;
+  const fixed = ({ at }: Side) => !at || settings[id(at)]?.is === "value";
+  const given = ({ at, value }: Side) => {
+    const set = at && settings[id(at)];
+    if (set?.is === "value") return set.value as string | number;
+    return (at && values.get(id(at))) ?? value;
+  };
+  const holds = ({ low, high, strict }: Order) =>
+    strict ? given(low) < given(high) : given(low) <= given(high);
+  // Each round moves a field past at least one other, unless they wait for each other in a ring.
+  for (let round = 0; round <= 2 * orders.length; round++) {
+    for (const order of orders.filter((one) => !holds(one))) {
+      const { low, high, strict } = order;
+      if (!fixed(high)) values.set(id(high.at!), later(given(low), strict ? 1 : 0));
+      else if (!fixed(low)) values.set(id(low.at!), later(given(high), strict ? -1 : 0));
+    }
+  }
+  if (!orders.every(holds)) return null;
+  for (const side of orders.flatMap(({ low, high }) => [low, high])) {
+    if (!side.at || fixed(side)) continue;
+    const value = given(side);
+    const { min, max } = side.at.def.constraints ?? {};
+    if (typeof value === "number" && (value < (min ?? value) || value > (max ?? value)))
+      return null;
+    settings[id(side.at)] = { is: "value", value };
+  }
+  return { ...answer, settings };
+}
+
+/** The first of the ways where every order can hold. */
+function first(ways: Answer[]): Omit<Needed, "role"> | null {
+  for (const way of ways) {
+    const found = inOrder(way);
+    if (found) return found;
+  }
+  return null;
+}
+
 class Reader {
   doc: Doc;
-  role: string;
-  kind: string;
-  constructor(doc: Doc, role: string, kind: string) {
+  input: Record<string, Field>;
+  /** Not there when the application itself runs the command. */
+  role: string | undefined;
+  kind: string | undefined;
+  constructor(doc: Doc, command: string, role?: string, kind?: string) {
     this.doc = doc;
+    this.input = commandInput(doc, command) as Record<string, Field>;
     this.role = role;
     this.kind = kind;
   }
@@ -83,18 +158,54 @@ class Reader {
     }
     if (c.op === "exists") return this.related(c, want, scope);
     if (c.op === "is_null") {
-      if (c.arg.var?.startsWith("actor.")) return yes(false);
+      if (c.arg.var?.startsWith("actor.")) return yes(!this.kind);
       const at = this.field(c.arg, scope);
       if (!at) return [UNREAD];
-      const empty = Boolean(at.def.nullable) && at.def.default === undefined;
       // The one who made a row is filled in by the draft.
       if (at.name === "created_by_id") return want ? [UNREAD] : [NOTHING];
-      if (empty !== want) return want ? [] : [this.set(at, { is: "given" })];
-      return [NOTHING];
+      // An input that must be sent, and may be null, is given a value by the draft.
+      const left = at.entity === "input" ? at.def.optional : at.def.nullable;
+      if (want) return left && at.def.default === undefined ? [this.set(at, LEFT_OUT)] : [];
+      const sure = at.def.default !== undefined || !(at.def.nullable || at.def.optional);
+      return [sure ? NOTHING : this.set(at, { is: "given" })];
     }
     if (c.op === "neq") return this.ways({ ...c, op: "eq" }, !want, scope);
     if (c.op === "eq" || c.op === "in") return this.equal(c, want, scope);
+    if (["lt", "lte", "gt", "gte"].includes(c.op)) return this.order(c, want, scope);
     return [UNREAD];
+  }
+
+  /** Before or after, less or more: for days, times and whole numbers. */
+  order(c: any, want: boolean, scope: Scope): Answer[] {
+    const [left, right] = [this.side(c.left, scope), this.side(c.right, scope)];
+    if (!left || !right || !(left.at || right.at)) return [UNREAD];
+    // Not less is the same as more or equal, and so on.
+    const less = c.op === "lt" || c.op === "lte";
+    const [low, high] = less === want ? [left, right] : [right, left];
+    const strict = (c.op === "lt" || c.op === "gt") === want;
+    const has = [left, right].flatMap(({ at }) =>
+      at && (at.def.nullable || at.def.optional) ? [[this.set(at, { is: "given" })]] : [],
+    );
+    return all([[{ ...NOTHING, orders: [{ low, high, strict }] }], ...has]);
+  }
+
+  /** One side of an order: a value that is known, or a field with the value it has at first. */
+  side(side: any, scope: Scope): Side | null {
+    if (side.var === "request.now") return { value: NOW };
+    if (side.var === "request.today") return { value: dates.addDays(TODAY, side.days ?? 0) };
+    if (["string", "number"].includes(typeof side.lit)) return { value: side.lit };
+    const at = this.field(side, scope);
+    if (!at || at.def.array || typeof at.def.default === "object") return null;
+    // When a row was made is set by the app, and not by the draft.
+    if (at.entity !== "input" && !this.doc.entities[at.entity]?.fields[at.name]) return null;
+    const { min = 1, max = min } = at.def.constraints ?? {};
+    const first: Record<string, string | number> = {
+      date: TODAY,
+      timestamp: NOW,
+      int: Math.min(min, max),
+    };
+    const value = at.def.default ?? first[at.def.type];
+    return first[at.def.type] === undefined ? null : { at, value };
   }
 
   equal(c: any, want: boolean, scope: Scope): Answer[] {
@@ -112,18 +223,19 @@ class Reader {
     const at = this.field(left, scope);
     if (!at) return [UNREAD];
     if (right.var === "actor.id" && c.op === "eq") {
+      if (!this.kind) return [UNREAD];
       return [this.set(at, { is: want ? "caller" : "other" })];
     }
     const { def } = at;
     // A default that is the day or the time of the request is not known here.
     if (values[0] === undefined || def.array || typeof def.default === "object") return [UNREAD];
     if (want) {
-      return values.map((value) =>
-        def.default === value && !def.nullable ? NOTHING : this.set(at, { is: "value", value }),
-      );
+      return values.map((value) => this.set(at, { is: "value", value }));
     }
     // Any other value will do. An empty field is neither equal nor different, and refuses.
-    if (def.default !== undefined && !values.includes(def.default)) return [NOTHING];
+    if (def.default !== undefined && !values.includes(def.default)) {
+      return [this.set(at, { is: "value", value: def.default })];
+    }
     const choices =
       def.type === "bool" ? [false, true] : (this.doc.types?.[def.type]?.values ?? []);
     const value = choices.find((one: any) => !values.includes(one));
@@ -148,6 +260,7 @@ class Reader {
         relation.kind === "many" ? [relation.target, entity] : [entity, relation.target];
       const points: Answer = {
         settings: { [`${from}.${relation.foreign_key}`]: { is: "row" } },
+        orders: [],
         also: relation.kind === "many" ? [from] : [],
         unread: 0,
       };
@@ -166,12 +279,33 @@ class Reader {
     const [root, name] = String(side?.var ?? "").split(".");
     const entity = scope[root!];
     if (!entity || !name) return null;
-    const def = (entityFields(this.doc, entity) as Record<string, Field>)[name];
+    const fields = entity === "input" ? this.input : entityFields(this.doc, entity);
+    const def = (fields as Record<string, Field>)[name];
     return def ? { entity, name, def } : null;
   }
 
   set(at: { entity: string; name: string }, setting: Setting): Answer {
     return { ...NOTHING, settings: { [`${at.entity}.${at.name}`]: setting } };
+  }
+
+  /**
+   * The ways past the errors with a condition, which are all false, for a row that keeps the
+   * invariants of its entity. An invariant that is not read is left to the one who writes the test.
+   */
+  past(errors: Doc | undefined, scope: Scope): Answer[] {
+    const whens = Object.values<any>(errors ?? {}).filter((error) => error.when);
+    const entity = scope.target ? this.doc.entities[scope.target] : undefined;
+    const kept = Object.values<any>(entity?.invariants ?? {})
+      .map((rule) => {
+        const ways = this.ways(rule, true, { row: scope.target! });
+        // An empty field breaks no invariant, so it is left empty when nothing else fills it.
+        const empty = [...JSON.stringify(rule).matchAll(/"row\.(\w+)"/g)].some(
+          ([, name]) => entity!.fields[name!]?.nullable,
+        );
+        return empty ? [NOTHING, ...ways] : ways;
+      })
+      .filter((ways) => ways.some((way) => way.unread === 0));
+    return all([...whens.map((error) => this.ways(error.when, false, scope)), ...kept]);
   }
 
   /** The ways through a policy: some permit is true, and every forbid is false. */
@@ -183,23 +317,35 @@ class Reader {
 }
 
 /**
- * The role and the rows with which a caller through this client may run the command, and see the
- * row it is about. `roles` are tried in their order, and the first that needs no guess is used.
- * `null`: no role gets through, as far as can be read.
+ * The role, the rows and the input with which a caller through this client may run the command, and
+ * see the row it is about, and no error with a condition stops it. `roles` are tried in their
+ * order, and the first that needs no guess is used. `null`: no role gets through, as far as can be
+ * read.
  */
 export function neededFor(doc: Doc, name: string, client: string, roles: string[]): Needed | null {
   const command = doc.commands[name];
   const target = command.target;
   let best: Needed | null = null;
   for (const role of roles) {
-    const reader = new Reader(doc, role, doc.clients[client].actor_kind);
-    const run = reader.through(command.access, { target: target?.entity ?? null });
+    const reader = new Reader(doc, name, role, doc.clients[client].actor_kind);
+    const scope = { target: target?.entity ?? null, input: "input" };
+    const run = reader.through(command.access, scope);
+    const go = reader.past(command.errors, scope);
     const see =
       target && !target.allow_hidden
         ? reader.through(doc.entities[target.entity].visibility.row, { row: target.entity })
         : [NOTHING];
-    const [found] = all([run, see]);
+    // Conditions that want different things of a field leave the rules of access as they are read.
+    const found = first([...all([run, see, go]), ...all([run, see, [UNREAD]])]);
     if (found && (!best || found.unread < best.unread)) best = { role, ...found };
   }
   return best;
+}
+
+/** What a command that the application runs itself needs: nobody is asked for access. */
+export function neededBySystem(doc: Doc, name: string): Omit<Needed, "role"> {
+  const command = doc.commands[name];
+  const scope = { target: command.target?.entity ?? null, input: "input" };
+  const { orders: _, ...unread } = UNREAD;
+  return first(new Reader(doc, name).past(command.errors, scope)) ?? unread;
 }
