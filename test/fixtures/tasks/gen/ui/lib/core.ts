@@ -820,13 +820,13 @@ export interface Filter {
   param: string;
   label?: Text;
   options?: Options;
-  /** The value the filter starts with. */
+  /** The value the filter starts with. Without the key, it starts with the default of the param. */
   initial?: unknown;
 }
 
 /**
- * The param of a filter as an input. A param that the view needs cannot be emptied. Any other
- * can, and is then not sent: the service fills in the default of the param itself.
+ * The param of a filter as an input. It is needed, and cannot be emptied, when the view needs it,
+ * and when it has a default and may not be `null`: it then always has a value.
  */
 export function filterField(
   view: ViewMeta | undefined,
@@ -834,19 +834,22 @@ export function filterField(
 ): { field: FieldMeta; needed: boolean } {
   const meta: FieldMeta =
     view && Object.hasOwn(view.params, param) ? view.params[param]! : { type: "string" };
-  const needed = !meta.optional && meta.default === undefined;
+  const needed = meta.default === undefined ? !meta.optional : !meta.nullable;
   return { field: { ...meta, default: undefined, optional: false, nullable: !needed }, needed };
 }
 
-/** What each filter starts with. A filter without `initial` starts empty. */
+/** What each filter starts with: its `initial`, or the default of the param, or nothing. */
 export function filterFirst(
   view: ViewMeta | undefined,
   filters: readonly Filter[],
+  moment?: Moment,
 ): Record<string, First> {
   const first: Record<string, First> = {};
   for (const filter of filters) {
     const { field } = filterField(view, filter.param);
-    const value = filter.initial ?? null;
+    const given = Object.hasOwn(filter, "initial");
+    const meta = view && Object.hasOwn(view.params, filter.param) && view.params[filter.param];
+    const value = (given ? filter.initial : meta && defaultIn(meta, moment)) ?? null;
     first[filter.param] = { value, state: toState(value, field), initial: value !== null };
   }
   return first;
@@ -854,8 +857,9 @@ export function filterFirst(
 
 /**
  * The request of a list: the values of the component, the filters that are set, and the order.
- * A filter that is empty is not sent. With an error, the view must not be asked: what the user
- * typed is not a value, or a param the view needs is empty.
+ * A filter that is empty is not sent, or is sent as `null` when the service would fill in a default.
+ * With an error, the view must not be asked: what the user typed is not a value, or a param that
+ * must have a value is empty.
  */
 export function listRequest(
   view: ViewMeta | undefined,
@@ -884,6 +888,13 @@ export function listRequest(
       if (limit) errors[param] = limit;
       else params[param] = sent.value;
     } else if (needed) errors[param] = "needed";
+    else if (
+      view &&
+      Object.hasOwn(view.params, param) &&
+      view.params[param]!.default !== undefined
+    ) {
+      params[param] = null;
+    }
   }
   const request = {
     params,

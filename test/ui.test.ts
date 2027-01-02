@@ -639,16 +639,22 @@ test("the request of a list has the filters that are set, and is not made with a
   ];
   const first = filterFirst(taskList, filters);
   const states = Object.fromEntries(Object.entries(first).map(([name, f]) => [name, f.state]));
-  // A filter with initial is set from the first request. An empty filter is not sent: not the
-  // default of the param either, which the service fills in, and not a switch nobody set.
-  assert.deepEqual(states, { project_id: "p1", status: "", limit: "", min_cost: "", urgent: null });
+  // A filter with initial, or with a default, is set from the first request. An empty filter is
+  // not sent, and not a switch nobody set.
+  assert.deepEqual(states, {
+    project_id: "p1",
+    status: "",
+    limit: "20",
+    min_cost: "",
+    urgent: null,
+  });
   const given = {
     params: { archived: false },
     filters,
     sort: [{ field: "title", dir: "asc" as const }],
   };
   assert.deepEqual(listRequest(taskList, given, states, first), {
-    request: { params: { archived: false, project_id: "p1" }, sort_by: given.sort },
+    request: { params: { archived: false, project_id: "p1", limit: 20 }, sort_by: given.sort },
     errors: {},
   });
   const set = { ...states, status: "done", min_cost: "2,5", urgent: false };
@@ -656,6 +662,7 @@ test("the request of a list has the filters that are set, and is not made with a
     archived: false,
     project_id: "p1",
     status: "done",
+    limit: 20,
     min_cost: "2.50",
     urgent: false,
   });
@@ -665,6 +672,35 @@ test("the request of a list has the filters that are set, and is not made with a
     project_id: "needed",
     min_cost: "invalidValue",
   });
+});
+
+test("a filter with a default shows it and sends it, and never looks empty while it is used", () => {
+  const day = { type: "date", default: { var: "request.today", days: 7 } };
+  const view = { params: { until: day, since: { ...day, nullable: true } }, fields: {} } as any;
+  const filters = [{ param: "until" }, { param: "since" }];
+  const moment = { now: Date.parse("2027-02-27T23:30:00.000Z"), timeZone: "Europe/Oslo" };
+  const first = filterFirst(view, filters, moment);
+  const request = (states: object) => listRequest(view, { filters }, states as any, first);
+  const [until, since] = ["2027-03-07", "2027-03-07"];
+  assert.deepEqual(request({ until, since }).request.params, { until, since });
+  // The service would fill in the default for one that is left out.
+  assert.deepEqual(request({ until, since: "" }), {
+    request: { params: { until, since: null } },
+    errors: {},
+  });
+  assert.deepEqual(request({ until: "", since }).errors, { until: "needed" });
+
+  // With an initial, the default is not used. That it is null gives an empty filter.
+  const given = filterFirst(view, [
+    { param: "until", initial: "2027-01-01" },
+    { param: "since", initial: null },
+  ]);
+  assert.deepEqual([given.until!.state, given.since!.state], ["2027-01-01", ""]);
+  // Where the day is not known the user chooses it, and the list waits.
+  const unknown = filterFirst(view, filters);
+  assert.equal(unknown.until!.state, "");
+  const states = { until: "", since: "" };
+  assert.deepEqual(listRequest(view, { filters }, states, unknown).errors, { until: "needed" });
 });
 
 test("the rows that are shown stay while a view is asked again, and when a page fails", () => {

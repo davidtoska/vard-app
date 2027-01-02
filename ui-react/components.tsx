@@ -531,8 +531,10 @@ export function List(props: ListProps) {
       ),
     [given],
   );
-  // A filter with `initial` is set from the first request.
-  const [first] = useState(() => filterFirst(meta, filters));
+  // A filter with `initial`, or with a default, is set from the first request.
+  const [first] = useState(() =>
+    filterFirst(meta, filters, { now: Date.now(), timeZone: ui.meta.service?.time_zone }),
+  );
   const [states, setStates] = useState<Row>(() =>
     Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
   );

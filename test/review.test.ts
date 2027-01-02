@@ -547,6 +547,36 @@ test("a service that cannot be compared is shown as a whole, and not only said t
   });
 });
 
+test("access that is widened together with another type of a field with limits is shown", async () => {
+  const cost = (type: string): [string, string] => [
+    "done: f.bool().default(false),",
+    `done: f.bool().default(false),\n    cost: ${type}.nullable(),`,
+  ];
+  const all: [string, string] = [
+    'row: allow.any(allow.owner(), allow.role("admin")),',
+    "row: allow.authenticated(),",
+  ];
+  const types = ["f.int().min(1).max(100)", 'f.decimal(2).min("2").max("50")'];
+  for (const [before, after] of [types, [...types].reverse()]) {
+    await withApp(async ({ run, service, read }) => {
+      service(cost(before!));
+      await run("gen");
+      await run("approve", "--by", "Kari Nordmann");
+      service(cost(after!), all);
+      const codes = (said: string) => {
+        assert.match(said, /ACCESS_WIDENED \/entities\/Note\/visibility\/row/);
+        assert.match(said, /\/entities\/Note\/fields\/cost/);
+        assert.doesNotMatch(said, /NOT_COMPARED|this is all of the service/);
+      };
+      codes((await run("gen")).said);
+      assert.ok(waiting(read("vard-review.json")).includes("ACCESS_WIDENED"));
+      const shown = await run("approve");
+      assert.equal(shown.status, 1);
+      codes(shown.said);
+    });
+  }
+});
+
 test("git knows that an app has had a review, also when nothing in the app does", async () => {
   await withApp(async ({ out, run }) => {
     const git = (...args: string[]) =>
