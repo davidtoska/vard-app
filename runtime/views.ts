@@ -13,7 +13,7 @@ import {
 } from "./conditions.ts";
 import type { Runtime } from "./runtime.ts";
 import { fromDb, q } from "./schema.ts";
-import { invalid, isObject, Problem, parseFields } from "./util.ts";
+import { type FieldError, invalid, isObject, Problem, parseFields } from "./util.ts";
 
 interface Sort {
   field: string;
@@ -167,13 +167,19 @@ function readCursor(rt: Runtime, cursor: unknown, name: string, sort: Sort[]): R
     const fields = entityFields(rt.doc, rt.doc.views[name].from);
     const same = c.view === name && JSON.stringify(c.sort) === JSON.stringify(sort);
     const keys = ["id", ...sort.map((s) => s.field)];
+    // Only the type is checked. A row that was stored before a limit became stricter still has its
+    // value, and the rows after it must be possible to reach.
+    const field = (k: string, v: unknown) => {
+      const scale = String(v).split(".")[1]?.length ?? 0;
+      return { ...fields[k]!, nullable: true, constraints: undefined, scale };
+    };
     const ok =
       same &&
       isObject(c.after) &&
       typeof c.after.id === "string" &&
       keys.every((k) => {
         const v = c.after[k];
-        return v === null || parseValue({ ...fields[k]!, nullable: true }, v, rt.doc.types).ok;
+        return v === null || parseValue(field(k, v), v, rt.doc.types).ok;
       });
     if (ok) return c.after;
   } catch {}
@@ -196,20 +202,25 @@ export function runView(rt: Runtime, caller: Caller, name: string, body: Record<
     count = false,
     ...rest
   } = body;
-  const unknown = Object.keys(rest);
-  if (unknown.length) throw invalid(unknown.map((field) => ({ field, message: "Is not known." })));
-  const params = {
-    value: parseFields(doc, view.params ?? {}, given, "params."),
-    fields: view.params ?? {},
-  };
+  // Every mistake is listed at once.
+  const errors: FieldError[] = Object.keys(rest).map((field) => ({
+    field,
+    message: "Is not known.",
+  }));
+  const params = { value: {} as Record<string, any>, fields: view.params ?? {} };
+  try {
+    params.value = parseFields(doc, params.fields, given, "params.");
+  } catch (err) {
+    if (!(err instanceof Problem && err.errors)) throw err;
+    for (const error of err.errors) errors.push(error);
+  }
   if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
-    throw invalid([{ field: "limit", message: `Must be from 1 to ${maxLimit}.` }]);
+    errors.push({ field: "limit", message: `Must be from 1 to ${maxLimit}.` });
   }
   if (typeof count !== "boolean") {
-    throw invalid([{ field: "count", message: "Must be true or false." }]);
-  }
-  if (count && !view.count) {
-    throw invalid([{ field: "count", message: "This view cannot count." }]);
+    errors.push({ field: "count", message: "Must be true or false." });
+  } else if (count && !view.count) {
+    errors.push({ field: "count", message: "This view cannot count." });
   }
   const offered: string[] = view.sort_by ?? [];
   const sortOk =
@@ -222,7 +233,8 @@ export function runView(rt: Runtime, caller: Caller, name: string, body: Record<
         ["asc", "desc"].includes(s.dir),
     ) &&
     new Set(sort.map((s) => s.field)).size === sort.length;
-  if (!sortOk) throw invalid([{ field: "sort_by", message: "Not a sort order this view offers." }]);
+  if (!sortOk) errors.push({ field: "sort_by", message: "Not a sort order this view offers." });
+  if (errors.length) throw invalid(errors);
 
   if (!canEverAllow(createCtx(doc, caller), doc.entities[view.from].visibility.row)) {
     throw new Problem(403, "Forbidden", "You cannot read this.");

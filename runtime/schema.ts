@@ -64,7 +64,8 @@ export function schemaSql(doc: Doc): string {
       if (field.choice_set) column += ` REFERENCES "_vard_options" ("id")`;
       if (field.type === "file") column += ` REFERENCES "_vard_files" ("id")`;
       columns.push(column);
-      if (field.references || field.choice_set) {
+      // Without an index, deleting what is referred to reads the whole table.
+      if (field.references || field.choice_set || field.type === "file") {
         indexes.push(
           `CREATE INDEX IF NOT EXISTS ${q(`${entity}_${name}`)} ON ${q(entity)} (${q(name)});`,
         );

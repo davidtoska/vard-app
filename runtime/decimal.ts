@@ -49,12 +49,16 @@ function toDecimals(value: Parts, decimals: number): Parts {
 
 function add(values: DecimalValue[]): Parts {
   const parts = values.map(parse);
-  const decimals = Math.max(0, ...parts.map((p) => p.decimals));
+  // Not Math.max(...parts): a long list has more values than a call can take.
+  const decimals = parts.reduce((most, p) => Math.max(most, p.decimals), 0);
   return { digits: parts.reduce((total, p) => total + scaled(p, decimals), 0n), decimals };
 }
 
 export const decimal = {
-  /** `add("2.50", "0.25")` is `"2.75"`. The answer has the decimals of the longest value. */
+  /**
+   * `add("2.50", "0.25")` is `"2.75"`. The answer has the decimals of the longest value. Use `sum`
+   * for a list.
+   */
   add: (...values: DecimalValue[]): string => format(add(values)),
   /** `sub("2.50", "0.25")` is `"2.25"`. */
   sub(a: DecimalValue, b: DecimalValue): string {

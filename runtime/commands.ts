@@ -15,6 +15,9 @@ import {
 import { q, toDb } from "./schema.ts";
 import { canonicalJson, isObject, Problem, parseFields } from "./util.ts";
 
+/** How long the answer to a key is remembered. The standard asks for at least 24 hours. */
+const REPLY_DAYS = 30;
+
 const NOT_FOUND = () => new Problem(404, "NotFound", "There is no such row.");
 
 /** Step 2. */
@@ -84,10 +87,14 @@ export async function runCommand(
     }
     const json = { data, invalidates: invalidatedViews(doc, name) };
     if (remember) {
+      // By the real clock, and not `now`, which can stand still or be another time in a test.
+      const at = new Date();
       rt.run(
-        `INSERT INTO "_vard_replies" ("slot", "hash", "reply", "created_at") VALUES (:slot, :hash, :reply, :now)`,
-        { slot, hash, reply: JSON.stringify(json), now: caller.now },
+        `INSERT INTO "_vard_replies" ("slot", "hash", "reply", "created_at") VALUES (:slot, :hash, :reply, :at)`,
+        { slot, hash, reply: JSON.stringify(json), at: at.toISOString() },
       );
+      const oldest = new Date(at.getTime() - REPLY_DAYS * 86_400_000).toISOString();
+      rt.run(`DELETE FROM "_vard_replies" WHERE "created_at" < :oldest`, { oldest });
     }
     rt.db.exec("COMMIT");
     rt.deliverEvents();

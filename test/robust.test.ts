@@ -618,3 +618,101 @@ test("a file without a type gets one, and is found by its row whatever the case 
     assert.equal(tx.Paper.count(), 0);
   });
 });
+
+// --- Tables that grow, and services that change -------------------------------------------------
+
+test("a decimal field can be added up over many rows", async () => {
+  const s = setup();
+  s.db.exec(`WITH RECURSIVE "c"("i") AS (SELECT 1 UNION ALL SELECT "i" + 1 FROM "c" WHERE "i" < 200000)
+    INSERT INTO "Team" ("id", "created_at", "updated_at", "version", "name", "n", "amount")
+    SELECT "i", '', '', 1, 't', 1, '1.25' FROM "c"`);
+  let sum = "";
+  const reply = await s.run(({ tx }) => {
+    sum = tx.Team.sum("amount");
+  });
+  assert.deepEqual([reply.status, sum], [200, "250000.00"], s.logged.join("\n"));
+});
+
+test("remembered answers are removed after 30 days, whatever the clock of the requests says", async () => {
+  const s = setup({ now: () => "2001-01-01T00:00:00.000Z" });
+  let runs = 0;
+  const send = (key: string) => s.run(() => void runs++, { "idempotency-key": key });
+  await send("old");
+  await send("recent");
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  s.db.exec(`UPDATE "_vard_replies" SET "created_at" = '${daysAgo(31)}' WHERE "slot" LIKE '%old%';
+    UPDATE "_vard_replies" SET "created_at" = '${daysAgo(29)}' WHERE "slot" LIKE '%recent%'`);
+  await send("new");
+  const keys = s.rows(`SELECT "slot" FROM "_vard_replies"`).map((r) => JSON.parse(`${r.slot}`)[3]);
+  assert.deepEqual(keys.sort(), ["new", "recent"]);
+  // The one that was just stored is found again, though the requests say that it is 2001.
+  assert.equal(runs, 3);
+  await send("new");
+  assert.equal(runs, 3);
+});
+
+test("a deletion finds the rows that refer to it with an index, also for a file", () => {
+  const s = setup();
+  for (const [table, column] of [
+    ["Item", "team_id"],
+    ["Paper", "file"],
+  ]) {
+    const plan = s.rows(`EXPLAIN QUERY PLAN SELECT 1 FROM "${table}" WHERE "${column}" = 'x'`);
+    assert.match(String(plan[0]!.detail), /USING (COVERING )?INDEX/, `${table}.${column}`);
+  }
+});
+
+test("a cursor is good for rows from before a limit became stricter", async () => {
+  const first = setup();
+  await first.app.system((tx) => {
+    tx.Team.create({ name: "aaaaa", amount: "1.11" });
+    tx.Team.create({ name: "bbbbb", amount: "2.22" });
+    tx.Team.create({ name: "ccccc", amount: "3.33" });
+    tx.Team.create({ name: "ddddd", amount: "1234567890123456.78" });
+    tx.Team.create({ name: "eeeee", amount: "1234567890123457.00" });
+  });
+  const stricter = entity("Team", {
+    fields: {
+      name: f.string().length(1, 3),
+      n: f.int().default(1),
+      amount: f.decimal(1).max("1.0").nullable(),
+    },
+    visibility: { ...open, open: ["name", "n", "amount"] },
+  });
+  const s = setup({ db: first.db, doc: service(stricter) });
+  for (const field of ["name", "amount"]) {
+    const names: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const body = { sort_by: [{ field, dir: "asc" }], limit: 1, cursor };
+      const { status, json } = await s.post("/views/team.list", body);
+      assert.equal(status, 200, `${field}: ${json.code}`);
+      names.push(json.items[0].name);
+      cursor = json.page_info.next_cursor ?? undefined;
+    } while (cursor);
+    assert.deepEqual(names, ["aaaaa", "bbbbb", "ccccc", "ddddd", "eeeee"]);
+  }
+  // A cursor with a value of another type is still refused.
+  const sort = [{ field: "name", dir: "asc" }];
+  const after = { id: A, name: 5 };
+  const forged = Buffer.from(JSON.stringify({ view: "team.list", sort, after }));
+  const body = { sort_by: sort, cursor: forged.toString("base64url") };
+  assert.equal((await s.post("/views/team.list", body)).json.code, "InvalidCursor");
+});
+
+test("a view lists every mistake in a request at once", async () => {
+  const s = setup();
+  const told = async (body: unknown) => {
+    const { status, json } = await s.post("/views/team.list", body);
+    assert.deepEqual([status, json.code], [422, "ValidationError"]);
+    return json.errors.map((err: any) => err.field);
+  };
+  assert.deepEqual(
+    await told({ limit: 0, count: "x", params: { q: 1, r: 2 }, sort_by: [{}], zz: 1 }),
+    ["zz", "params.r", "params.q", "limit", "count", "sort_by"],
+  );
+  assert.deepEqual(await told({ params: null, count: true }), ["params", "count"]);
+  // As many as a body has room for.
+  const many = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [i.toString(36), 1]));
+  assert.equal((await told({ params: many })).length, 200_000);
+});

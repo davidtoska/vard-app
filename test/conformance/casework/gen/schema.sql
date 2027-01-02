@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS "CasePhoto" (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "CasePhoto_created_by_id" ON "CasePhoto" ("created_by_id");
 CREATE INDEX IF NOT EXISTS "CasePhoto_case_id" ON "CasePhoto" ("case_id");
+CREATE INDEX IF NOT EXISTS "CasePhoto_image" ON "CasePhoto" ("image");
 
 CREATE TABLE IF NOT EXISTS "CaseNote" (
   "id" TEXT PRIMARY KEY,
