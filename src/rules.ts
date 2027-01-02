@@ -115,7 +115,8 @@ class Reader {
       return [this.set(at, { is: want ? "caller" : "other" })];
     }
     const { def } = at;
-    if (values[0] === undefined || def.array) return [UNREAD];
+    // A default that is the day or the time of the request is not known here.
+    if (values[0] === undefined || def.array || typeof def.default === "object") return [UNREAD];
     if (want) {
       return values.map((value) =>
         def.default === value && !def.nullable ? NOTHING : this.set(at, { is: "value", value }),

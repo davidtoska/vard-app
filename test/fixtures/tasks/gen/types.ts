@@ -271,6 +271,10 @@ export interface Compare<T> extends Among<T> {
 export interface HasValue {
   not: null;
 }
+/** `{ has: value }`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
+}
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
 export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
@@ -290,6 +294,12 @@ export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
   sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -427,6 +437,35 @@ export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}
+/** One thing that `POST /caller` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. `checks` has an answer for each that was asked, in order. `true` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as `max_len`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }
 /** One handler per command. See src/handlers. */
 export interface Handlers {

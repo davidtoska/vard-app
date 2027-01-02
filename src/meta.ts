@@ -2,8 +2,16 @@
 //
 // The file is bundled into the browser, so it is read by anyone. It therefore holds names and
 // types, and never a rule: no visibility, access, invariants, writes, reads, events or ports, no
-// `where` of a view, and no field that a view does not return. An interface is built on this.
-import { CHOICE_FIELDS, commandInput, entityFields, entityRelations } from "vard-format";
+// `where` of a view, no `when` of an error, and no field that a view does not return. An interface is built on this.
+import {
+  CHOICE_FIELDS,
+  commandInput,
+  entityFields,
+  entityRelations,
+  totalFields,
+} from "vard-format";
+
+import { errorStatus } from "../runtime/util.ts";
 
 type Doc = Record<string, any>;
 
@@ -38,11 +46,18 @@ function shape(doc: Doc, entity: string, node: any): Record<string, unknown> {
   // A field with a rule of its own may be missing from a row. The rule itself stays on the server.
   const guarded = (name: string) =>
     Object.hasOwn(doc.entities[entity].visibility.fields ?? {}, name) ? { guarded: true } : {};
+  const totals = Object.entries<any>(totalFields(doc, entity, node)).map(([name, def]) => {
+    const { op, field: summed } = node.totals[name];
+    return [name, field(def, { total: op, ...(op === "sum" ? guarded(summed) : {}) })];
+  });
   const out: Record<string, unknown> = {
-    fields: Object.fromEntries(
-      (node.fields as string[]).map((name) => [name, field(defs[name], guarded(name))]),
-    ),
+    fields: Object.fromEntries([
+      ...(node.fields as string[]).map((name) => [name, field(defs[name], guarded(name))]),
+      ...totals,
+    ]),
   };
+  // All rows together are one item, and in an include one object and not a list.
+  if (node.totals && node.fields.length === 0) out.single = true;
   const include: Record<string, unknown> = {};
   for (const [name, inner] of Object.entries<any>(node.include ?? {})) {
     const relation = relations[name];
@@ -95,7 +110,10 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
       clients: command.clients,
       input: fields(commandInput(doc, name) as Record<string, any>),
       output: fields(command.output),
-      errors: command.errors ?? {},
+      // Only the status. When an error applies is a rule, and may read what the user may not.
+      errors: Object.fromEntries(
+        Object.entries<any>(command.errors ?? {}).map(([code, e]) => [code, errorStatus(e)]),
+      ),
       idempotency: command.idempotency,
       target: command.target
         ? defined({
@@ -147,6 +165,7 @@ export interface MetaField {
     max_len?: number;
     min?: number | string;
     max?: number | string;
+    max_items?: number;
     pattern?: string;
   };
   choice_set?: string;
@@ -154,6 +173,8 @@ export interface MetaField {
   file?: { accept: string[]; max_bytes: number };
   description?: string;
   guarded?: boolean;
+  /** The field is a total of the rows behind it, and not a field of the entity. */
+  total?: "count" | "sum";
 }
 
 export interface MetaInclude {
@@ -162,6 +183,8 @@ export interface MetaInclude {
   choice_set?: string;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The totals of all its rows together: one object, which is always there, and not a list. */
+  single?: boolean;
 }
 
 export interface MetaView {
@@ -172,6 +195,8 @@ export interface MetaView {
   params: Record<string, MetaField>;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The view gives the totals of all its rows together: always one item. */
+  single?: boolean;
   sort_by: string[];
   count: boolean;
   default_limit?: number;
@@ -191,7 +216,13 @@ export interface MetaCommand {
 
 export interface ServiceMeta {
   format: string;
-  service: { id: string; name: string; version: string; description?: string };
+  service: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+    time_zone?: string;
+  };
   clients: Record<string, { label: string; auth: string; actor_kind: string }>;
   roles: string[];
   types: Record<string, { values: string[]; description?: string }>;

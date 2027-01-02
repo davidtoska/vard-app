@@ -39,31 +39,18 @@ function decimalText(def: FieldDef, value: unknown): string {
   return "Is too large.";
 }
 
-/** A name of the service as words: `order_id` is "order", and `ends_after_start` is as it reads. */
-const words = (name: string) =>
-  name
-    .replace(/_id$/, "")
-    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
-    .replaceAll("_", " ")
-    .toLowerCase();
+// What an answer says of a row that was refused. It names no field, entity or rule: the one who
+// asked may not know that it is there. Inputs they sent themselves are named in `errors`.
 
-export const missing = (field: string | undefined) => (field ? `${field}: ${NEEDED}` : NEEDED);
-
-export function taken(fields: string[]): string {
-  if (fields.length < 2) {
-    const named = fields[0] ? `${fields[0]}: ` : "";
-    return `${named}A value that must be unique is already in use.`;
-  }
-  const names = fields.map(words);
-  const all = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `There is already one with the same ${all}. Choose another, or change the one that is there.`;
-}
-
-export const pointsNowhere = (field: string) =>
-  `${field}: points to nothing. It may have been deleted: choose another.`;
-
-export const inUse = (entity: string) =>
-  `This cannot be deleted, since one or more of "${words(entity)}" still refers to it. Delete or change those first.`;
-
-export const ruleBroken = (rule: string) =>
-  `The values do not fit together: the rule "${words(rule)}" does not hold. Change them, and try again.`;
+export const LIMITS_BROKEN = "A value is outside the limits of what can be stored.";
+export const TAKEN = "A value that must be unique is already in use.";
+export const TAKEN_FIELD = "Is already in use.";
+export const POINTS_NOWHERE = "This refers to something that is not there.";
+export const POINTS_NOWHERE_FIELD = "Points to nothing. It may have been deleted: choose another.";
+export const IN_USE =
+  "This cannot be deleted, since something else still refers to it. Delete or change that first.";
+export const GONE_OR_IN_USE =
+  "This refers to something that is gone, or is still in use by something else.";
+export const RULE_BROKEN = "The values do not fit together. Change them, and try again.";
+/** An error of a command with a condition. It must not say what was compared. */
+export const STOPPED = "This is not possible as things are now.";

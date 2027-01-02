@@ -655,7 +655,8 @@
       "idempotency": "optional",
       "input": {
         "project_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Project"
         },
         "title": {
           "type": "string",
@@ -667,7 +668,8 @@
         "assignee_id": {
           "type": "uuid",
           "nullable": true,
-          "optional": true
+          "optional": true,
+          "references": "User"
         },
         "category_id": {
           "type": "uuid",
@@ -748,7 +750,8 @@
       },
       "input": {
         "task_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Task"
         }
       },
       "output": {

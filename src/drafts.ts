@@ -96,7 +96,8 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
       for (const f of w.create as string[]) {
         const def = fields[f];
         const given = input[f];
-        const must = !def.nullable && def.default === undefined;
+        // A list that is left out is empty.
+        const must = !def.nullable && def.default === undefined && !def.array;
         // An input that may be missing or null cannot fill a field that must have a value.
         if (given && must && ((given.optional && given.default === undefined) || given.nullable)) {
           return {
@@ -259,7 +260,18 @@ export function handlerDraft(doc: Doc, name: string): string {
 
   // What the command declares and the document does not say how to do, as lines to finish.
   const before: string[] = [];
-  for (const code of Object.keys(command.errors ?? {})) {
+  // An error with a condition is the service's own: it has stopped the command already.
+  const checked = Object.entries<any>(command.errors ?? {}).filter(
+    ([, e]) => typeof e === "object",
+  );
+  if (checked.length) {
+    const codes = checked.map(([code]) => code).join(", ");
+    lines.push(
+      `// So is what ${codes} ${checked.length > 1 ? "are" : "is"} about: the service stops with ${checked.length > 1 ? "them" : "it"} by itself.`,
+    );
+  }
+  for (const [code, error] of Object.entries<any>(command.errors ?? {})) {
+    if (typeof error === "object") continue;
     before.push(
       `// if (...) return ctx.fail(${JSON.stringify(code)}, "The text the user reads.");`,
     );
@@ -550,7 +562,9 @@ export function testDraft(doc: Doc, name: string): string {
       const setting = ruled ? settings[`${entity}.${field}`] : undefined;
       // An app that keeps the role of a user on User has the same one there.
       const holdsRole = isCaller && role && doc.types?.[def.type]?.values?.includes(role);
-      if (!setting && !holdsRole && (def.nullable || def.default !== undefined)) continue;
+      if (!setting && !holdsRole && (def.nullable || def.default !== undefined || def.array)) {
+        continue;
+      }
       let given: string | null;
       if (setting?.is === "caller") given = `${seed("User")}.id`;
       else if (setting?.is === "other") given = `${someoneElse()}.id`;

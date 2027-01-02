@@ -104,9 +104,9 @@ test("the guide says what a guess gets wrong without an error", async () => {
   const sorted = await post("/views/case.list", { sort_by: [{ field: "severity", dir: "asc" }] });
   assert.deepEqual(
     sorted.items.map((item: any) => item.severity),
-    ["critical", "high", "low", "low", "medium"],
+    ["low", "low", "medium", "high", "critical"],
   );
-  says("An enum is sorted in the order it is declared", "critical, high, low, medium");
+  says("An enum is sorted as a text", "from the lowest to the highest");
 
   assert.equal((await post("/views/case.list", { sort_by: [{ field: "severity" }] })).status, 422);
   says('`sort_by: [{ field: "name" }]` sorts a view', "A request must say `dir` too");

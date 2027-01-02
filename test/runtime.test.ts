@@ -312,13 +312,13 @@ test("Hono adapter enforces prefix, 404, 405, 415 and 413 body limits", async ()
       headers: { "content-type": "application/json", "vard-client": "web" },
       body: Buffer.from(JSON.stringify(body)),
     });
-  for (const [body, field, message] of [
-    [{ params: null }, "params", "Must be an object."],
-    [{ count: "true" }, "count", "Must be true or false."],
+  for (const [body, field, message, rule] of [
+    [{ params: null }, "params", "Must be an object.", "type"],
+    [{ count: "true" }, "count", "Must be true or false.", "type"],
   ] as const) {
     const reply = await post(body);
     assert.equal(reply.status, 422, JSON.stringify(reply.json));
-    assert.deepEqual((reply.json as any).errors, [{ field, message }]);
+    assert.deepEqual((reply.json as any).errors, [{ field, message, rule }]);
   }
 
   // Feil Content-Type -> 415 UnsupportedMediaType.
@@ -595,13 +595,15 @@ test("a port that is not set up is found when the application starts", () => {
   start({ Mail: { send() {} } });
 });
 
-test("a unique conflict names the field", async () => {
+test("a unique conflict names the field to the developer", async () => {
   const s = setup();
   await assert.rejects(
     s.app.system((tx) => tx.User.create({ name: "again", email: `${A}@example.com` })),
     (err: any) => {
       assert.equal(err.code, "UniqueConflict");
-      assert.equal(err.detail, "email: A value that must be unique is already in use.");
+      // `detail` can be sent to anyone, and `message` is for the one who wrote the code.
+      assert.equal(err.detail, "A value that must be unique is already in use.");
+      assert.match(err.message, /User\.email: Is already in use\./);
       return true;
     },
   );
@@ -763,7 +765,7 @@ test("a database changed by hand as docs/changing-a-service.md says is one the s
     VALUES ('p3', '${AT}', '${AT}', 1, 'j2')`);
 });
 
-test("a reference that points at nothing is named by its field", async () => {
+test("a reference that points at nothing is named to the developer by its field", async () => {
   const db = new DatabaseSync(":memory:");
   const app = createApp({
     doc,
@@ -776,17 +778,17 @@ test("a reference that points at nothing is named by its field", async () => {
     try {
       await work();
     } catch (err) {
-      return (err as { detail?: string; message: string }).detail ?? (err as Error).message;
+      return (err as Error).message;
     }
     return "nothing was refused";
   };
   const made = await app.system((tx) => tx.Note.create({ text: "loose" }));
   assert.match(
     await told(() => app.system((tx) => tx.Note.create({ text: "loose", team_id: uuidv7() }))),
-    /team_id: points to nothing\./,
+    /Note\.team_id: Points to nothing\./,
   );
   assert.match(
     await told(() => app.system((tx) => tx.Note.update(made.id, { parent_id: uuidv7() }))),
-    /parent_id: points to nothing\./,
+    /Note\.parent_id: Points to nothing\./,
   );
 });

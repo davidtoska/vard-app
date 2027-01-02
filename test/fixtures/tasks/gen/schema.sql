@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS "_vard_files" (
   "content_type" TEXT NOT NULL,
   "size" INTEGER NOT NULL,
   "owner_id" TEXT,
+  "client" TEXT,
   "command" TEXT,
   "input" TEXT,
   "attached" INTEGER NOT NULL DEFAULT 0,

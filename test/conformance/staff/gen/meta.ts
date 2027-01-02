@@ -12,6 +12,7 @@ export interface MetaField {
     max_len?: number;
     min?: number | string;
     max?: number | string;
+    max_items?: number;
     pattern?: string;
   };
   choice_set?: string;
@@ -19,6 +20,8 @@ export interface MetaField {
   file?: { accept: string[]; max_bytes: number };
   description?: string;
   guarded?: boolean;
+  /** The field is a total of the rows behind it, and not a field of the entity. */
+  total?: "count" | "sum";
 }
 
 export interface MetaInclude {
@@ -27,6 +30,8 @@ export interface MetaInclude {
   choice_set?: string;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The totals of all its rows together: one object, which is always there, and not a list. */
+  single?: boolean;
 }
 
 export interface MetaView {
@@ -37,6 +42,8 @@ export interface MetaView {
   params: Record<string, MetaField>;
   fields: Record<string, MetaField>;
   include?: Record<string, MetaInclude>;
+  /** The view gives the totals of all its rows together: always one item. */
+  single?: boolean;
   sort_by: string[];
   count: boolean;
   default_limit?: number;
@@ -56,7 +63,13 @@ export interface MetaCommand {
 
 export interface ServiceMeta {
   format: string;
-  service: { id: string; name: string; version: string; description?: string };
+  service: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+    time_zone?: string;
+  };
   clients: Record<string, { label: string; auth: string; actor_kind: string }>;
   roles: string[];
   types: Record<string, { values: string[]; description?: string }>;
@@ -378,7 +391,8 @@ export const serviceMeta: ServiceMeta = {
       ],
       "input": {
         "employee_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Employee"
         },
         "phone": {
           "type": "string",
@@ -443,10 +457,12 @@ export const serviceMeta: ServiceMeta = {
       ],
       "input": {
         "user_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "User"
         },
         "department_id": {
-          "type": "uuid"
+          "type": "uuid",
+          "references": "Department"
         },
         "name": {
           "type": "string",
@@ -580,6 +596,24 @@ export const serviceMeta: ServiceMeta = {
       }
     },
     "probe.undeclaredError": {
+      "clients": [
+        "web"
+      ],
+      "input": {
+        "employee_id": {
+          "type": "uuid"
+        }
+      },
+      "output": {},
+      "errors": {},
+      "idempotency": "none",
+      "target": {
+        "entity": "Employee",
+        "by": "employee_id"
+      }
+    },
+    "probe.wrongPayload": {
+      "description": "The handler emits an event with a payload that does not fit the event.",
       "clients": [
         "web"
       ],

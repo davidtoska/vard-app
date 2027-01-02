@@ -37,14 +37,19 @@ npx vard diff old.json vard.json
 
 ## What the server does when it starts
 
-The server makes the tables and indexes that are missing, and **never changes a table that is there**. Before it does anything, it compares each table with the service:
+The server makes the tables and indexes that are missing, and **never changes a table of the service that is there**. Before it does anything, it compares each table with the service:
 
 - a field of the service that is not a column, or a column that is no field,
 - a column of another type than the field,
 - a column that can be empty where the field cannot, or the other way round,
-- a row with a value that its enum no longer has.
+- a field that is a list where the column has one value, or the other way round,
+- a row with a value that its enum no longer has, also inside a list.
 
 When one of these is true the server does not start. It names the database file and every difference. `npm run gen` says the same as a warning, for the database for development.
+
+It also adds the options that a choice set starts with and that are missing. One that is there is never changed, also when a person has renamed or archived it.
+
+**A new version of vard-app** can need more of its own tables, whose names start with `_vard_`. The server adds such columns itself when it starts, and no row is lost. When it cannot, it says which columns are missing, changes nothing and does not start. A file that was uploaded before such a start, and not yet used in a command, can be refused with `InvalidFile` after it: the user uploads it again.
 
 Three things the server does not see, and that are yours to check:
 
@@ -71,7 +76,7 @@ Tests are not touched by any of this. They run on a database in memory that is m
 5. **Start the server.** It says what still differs, and does not start until nothing does.
 6. **Try the app** on the changed database before anyone else uses it.
 
-How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, and a list of values as JSON.
+How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, and a list of values as JSON, with `'[]'` for an empty one.
 
 | The change | What to do |
 |---|---|
@@ -80,7 +85,10 @@ How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, en
 | A new unique index | Make sure no two rows have the same values first: the server fails to make the index otherwise |
 | A new field that may be null | `ALTER TABLE "Task" ADD COLUMN "due_on" TEXT;` |
 | A new field that must have a value | `ALTER TABLE "Task" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0;` and then an `UPDATE` where the rows need different values |
+| A new field that is a list | `ALTER TABLE "Task" ADD COLUMN "tags" TEXT NOT NULL DEFAULT '[]';` The default is how the server knows a list from one value, so it must be there |
+| A field that becomes a list | Rebuild the table, with `json_array("tag")` for the value, and `'[]'` where there was none |
 | A field that is gone | `ALTER TABLE "Task" DROP COLUMN "note";` The values are gone for good. SQLite refuses when the column is unique or has an index: rebuild the table |
+| Another order of the values in an enum | Nothing. Lists sorted by it get the new order |
 | A value removed from an enum | `UPDATE "Task" SET "status" = 'done' WHERE "status" = 'archived';` |
 | A field that may no longer be null, or that now may | Rebuild the table, with a value for the rows that have none |
 | A field of another type | Rebuild the table, and turn each value into the new type |

@@ -202,7 +202,12 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
         }
       }
     };
-    unused("error", Object.keys(command.errors ?? {}));
+    // The service itself stops with an error that has a condition, before the handler is run.
+    const own = Object.entries<any>(command.errors ?? {}).filter(([, e]) => typeof e === "number");
+    unused(
+      "error",
+      own.map(([code]) => code),
+    );
     unused("event", command.emits ?? []);
     unused("port", command.uses_ports ?? []);
   }

@@ -5,6 +5,7 @@ import {
   entityFields,
   entityRelations,
   RESERVED_ERROR_CODES,
+  totalFields,
 } from "vard-format";
 
 type Doc = Record<string, any>;
@@ -70,10 +71,19 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
   const lines = (node.fields as string[]).map(
     (name) => `${key(name)}${guarded(name) ? "?" : ""}: ${tsType(fields[name]!, "view")};`,
   );
+  // A sum is left out when the field is not shown on every row behind it.
+  const totals = totalFields(doc, entity, node) as Record<string, Field>;
+  for (const [name, def] of Object.entries(totals)) {
+    const { op, field } = node.totals[name];
+    lines.push(`${key(name)}${op === "sum" && guarded(field) ? "?" : ""}: ${tsType(def, "view")};`);
+  }
   for (const [name, include] of Object.entries<any>(node.include ?? {})) {
     const relation = relations[name];
     if (relation.kind === "many") {
-      lines.push(`${key(name)}: ${itemType(doc, relation.target, include, `${indent}  `)}[];`);
+      // Totals of all the rows together are one object, which is always there.
+      const list = include.totals && include.fields.length === 0 ? "" : "[]";
+      const type = itemType(doc, relation.target, include, `${indent}  `);
+      lines.push(`${key(name)}: ${type}${list};`);
       continue;
     }
     const inner =
@@ -99,17 +109,19 @@ const hasFile = (fields: Record<string, Field> | undefined) =>
 /** What a handler can ask of each field in a find, as the type of the field allows. */
 function matchLines(fields: Record<string, Field>): string[] {
   return Object.entries(fields).map(([name, field]) => {
-    const value = tsType({ ...field, nullable: false }, "row");
+    const value = tsType({ ...field, nullable: false, array: false }, "row");
+    if (field.array) return `${key(name)}?: HasItem<${value}>;`;
     const given = field.type === "file" ? `${value} | string` : value;
     const compares =
-      field.array || field.type === "file" || field.type === "json"
+      field.type === "file" || field.type === "json"
         ? "HasValue"
         : `${ORDERED.includes(field.type) ? "Compare" : "Among"}<${value}>`;
     return `${key(name)}?: ${given}${field.nullable ? " | null" : ""} | ${compares};`;
   });
 }
 
-const required = (field: Field) => !field.nullable && field.default === undefined;
+/** A list that is left out is empty. */
+const required = (field: Field) => !field.nullable && field.default === undefined && !field.array;
 
 /** The fields of an entity that can be added up. */
 const numbers = (doc: Doc, entity: string) =>
@@ -338,6 +350,10 @@ export interface Compare<T> extends Among<T> {
 export interface HasValue {
   not: null;
 }
+/** \`{ has: value }\`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
+}
 /** A value means "is equal to", and \`null\` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
 export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
@@ -357,6 +373,12 @@ export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
   sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -412,6 +434,12 @@ interface Deletes {
       system ? 'client: "system";' : "client: ClientName;",
       "/** The time of the request. Use this, and not the clock. */",
       "now: string;",
+      ...(doc.service.time_zone
+        ? [
+            `/** The day of the request in ${doc.service.time_zone}. \`dates.addDays\` gives the day some days later. */`,
+            "today: string;",
+          ]
+        : []),
       `input: ${type}Input;`,
       command.target
         ? `/** The ${command.target.entity} that ${command.target.by} points to. Access is already checked. */\n  target: ${command.target.entity}Row;`
@@ -419,6 +447,16 @@ interface Deletes {
       "/** The stored rows, without policies. Only what the command declares is here. */",
       `tx: ${object(tx, "  ")};`,
     ];
+    const sets = Object.keys(doc.choice_sets ?? {});
+    if (sets.length) {
+      context.push(
+        "/** The options of each choice set. */",
+        `options: ${object(
+          sets.map((set) => `${key(set)}: OptionReads;`),
+          "  ",
+        )};`,
+      );
+    }
     // ctx.files is there when the command reaches a file, and can do what the command can.
     const readsFile =
       hasFile(command.input) ||
@@ -516,6 +554,35 @@ export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}`,
+    `/** One thing that \`POST /caller\` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. \`checks\` has an answer for each that was asked, in order. \`true\` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as \`max_len\`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }`,
     "/** One handler per command. See src/handlers. */",
     `export interface Handlers ${object(handlers, "")}`,

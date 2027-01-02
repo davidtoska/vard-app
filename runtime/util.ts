@@ -2,14 +2,34 @@
 // gen/runtime, so that an app has no dependency on the generator.
 import { randomBytes } from "node:crypto";
 import { compareDecimals, parseValue } from "vard-format";
+import { dates } from "./dates.ts";
 import { explain } from "./messages.ts";
 
 export type Doc = Record<string, any>;
 export type FieldDef = Record<string, any> & { type: string };
+
+/** One entry of `errors` in an answer: see "Errors" in chapter 4 of the standard. */
 export interface FieldError {
   field: string;
   message: string;
+  /** Which rule was broken, for a client that says it in its own words. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** The place in a list, from 1. */
+  item?: number;
 }
+
+/** What `parseValue` of vard-format found wrong. */
+type Refused = { message: string; rule: string; limit?: number | string; item?: number };
+
+export const fieldError = (field: string, refused: Refused, message: string): FieldError => ({
+  field,
+  message,
+  rule: refused.rule,
+  ...(refused.limit === undefined ? {} : { limit: refused.limit }),
+  ...(refused.item === undefined ? {} : { item: refused.item }),
+});
 
 /** An answer that is an error, as in chapter 4 of the standard. */
 export class Problem extends Error {
@@ -33,6 +53,31 @@ export class Problem extends Error {
   }
 }
 
+/**
+ * A row that breaks a rule on what is stored. `broken` has every field that did, and may name one
+ * the caller knows nothing about. So it is never sent as it is: a command keeps those that are
+ * inputs the caller sent, and nobody else is told any of them. `message` is for the developer.
+ */
+export class RowProblem extends Problem {
+  broken: FieldError[];
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    broken: FieldError[] = [],
+    message = detail,
+  ) {
+    super(status, code, detail, undefined, message);
+    this.broken = broken;
+  }
+  /** The answer to a caller who sent these inputs. */
+  for(sent: (field: string) => boolean): Problem {
+    const named = this.broken.filter((e) => sent(e.field));
+    const errors = named.length ? named : undefined;
+    return new Problem(this.status, this.code, this.detail, errors, this.message);
+  }
+}
+
 export const invalid = (errors: FieldError[]) =>
   new Problem(422, "ValidationError", "The request has invalid values.", errors);
 
@@ -42,30 +87,87 @@ export const UNKNOWN_TYPE = "application/octet-stream";
 export const isObject = (v: unknown): v is Record<string, any> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** Checks an object against its fields, and gives the canonical values. Unknown keys are errors. */
+const isVariable = (def: FieldDef): boolean => isObject(def.default);
+
+/** The day of a moment in the time zone of the service, and so many days later in the calendar. */
+export function todayOf(doc: Doc, now: string, days = 0): string {
+  const zone = doc.service?.time_zone;
+  if (!zone) throw new Error("The service has no time_zone, so it has no today.");
+  const day = dates.dayOf(now, zone);
+  return days ? dates.addDays(day, days) : day;
+}
+
+/** The default of a field: as it is written, or the day or the time of the request. */
+export function defaultOf(doc: Doc, def: FieldDef, now: string): unknown {
+  if (!isVariable(def)) return def.default;
+  return def.default.var === "request.now" ? now : todayOf(doc, now, def.default.days);
+}
+
+/**
+ * Checks an object against its fields, and gives the canonical values, with the defaults that
+ * `now` decides filled in. Unknown keys are errors.
+ */
 export function parseFields(
   doc: Doc,
   fields: Record<string, FieldDef>,
   given: unknown,
+  now: string,
   prefix = "",
 ): Record<string, any> {
-  if (!isObject(given))
-    throw invalid([{ field: prefix.replace(/\.$/, "") || "body", message: "Must be an object." }]);
+  if (!isObject(given)) {
+    const field = prefix.replace(/\.$/, "") || "body";
+    throw invalid([{ field, message: "Must be an object.", rule: "type" }]);
+  }
   const errors: FieldError[] = Object.keys(given)
     .filter((k) => !Object.hasOwn(fields, k))
-    .map((k) => ({ field: prefix + k, message: "Is not known." }));
+    .map((k) => ({ field: prefix + k, message: "Is not known.", rule: "unknown" }));
   const values: Record<string, any> = {};
   for (const [name, def] of Object.entries(fields)) {
-    let v = given[name];
-    if (v === undefined && def.default !== undefined) v = def.default;
+    let v = Object.hasOwn(given, name) ? given[name] : undefined;
+    if (v === undefined) v = defaultOf(doc, def, now);
     if (v === undefined && def.optional) continue;
     const r = parseValue(def, v, doc.types);
     if (r.ok) values[name] = r.value;
-    else errors.push({ field: prefix + name, message: explain(def, v, r.message, true) });
+    else errors.push(fieldError(prefix + name, r, explain(def, v, r.message, true)));
   }
   if (errors.length) throw invalid(errors);
   return values;
 }
+
+/** The input of a command, checked. */
+export interface Input {
+  /** The canonical values, with the defaults. */
+  values: Record<string, any>;
+  /** The inputs that the caller sent. */
+  sent: Set<string>;
+  /**
+   * The values that make a repeated request the same: without a default that is the day or the
+   * time, or a retry after midnight would be another request.
+   */
+  same: Record<string, any>;
+}
+
+export function parseInput(
+  doc: Doc,
+  fields: Record<string, FieldDef>,
+  given: unknown,
+  now: string,
+): Input {
+  const values = parseFields(doc, fields, given, now);
+  const sent = new Set(
+    Object.entries(given as Record<string, unknown>)
+      .filter(([, value]) => value !== undefined)
+      .map(([name]) => name),
+  );
+  const same = Object.fromEntries(
+    Object.entries(values).filter(([name]) => sent.has(name) || !isVariable(fields[name]!)),
+  );
+  return { values, sent, same };
+}
+
+/** The status of an error of a command, which is written alone or together with its condition. */
+export const errorStatus = (error: any): number | undefined =>
+  isObject(error) ? error.status : error;
 
 export function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
@@ -121,11 +223,27 @@ export function compareValues(type: string | undefined, a: any, b: any): number 
   return Number(a) - Number(b);
 }
 
-/** A text that sorts like the decimal it is made from. Used for ORDER BY and cursors. */
+/** The digits before the decimal point that a sum has room for: more rows than a database holds. */
+export const SUM_DIGITS = 36;
+
+/**
+ * A text that sorts like the decimal it is made from. Used for ORDER BY and cursors. It has room
+ * for a sum, which can have more digits than a value.
+ */
 export function decimalSortKey(value: string): string {
   const negative = value.startsWith("-");
   const [whole = "0", fraction = ""] = (negative ? value.slice(1) : value).split(".");
-  const digits = whole.padStart(18, "0") + fraction.padEnd(12, "0");
+  const digits = whole.padStart(SUM_DIGITS, "0") + fraction.padEnd(12, "0");
   if (!negative) return `1${digits}`;
   return `0${Array.from(digits, (d) => 9 - Number(d)).join("")}`;
+}
+
+/**
+ * The simple lower case mapping of Unicode, one code point at a time, as the standard says.
+ * JavaScript has the full one. The two differ for two letters only: a sigma, which becomes another
+ * letter at the end of a word, and an I with a dot, which becomes two code points.
+ */
+export function lowerCase(text: string): string {
+  if (!/[\u03a3\u0130]/.test(text)) return text.toLowerCase();
+  return text.replaceAll("\u03a3", "\u03c3").replaceAll("\u0130", "i").toLowerCase();
 }

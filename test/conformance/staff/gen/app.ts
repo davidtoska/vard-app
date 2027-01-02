@@ -79,7 +79,20 @@ export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.ur
 export function openDatabase(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+  if (path === ":memory:") return db;
+  // Several processes can start at once, and only one can change the file to this way of writing.
+  // SQLite does not wait for that by itself, so the others try again.
+  for (const end = Date.now() + 10_000; ; ) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+      break;
+    } catch (err) {
+      // 5 is "busy". The digits above the last byte say why.
+      const busy = (Number((err as { errcode?: number }).errcode) & 255) === 5;
+      if (!busy || Date.now() > end) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
   return db;
 }
 
@@ -202,6 +215,7 @@ export function createApp(options: Options): App {
   };
 
   const api = new Hono();
+  api.all("/caller", (c) => dispatch(c.req.raw));
   api.all("/views/:name", (c) => dispatch(c.req.raw));
   api.all("/commands/:name", (c) => dispatch(c.req.raw));
   api.all("/options/:set", (c) => dispatch(c.req.raw));

@@ -6,7 +6,15 @@
 // disappears from the query, and indexes can be used.
 import { entityFields, entityRelations } from "vard-format";
 import { q } from "./schema.ts";
-import { compareValues, type Doc, type FieldDef } from "./util.ts";
+import {
+  compareValues,
+  type Doc,
+  errorStatus,
+  type FieldDef,
+  isObject,
+  lowerCase,
+  todayOf,
+} from "./util.ts";
 
 export type Tri = boolean | null;
 export type Out = { k: "const"; v: Tri } | { k: "sql"; sql: string };
@@ -17,6 +25,8 @@ export const TRUE = C(true);
 export interface Known {
   value: Record<string, any>;
   fields: Record<string, FieldDef>;
+  /** The inputs that were not sent. They are not known, which is something else than `null`. */
+  unsent?: Set<string>;
 }
 export interface Scope {
   known: Record<string, Known>;
@@ -49,7 +59,7 @@ export interface Ctx {
 }
 
 const ACTOR_FIELDS = { id: { type: "uuid" }, role: { type: "string" }, kind: { type: "string" } };
-const REQUEST_FIELDS = { now: { type: "timestamp" } };
+const REQUEST_FIELDS = { now: { type: "timestamp" }, today: { type: "date" } };
 
 export interface Caller {
   actor: { id: string | null; role: string | null; kind: string };
@@ -65,21 +75,18 @@ export function createCtx(doc: Doc, caller: Caller): Ctx {
     binder: new Binder(),
     base: {
       actor: { value: caller.actor, fields: ACTOR_FIELDS },
+      // The day is worked out by the operand that asks, since it can be some days from today.
       request: { value: { now: caller.now }, fields: REQUEST_FIELDS },
     },
   };
 }
 
-const and3 = (values: Tri[]): Tri =>
-  values.includes(false) ? false : values.includes(null) ? null : true;
-const or3 = (values: Tri[]): Tri =>
-  values.includes(true) ? true : values.includes(null) ? null : false;
 const not3 = (v: Tri): Tri => (v === null ? null : !v);
 
 function compareKnown(op: string, type: string | undefined, a: any, b: any): boolean {
   if (op === "in") return (b as any[]).some((x) => compareValues(type, a, x) === 0);
-  if (op === "contains") return a.toLowerCase().includes(b.toLowerCase());
-  if (op === "starts_with") return a.toLowerCase().startsWith(b.toLowerCase());
+  if (op === "contains") return lowerCase(a).includes(lowerCase(b));
+  if (op === "starts_with") return lowerCase(a).startsWith(lowerCase(b));
   const c = compareValues(type, a, b);
   return { eq: c === 0, neq: c !== 0, lt: c < 0, lte: c <= 0, gt: c > 0, gte: c >= 0 }[op]!;
 }
@@ -121,6 +128,10 @@ function operand(c: Ctx, node: any, scope: Scope, mode: Mode): Operand {
   if (Object.hasOwn(node, "lit")) return { value: node.lit };
   const [root, name] = node.var.split(".") as [string, string];
   const known = scope.known[root];
+  if (node.var === "request.today" && known) {
+    const day = todayOf(c.doc, known.value.now, node.days);
+    return { value: day, def: REQUEST_FIELDS.today };
+  }
   if (known) return { value: known.value[name] ?? null, def: known.fields[name] };
   const row = scope.rows[root];
   if (!row) throw new Error(`The condition uses ${node.var}, which is not available here.`);
@@ -174,7 +185,17 @@ function comparison(c: Ctx, node: any, scope: Scope, mode: Mode): Out {
   const bind = (v: unknown) => c.binder.bind(v);
   const l = leftKnown ? bind(left.value) : left.sql;
   if (node.op === "in") {
-    if (!rightKnown) throw new Error("The right side of `in` must be a list.");
+    if (!rightKnown) {
+      // A stored list. `in` is unknown when either side is null, also when the list is empty.
+      const list = right.sql;
+      const found = {
+        decimal: `EXISTS (SELECT 1 FROM json_each(${list}) AS je WHERE vard_dcmp(je.value, ${l}) = 0)`,
+        // SQLite may read the last digit of a float in another way than it was written.
+        float: `vard_has(${list}, ${l})`,
+      }[type ?? ""];
+      const has = found ?? `EXISTS (SELECT 1 FROM json_each(${list}) AS je WHERE je.value = ${l})`;
+      return S(`(CASE WHEN ${l} IS NULL OR ${list} IS NULL THEN NULL ELSE ${has} END)`);
+    }
     const list = right.value as unknown[];
     if (list.length === 0) return S(`(CASE WHEN ${l} IS NULL THEN NULL ELSE 0 END)`);
     if (type === "decimal") {
@@ -194,20 +215,22 @@ function exists(c: Ctx, node: any, scope: Scope, mode: Mode): Out {
   if (!from) throw new Error(`exists starts at ${node.root}, which is not available here.`);
   const tables: string[] = [];
   const conditions: string[] = [];
-  const column = (entity: string, alias: string, field: string) =>
-    mode === "read" ? readableColumn(c, entity, alias, field) : `${alias}.${q(field)}`;
+  const readable = (entity: string, alias: string, field: string) =>
+    mode === "read" ? fieldReadable(c, entity, alias, field) : TRUE;
   for (const hop of node.relation.split(".")) {
     const relation = entityRelations(c.doc, from.entity)[hop] as any;
     const alias = c.binder.alias();
     const { target, foreign_key: key } = relation;
     tables.push(`${q(target)} AS ${alias}`);
-    // The reference that leads to the row must be readable too, in a filter.
-    const link =
-      relation.kind === "one" ? column(from.entity, from.alias, key) : column(target, alias, key);
-    if (link === null) return C(false);
+    const one = relation.kind === "one";
     conditions.push(
-      relation.kind === "one" ? `${alias}."id" = ${link}` : `${link} = ${from.alias}."id"`,
+      one ? `${alias}."id" = ${from.alias}.${q(key)}` : `${alias}.${q(key)} = ${from.alias}."id"`,
     );
+    // The reference that leads to the row must be readable too, in a filter. It is a condition of
+    // its own, so that the one above can use an index.
+    const seen = one ? readable(from.entity, from.alias, key) : readable(target, alias, key);
+    if (seen.k === "sql") conditions.push(seen.sql);
+    else if (!seen.v) return C(false);
     if (mode === "read") {
       const rows = { row: { alias, entity: target } };
       const visible = policySql(c, c.doc.entities[target].visibility.row, { known: c.base, rows });
@@ -244,30 +267,98 @@ export function policySql(c: Ctx, policy: any, scope: Scope): Out {
 
 export const outSql = (out: Out) => (out.k === "sql" ? out.sql : out.v ? "1" : "0");
 
-const ALL: Tri[] = [true, false, null];
+// --- What can still be yes -----------------------------------------------------------------------
 
-/** The outcomes a condition can have when only the caller and the time are known. */
-function outcomes(c: Ctx, node: any): Tri[] {
-  if (Object.hasOwn(node, "lit")) return [node.lit];
-  if (node.op === "and" || node.op === "or") {
-    const join = node.op === "and" ? and3 : or3;
-    return (node.args as any[])
-      .map((a) => outcomes(c, a))
-      .reduce((x, y) => [...new Set(x.flatMap((a) => y.map((b) => join([a, b]))))]);
-  }
-  if (node.op === "not") return outcomes(c, node.arg).map(not3);
-  if (node.op === "exists") return ALL;
-  const sides = node.op === "is_null" ? [node.arg] : [node.left, node.right];
-  const known = sides.every((s) => !s.var || ["actor", "request"].includes(s.var.split(".")[0]));
-  if (!known) return ALL;
-  const out = compile(c, node, { known: c.base, rows: {} }, "raw");
-  return out.k === "const" ? [out.v] : ALL;
+/** Whether a condition can be true, and whether it can be false, with what is known. */
+interface Can {
+  true: Out;
+  false: Out;
 }
+
+const allOf = (parts: Out[]): Out => {
+  if (parts.some((p) => p.k === "const" && !p.v)) return C(false);
+  const sqls = parts.flatMap((p) => (p.k === "sql" ? [p.sql] : []));
+  return sqls.length ? S(`(${sqls.join(" AND ")})`) : TRUE;
+};
+const anyOf = (parts: Out[]): Out => {
+  if (parts.some((p) => p.k === "const" && p.v)) return TRUE;
+  const sqls = parts.flatMap((p) => (p.k === "sql" ? [p.sql] : []));
+  return sqls.length ? S(`(${sqls.join(" OR ")})`) : C(false);
+};
+
+/** Whether a comparison, a null check or an `exists` reads something that is not in the scope. */
+function readsUnknown(node: any, scope: Scope, bound: string[] = []): boolean {
+  const there = (root: string) =>
+    bound.includes(root) || Object.hasOwn(scope.known, root) || Object.hasOwn(scope.rows, root);
+  if (Object.hasOwn(node, "lit")) return false;
+  if (node.var) {
+    const [root, name] = node.var.split(".") as [string, string];
+    return !there(root) || (!bound.includes(root) && !!scope.known[root]?.unsent?.has(name));
+  }
+  if (node.args) return node.args.some((a: any) => readsUnknown(a, scope, bound));
+  if (node.arg) return readsUnknown(node.arg, scope, bound);
+  if (node.op === "exists") {
+    return !there(node.root) || readsUnknown(node.where, scope, [...bound, node.alias]);
+  }
+  return readsUnknown(node.left, scope, bound) || readsUnknown(node.right, scope, bound);
+}
+
+/**
+ * The two questions of "What can still be yes". What reads something that is not known can have
+ * any outcome, and each such part is on its own: the answer is never worked out from two of them.
+ */
+function can(c: Ctx, node: any, scope: Scope): Can {
+  if (node.op === "and" || node.op === "or") {
+    const parts = (node.args as any[]).map((arg) => can(c, arg, scope));
+    const [every, some] = node.op === "and" ? [allOf, anyOf] : [anyOf, allOf];
+    return { true: every(parts.map((p) => p.true)), false: some(parts.map((p) => p.false)) };
+  }
+  if (node.op === "not") {
+    const part = can(c, node.arg, scope);
+    return { true: part.false, false: part.true };
+  }
+  if (readsUnknown(node, scope)) return { true: TRUE, false: TRUE };
+  const out = compile(c, node, scope, "raw");
+  if (out.k === "const") return { true: C(out.v === true), false: C(out.v === false) };
+  return { true: S(`(${out.sql} IS TRUE)`), false: S(`(${out.sql} IS FALSE)`) };
+}
+
+/** Whether a policy can say yes. */
+const policyCan = (c: Ctx, policy: any, scope: Scope): Out =>
+  allOf([
+    anyOf((policy.permit as any[]).map((p) => can(c, p, scope).true)),
+    ...(policy.forbid as any[]).map((f) => can(c, f, scope).false),
+  ]);
+
+/** The errors of a command that have a condition, in the order they are looked at. */
+export const conditionalErrors = (command: any): { code: string; status: number; when: any }[] =>
+  Object.entries<any>(command.errors ?? {})
+    .filter(([, error]) => isObject(error))
+    .map(([code, error]) => ({ code, status: errorStatus(error)!, when: error.when }))
+    // A code has only letters and digits, so this is the order of their code points.
+    .sort((a, b) => (a.code < b.code ? -1 : 1));
+
+/** Whether a command can be run: its access can say yes, and no error must stop it. */
+export const commandCan = (c: Ctx, command: any, scope: Scope): Out =>
+  allOf([
+    policyCan(c, command.access, scope),
+    ...conditionalErrors(command).map(({ when }) => can(c, when, scope).false),
+  ]);
 
 /** False when the policy says no to this caller whatever is stored. */
-export function canEverAllow(c: Ctx, policy: any): boolean {
-  return (
-    policy.permit.some((p: any) => outcomes(c, p).includes(true)) &&
-    policy.forbid.every((f: any) => outcomes(c, f).includes(false))
-  );
-}
+export const canEverAllow = (c: Ctx, policy: any): boolean =>
+  isYes(policyCan(c, policy, { known: c.base, rows: {} }));
+
+/** False when a condition is not true for this caller whatever is stored and sent. */
+export const canEverBeTrue = (c: Ctx, condition: any): boolean =>
+  isYes(can(c, condition, { known: c.base, rows: {} }).true);
+
+/** False when this caller can never run the command, whatever is stored and sent. */
+export const canEverRun = (c: Ctx, command: any): boolean =>
+  isYes(commandCan(c, command, { known: c.base, rows: {} }));
+
+/** An answer that was worked out without the database. */
+const isYes = (out: Out): boolean => {
+  if (out.k === "sql") throw new Error("This can only be answered with the database.");
+  return out.v === true;
+};

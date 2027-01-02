@@ -5,7 +5,7 @@ import { checkKey, runCommand } from "./commands.ts";
 import type { Caller } from "./conditions.ts";
 import { dates } from "./dates.ts";
 import type { Runtime } from "./runtime.ts";
-import { Problem, parseFields } from "./util.ts";
+import { type Input, Problem, parseInput } from "./util.ts";
 
 /**
  * The application as a caller. It is no User, so no rule of access is about it: `system` says
@@ -19,7 +19,7 @@ export const systemCaller = (now: string): Caller => ({
 });
 
 /** The input of a command for the system, checked and with its defaults. */
-function systemInput(rt: Runtime, name: string, input: unknown): Record<string, any> {
+function systemInput(rt: Runtime, name: string, input: unknown, now: string): Input {
   const command = Object.hasOwn(rt.doc.commands, name) ? rt.doc.commands[name] : undefined;
   if (!command) throw new Error(`The service has no command ${name}.`);
   // Its access rule says who may run it, and the application is none of them.
@@ -29,7 +29,7 @@ function systemInput(rt: Runtime, name: string, input: unknown): Record<string, 
     );
   }
   try {
-    return parseFields(rt.doc, commandInput(rt.doc, name) as any, input ?? {});
+    return parseInput(rt.doc, commandInput(rt.doc, name) as any, input ?? {}, now);
   } catch (err) {
     if (!(err instanceof Problem) || !err.errors) throw err;
     const said = err.errors.map((e) => `${e.field}: ${e.message}`).join(" ");
@@ -45,7 +45,8 @@ export async function runAsSystem(
   input: unknown,
   key?: string,
 ): Promise<Record<string, any>> {
-  const values = systemInput(rt, name, input);
+  const time = now();
+  const values = systemInput(rt, name, input, time);
   const command = rt.doc.commands[name];
   // Over HTTP it is ignored. Here the one who gives it counts on that the work is done once.
   if (key !== undefined && command.idempotency === "none") {
@@ -54,7 +55,7 @@ export async function runAsSystem(
     );
   }
   checkKey(command, key);
-  const reply = await rt.exclusive(() => runCommand(rt, systemCaller(now()), name, key, values));
+  const reply = await rt.exclusive(() => runCommand(rt, systemCaller(time), name, key, values));
   return reply.json.data;
 }
 
@@ -101,7 +102,8 @@ const LONGEST_WAIT = 60 * MINUTE;
 interface Planned {
   name: string;
   command: string;
-  input: Record<string, any>;
+  /** As it was given: a default can be the day, and is filled in each time the job runs. */
+  input: unknown;
   /** How the times are said, to see that they were changed. */
   plan: string;
   /** The last time at or before a moment, and the first after it. */
@@ -116,14 +118,15 @@ interface Planned {
 /** Another process is writing. What was to be done is tried again in a moment. */
 const isBusy = (err: any) => typeof err?.errcode === "number" && (err.errcode & 0xff) === 5;
 
-function planned(rt: Runtime, job: Job): Planned {
+function planned(rt: Runtime, job: Job, now: string): Planned {
   const name = job.name ?? job.command;
   const wrong = (why: string) => new Error(`The job ${name} cannot be planned: ${why}`);
   if (!/^[A-Za-z0-9._:-]{1,80}$/.test(name)) {
     throw wrong("its name must have 1 to 80 of A-Z a-z 0-9 . _ : -");
   }
-  const input = systemInput(rt, job.command, job.input);
-  const common = { name, command: job.command, input, failed: 0, slot: "", again: 0 };
+  // A wrong input is found now, and not at the first time of the job.
+  systemInput(rt, job.command, job.input, now);
+  const common = { name, command: job.command, input: job.input, failed: 0, slot: "", again: 0 };
   const { everyMinutes, at, timeZone } = job;
   if ((everyMinutes === undefined) === (at === undefined)) {
     throw wrong("give it either everyMinutes, or at with timeZone.");
@@ -177,7 +180,7 @@ const TAKEN = Symbol("another process did it");
 export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule {
   // Its timer would belong to that command, and so would every run of it.
   rt.refuseInside();
-  const all = jobs.map((job) => planned(rt, job));
+  const all = jobs.map((job) => planned(rt, job, now()));
   for (const [i, { name }] of all.entries()) {
     if (all.findIndex((job) => job.name === name) !== i) {
       throw new Error(`Two jobs are called ${name}. Give one of them another name.`);
@@ -228,7 +231,8 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
     const key = needsKey ? `schedule:${name}:${slot}` : undefined;
     try {
       const caller = systemCaller(now());
-      await rt.exclusive(() => runCommand(claiming, caller, command, key, job.input));
+      const input = systemInput(rt, command, job.input, caller.now);
+      await rt.exclusive(() => runCommand(claiming, caller, command, key, input));
       Object.assign(job, { failed: 0, again: 0 });
       return true;
     } catch (error) {

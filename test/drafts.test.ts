@@ -21,7 +21,8 @@ import {
   hasMany,
   write,
 } from "vard-spec";
-import { writeApp } from "../src/cli.ts";
+import { handlerNotes, writeApp } from "../src/cli.ts";
+import { handlerDraft } from "../src/drafts.ts";
 import { generate, handlerPath, testPath } from "../src/generate.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -252,4 +253,19 @@ test("the drafts compile, and pass as they are when the document says everything
   } finally {
     rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
+});
+
+test("an error with a condition is the work of the service, and not of the draft", () => {
+  const at = join(root, "test/conformance/planner");
+  const doc = JSON.parse(readFileSync(join(at, "vard.json"), "utf8"));
+  const close = handlerDraft(doc, "project.close");
+  assert.match(close, /fails with HasOpenTasks/);
+  assert.match(close, /So is what HasOpenTasks is about: the service stops with it by itself\./);
+  assert.doesNotMatch(close, /ctx\.fail/);
+  // One that only the handler can stop with is still a line to finish.
+  assert.match(handlerDraft(doc, "probe.outside"), /ctx\.fail\("OutsideDown"/);
+  // A list that may be left out does not keep the draft from being written.
+  assert.match(handlerDraft(doc, "task.create"), /tags: ctx\.input\.tags/);
+  // And nobody is told that a handler never uses such an error.
+  assert.deepEqual(handlerNotes(at, doc), []);
 });

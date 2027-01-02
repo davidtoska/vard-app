@@ -236,7 +236,20 @@ export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.ur
 export function openDatabase(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+  if (path === ":memory:") return db;
+  // Several processes can start at once, and only one can change the file to this way of writing.
+  // SQLite does not wait for that by itself, so the others try again.
+  for (const end = Date.now() + 10_000; ; ) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+      break;
+    } catch (err) {
+      // 5 is "busy". The digits above the last byte say why.
+      const busy = (Number((err as { errcode?: number }).errcode) & 255) === 5;
+      if (!busy || Date.now() > end) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
   return db;
 }
 
@@ -359,6 +372,7 @@ export function createApp(options: Options): App {
   };
 
   const api = new Hono();
+  api.all("/caller", (c) => dispatch(c.req.raw));
   api.all("/views/:name", (c) => dispatch(c.req.raw));
   api.all("/commands/:name", (c) => dispatch(c.req.raw));
   api.all("/options/:set", (c) => dispatch(c.req.raw));
@@ -440,6 +454,8 @@ import { createApp, doc, openDatabase } from "./app.ts";
 import { insertRow } from "./runtime/runtime.ts";
 import { uuidv7 } from "./runtime/util.ts";
 import type {
+  CallerAnswer,
+  CallerCheck,
   ChoiceOption,
   ChoiceOptionCreate,
   ChoiceOptionUpdate,
@@ -448,6 +464,7 @@ import type {
   CommandResult,
   Commands,
   ErrorCode,
+  FieldProblem,
   FileFields,
   FileInputs,
   Ports,
@@ -481,7 +498,7 @@ export interface Failure {
   status: number;
   code: ErrorCode;
   detail: string;
-  errors?: { field: string; message: string }[];
+  errors?: FieldProblem[];
   /** The headers of the answer, with their names in lower case. */
   headers: Record<string, string>;
   /** What the log says about an InternalError. The answer to the caller never has it. */
@@ -630,6 +647,19 @@ export function createTestApp(options: TestOptions = {}) {
             input,
             options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {},
           ),
+        /** What this caller can use, and an answer in \`checks\` for each command that is asked about. */
+        caller: (checks: CallerCheck[] = []) => post<CallerAnswer>(actor, "/caller", { checks }),
+        /**
+         * Whether this caller could run the command, as a screen asks it: with the access rule and
+         * the errors that have a condition, and what is known of the input. It runs nothing.
+         */
+        async can<C extends keyof Commands>(
+          command: C,
+          input: Partial<Commands[C]["body"]> = {},
+        ): Promise<boolean> {
+          const body = { checks: [{ command, input }] };
+          return ok(await post<CallerAnswer>(actor, "/caller", body)).checks[0]!;
+        },
         options: {
           list: (set: ChoiceSetName, body: { include_archived?: boolean } = {}) =>
             post<{ items: ChoiceOption[] }>(actor, \`/options/\${set}\`, body),
@@ -728,13 +758,18 @@ export function createTestApp(options: TestOptions = {}) {
       ).run(id, bytes, file.filename ?? "file.txt", file.contentType ?? "text/plain", bytes.length, now());
       return id;
     },
-    /** Adds an option to a choice set, and gives its id. */
+    /**
+     * Adds an option to a choice set, and gives its id. One that the set starts with is there
+     * already, and gets this label.
+     */
     option(set: ChoiceSetName, key: string, label = key, active = true): string {
       const id = uuidv7();
-      db.prepare(
-        \`INSERT INTO "_vard_options" ("id", "set_name", "key", "label", "active") VALUES (?, ?, ?, ?, ?)\`,
-      ).run(id, set, key, label, Number(active));
-      return id;
+      const row = db
+        .prepare(
+          \`INSERT INTO "_vard_options" ("id", "set_name", "key", "label", "active") VALUES (?, ?, ?, ?, ?) ON CONFLICT ("set_name", "key") DO UPDATE SET "label" = excluded."label", "active" = excluded."active" RETURNING "id"\`,
+        )
+        .get(id, set, key, label, Number(active));
+      return row!.id as string;
     },
     /** The events that commands have emitted, in order. */
     events() {
@@ -750,12 +785,15 @@ export function createTestApp(options: TestOptions = {}) {
 `;
 
 const CLIENT = `${HEADER}import type {
+  CallerAnswer,
+  CallerCheck,
   ChoiceOption,
   ChoiceOptionCreate,
   ChoiceOptionUpdate,
   ChoiceSetName,
   CommandResult,
   Commands,
+  FieldProblem,
   FileFields,
   FileInputs,
   UploadedFile,
@@ -768,7 +806,8 @@ const CLIENT = `${HEADER}import type {
 export class ApiError extends Error {
   status: number;
   code: string;
-  errors: { field: string; message: string }[];
+  /** What is wrong with each field, when that is known. */
+  errors: FieldProblem[];
   constructor(problem: { status: number; code: string; detail?: string; errors?: [] }) {
     super(problem.detail ?? problem.code);
     this.status = problem.status;
@@ -816,6 +855,12 @@ export function createClient(options: ClientOptions) {
     return json as T;
   }
   return {
+    /**
+     * What the caller can use: the views, the commands and the choice sets, and a yes or no in
+     * \`checks\` for each command that is asked about, at most 1000. \`true\` is no promise.
+     */
+    caller: (checks: CallerCheck[] = [], req: { signal?: AbortSignal } = {}) =>
+      post<CallerAnswer>("/caller", { checks }, {}, req.signal),
     /** The rows are in \`items\`. A \`signal\` stops the request, for example when a screen is left. */
     view: (<V extends keyof Views>(name: V, body?: object, req?: { signal?: AbortSignal }) =>
       post<ViewPage<V>>(\`/views/\${name}\`, body ?? {}, {}, req?.signal)) as <
