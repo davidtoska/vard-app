@@ -760,6 +760,9 @@ button.vui-account:hover {
 :is(.vui-list, .vui-detail) > :is(p, h2, h3, h4, h5, h6) {
   margin: 0;
 }
+.vui-detail > :is(h2, h3, h4, h5, h6):first-child + * {
+  margin-top: calc(var(--vui-space) * 0.75);
+}
 /* A view that waits shows a line that moves along its top edge. Nothing else moves: the rows
    that are shown stay where they are, and rows that are on their way have their room already. */
 .vui-list[aria-busy="true"],
@@ -1749,14 +1752,14 @@ ul.vui-error {
   padding: calc(var(--vui-space) * 0.75) var(--vui-space);
   border-top: 1px solid var(--vui-border);
 }
-/* The dialog is the frame of the form already. */
-.vui-dialog-body > .vui-form {
+/* The dialog, or the card of the sign-in, is the frame of the form already. */
+:is(.vui-dialog-body, .vui-sign-in) > .vui-form {
   padding: 0;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
-.vui-dialog-body > .vui-form > .vui-field {
+:is(.vui-dialog-body, .vui-sign-in) > .vui-form > .vui-field {
   max-width: none;
 }
 .vui-drawer {
@@ -2341,7 +2344,7 @@ div.vui-divider::after {
   color: var(--vui-text);
   font: inherit;
 }
-.vui-signing > .vui-main > .vui-alert {
+.vui-signing > .vui-main:has(> .vui-sign-in) > .vui-alert {
   max-width: calc(var(--vui-field-width) + 4 * var(--vui-space));
   margin: 0 auto var(--vui-space);
 }
@@ -2357,7 +2360,11 @@ div.vui-divider::after {
   display: block;
   margin-inline: auto;
 }
+.vui-alert-body p {
+  margin: 0;
+}
 .vui-made-link {
+  margin-top: 0.5rem;
   width: 100%;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--vui-border);
