@@ -131,6 +131,28 @@ test("tabs, a detail with actions, a text and a link are written", () => {
   assert.match(text, /import \{ .*Detail.*Tab, Tabs, Text \} from/);
 });
 
+test("the title of a list and of a detail is written", () => {
+  const doc = structuredClone(ui);
+  doc.screens.projects.components.project_list_list.title = { en: "Late", nb: "Sent" };
+  doc.screens.project.components.one = {
+    type: "detail",
+    view: "task.list",
+    title: "The first",
+    params: { project_id: { param: "project_id" } },
+    fields: [{ field: "title" }],
+  };
+  doc.screens.project.components.group.children.push("one");
+  const { gen } = generateUi(doc, service);
+  assert.match(
+    gen["gen/ui/screens/projects.tsx"]!,
+    /<List\s+name=\{"project_list_list"\}\s+view=\{"project\.list"\}\s+title=\{\{"en":"Late","nb":"Sent"\}\}/,
+  );
+  assert.match(
+    gen["gen/ui/screens/project.tsx"]!,
+    /<Detail\s+view=\{"task\.list"\}\s+title=\{"The first"\}/,
+  );
+});
+
 test("a text of the document can only become a string in the screen", () => {
   const doc = structuredClone(ui);
   doc.screens.projects.title = '"} /><script>alert(1)</script>{"';
@@ -169,7 +191,6 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   assert.deepEqual(web(withUi).sort(), [
     "vite.config.ts",
     "web/App.tsx",
-    "web/dev-sign-in.tsx",
     "web/env.d.ts",
     "web/index.html",
     "web/main.tsx",
@@ -854,10 +875,12 @@ test("the components import only from React, and never give React a text as HTML
       file,
     );
     // What a view returned is only in the memory of the screen that asked for it. The one thing
-    // that is kept is the language the user chose.
+    // that is kept is the language the user chose, and with the sign-in for development, which
+    // user it is.
     const kept = text
       .split("\n")
       .filter((line) => !(file === "context.tsx" && line.includes("(LANGUAGE_KEY")))
+      .filter((line) => !(file === "sign-in.tsx" && line.includes("(DEVELOPER_KEY")))
       .join("\n");
     assert.doesNotMatch(kept, /localStorage|sessionStorage|indexedDB|\.cookie\b/, file);
   }
@@ -1311,6 +1334,56 @@ test("a view is waiting, has rows, has none or failed, and the user can tell whi
   await act(async () => answers[3]!.resolve(page([{ id: "t2", title: "Two", status: "done" }])));
   assert.deepEqual(cells(host), [["Two", "Done"]]);
   await close();
+});
+
+test("the title of a list and of a detail is a heading in every state, above what is inside it", async () => {
+  for (const [component, rest] of [
+    [lib.List, { columns: [{ field: "title" }] }],
+    [lib.Detail, { fields: [{ field: "title" }] }],
+  ] as const) {
+    const answers = [later(), later(), later()];
+    let next = 0;
+    const api = fakeService({
+      view: () => answers[next++]!.promise,
+      command: () => ({ data: {}, invalidates: ["task.list"] }),
+    });
+    const inside = () => h(lib.Group, { title: "Inside" }, "x");
+    const { host, close } = await show(
+      h(
+        "div",
+        null,
+        h(component, {
+          view: "task.list",
+          title: { en: "Late", nb: "Sent" },
+          params: { project_id: "p1" },
+          ...rest,
+          ...(component === lib.List ? { rowActions: inside } : { actions: inside }),
+        }),
+        h(lib.Action, { command: "task.touch", label: "Touch" }),
+      ),
+      api.client,
+    );
+    const titled = () => {
+      const heading = one(host, "h2");
+      assert.equal(textOf(heading), "Late");
+      const section = all(host, "section").find(
+        (s) => s.getAttribute("aria-labelledby") === heading.id,
+      );
+      assert.ok(heading.id && section);
+    };
+    titled();
+    await act(async () => answers[0]!.resolve(page([{ id: "t1", title: "One" }])));
+    titled();
+    assert.equal(textOf(one(host, "h3")), "Inside");
+    await press(host, "Touch");
+    await act(async () => answers[1]!.resolve(page([])));
+    titled();
+    await press(host, "Touch");
+    await act(async () => answers[2]!.reject(problem("Broken", "It is broken.")));
+    titled();
+    assert.ok(one(host, '[role="alert"]'));
+    await close();
+  }
 });
 
 test("every row can be reached, and a page that cannot be read leaves the rows that are shown", async () => {
@@ -3574,17 +3647,19 @@ test("a field with a choice set that is shown without its option is a warning", 
   assert.match(warned()[0]!, /"project\.get" shows "tasks\.label_id"/);
 });
 
-test("the name of the service is a text in the page and in the server, whatever is in it", () => {
+test("the name of the service is a text in the page, and never code of the server", () => {
   const named = structuredClone(service);
   named.service.name = `R&D </title><script>alert(1)</script> \`\${x}\``;
-  const { once } = generate(named, { scaffold: true, ui });
+  const { once, gen } = generate(named, { scaffold: true, ui });
   assert.ok(
     once["web/index.html"]!.includes(
       `<title>R&amp;D &lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; \`\${x}\`</title>`,
     ),
   );
+  // The server reads the name from the document when it runs, and no code is written with it.
+  assert.doesNotMatch(once["src/main.ts"]!, /alert/);
   // biome-ignore lint/suspicious/noTemplateCurlyInString: it is code in the file that is written.
-  assert.ok(once["src/main.ts"]!.includes("</script> \\`\\${x}\\` is running at"));
+  assert.ok(gen["gen/server.ts"]!.includes("${doc.service.name} is running at"));
 });
 
 // --- A next page while the view is asked again ----------------------------------------------------

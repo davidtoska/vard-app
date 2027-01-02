@@ -85,6 +85,15 @@ export function textIn(text: Text, language: string, languages: readonly string[
   return text[language] ?? text[languages[0]!] ?? "";
 }
 
+/** What a language is called in the language itself. */
+export function languageName(tag: string): string {
+  try {
+    return new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
 /** The label of a field, input or param that has none: `due_on` gives "Due on". */
 export function readableName(name: string): string {
   const words = name.replaceAll(/[._]+/g, " ").trim();

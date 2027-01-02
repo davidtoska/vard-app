@@ -4,6 +4,7 @@ import { handler as hCaseAddPhoto } from "../src/handlers/case/addPhoto.ts";
 import { handler as hCaseClose } from "../src/handlers/case/close.ts";
 import { handler as hCaseAddNote } from "../src/handlers/case/addNote.ts";
 import { handler as hCaseDelete } from "../src/handlers/case/delete.ts";
+import { handler as hUserDelete } from "../src/handlers/user/delete.ts";
 import { handler as hCaseFlag } from "../src/handlers/case/flag.ts";
 import type { Handlers } from "./types.ts";
 
@@ -14,5 +15,6 @@ export const handlers: Handlers = {
   "case.close": hCaseClose,
   "case.addNote": hCaseAddNote,
   "case.delete": hCaseDelete,
+  "user.delete": hUserDelete,
   "case.flag": hCaseFlag,
 };

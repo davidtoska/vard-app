@@ -3,6 +3,8 @@
 // Both are written once and then belong to the person who makes the app. A draft must compile as
 // it is. What cannot be worked out from the document is left as a line in a comment, never guessed.
 import { commandInput, entityFields, parseValue } from "vard-format";
+import { own } from "../runtime/util.ts";
+import { NOW, neededBySystem, neededFor, type Setting, TODAY } from "./rules.ts";
 import { pascal } from "./types.ts";
 
 type Doc = Record<string, any>;
@@ -94,8 +96,9 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
       const values: string[] = [];
       for (const f of w.create as string[]) {
         const def = fields[f];
-        const given = input[f];
-        const must = !def.nullable && def.default === undefined;
+        const given = own(input, f);
+        // A list that is left out is empty.
+        const must = !def.nullable && def.default === undefined && !def.array;
         // An input that may be missing or null cannot fill a field that must have a value.
         if (given && must && ((given.optional && given.default === undefined) || given.nullable)) {
           return {
@@ -128,12 +131,31 @@ function storesInput(doc: Doc, name: string): Stored | NotStored {
   if (body.length === 0)
     return { why: "it writes nothing: the document does not say what it does" };
   const output: string[] = [];
+  // One row is made, and one id is given back that has the name of nothing else: it is of that
+  // row, as plan_id of a MenuPlan.
+  const created = Object.keys(command.writes).filter((entity) => command.writes[entity].create);
+  const isOf = (field: string, entity: string) =>
+    field === `${snake(entity)}_id` || Object.hasOwn(entityFields(doc, entity), field);
+  const unnamed = Object.entries<any>(command.output ?? {}).filter(
+    ([field, def]) =>
+      !def.optional &&
+      !Object.hasOwn(input, field) &&
+      !Object.keys(rows).some((entity) => isOf(field, entity)),
+  );
+  const [only] = unnamed;
+  const ofCreated =
+    created.length === 1 &&
+    unnamed.length === 1 &&
+    only![0].endsWith("_id") &&
+    only![1].type === "uuid" &&
+    !only![1].array &&
+    !Object.keys(doc.entities).some((entity) => only![0] === `${snake(entity)}_id`)
+      ? only![0]
+      : null;
   for (const [field, def] of Object.entries<any>(command.output ?? {})) {
-    const row = Object.entries(rows).find(
-      ([entity]) =>
-        field === `${snake(entity)}_id` || Object.hasOwn(entityFields(doc, entity), field),
-    );
-    if (row) {
+    const row = Object.entries(rows).find(([entity]) => isOf(field, entity));
+    if (field === ofCreated) output.push(`  ${field}: ${rows[created[0]!]}.id,`);
+    else if (row) {
       const own =
         Object.hasOwn(entityFields(doc, row[0]), field) && field !== `${snake(row[0])}_id`;
       output.push(`  ${field}: ${row[1]}.${own ? field : "id"},`);
@@ -185,11 +207,11 @@ function valueFor(
     sources.push({ expr: "ctx.target.id", def: id });
   }
   for (const [entity, row] of Object.entries(rows)) {
-    const def = (entityFields(doc, entity) as Record<string, Field>)[field];
+    const def = own<Field>(entityFields(doc, entity), field);
     if (def) sources.push({ expr: `${row}.${field}`, def });
   }
   if (target) {
-    const def = (entityFields(doc, target.entity) as Record<string, Field>)[field];
+    const def = own<Field>(entityFields(doc, target.entity), field);
     if (def) sources.push({ expr: `ctx.target.${field}`, def });
   }
   return sources.find((source) => fits(source, wanted))?.expr ?? null;
@@ -226,7 +248,12 @@ export function handlerDraft(doc: Doc, name: string): string {
     ...declared(command).map((l) => `//   ${l}`),
     "//",
     "// This file is yours. vard-app wrote it once and never touches it again.",
-    "// Who may run the command, the input and the target are already checked when this runs.",
+    ...(command.clients.length
+      ? ["// Who may run the command, the input and the target are already checked when this runs."]
+      : [
+          "// No client can call this: the application runs it, with vard.run or vard.schedule in",
+          "// src/main.ts. Nobody is asked for access, and ctx.actor.id is null.",
+        ]),
   ];
   const outcome = storesInput(doc, name);
   const stored = "why" in outcome ? null : outcome;
@@ -234,7 +261,18 @@ export function handlerDraft(doc: Doc, name: string): string {
 
   // What the command declares and the document does not say how to do, as lines to finish.
   const before: string[] = [];
-  for (const code of Object.keys(command.errors ?? {})) {
+  // An error with a condition is the service's own: it has stopped the command already.
+  const checked = Object.entries<any>(command.errors ?? {}).filter(
+    ([, e]) => typeof e === "object",
+  );
+  if (checked.length) {
+    const codes = checked.map(([code]) => code).join(", ");
+    lines.push(
+      `// So is what ${codes} ${checked.length > 1 ? "are" : "is"} about: the service stops with ${checked.length > 1 ? "them" : "it"} by itself.`,
+    );
+  }
+  for (const [code, error] of Object.entries<any>(command.errors ?? {})) {
+    if (typeof error === "object") continue;
     before.push(
       `// if (...) return ctx.fail(${JSON.stringify(code)}, "The text the user reads.");`,
     );
@@ -405,10 +443,10 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
       value = NO_ID;
       break;
     case "date":
-      value = '"2026-01-01"';
+      value = JSON.stringify(TODAY);
       break;
     case "timestamp":
-      value = '"2026-01-01T12:00:00.000Z"';
+      value = JSON.stringify(NOW);
       break;
     case "decimal":
       value = JSON.stringify(String(number()));
@@ -433,7 +471,7 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
 }
 
 /** Bytes that an upload takes as a file of the type, as a line of a test. */
-function sampleFile(accept: string[]): { bytes: string; name: string; type: string } {
+export function sampleFile(accept: string[]): { bytes: string; name: string; type: string } {
   const known: Record<string, [string, string]> = {
     "image/png": ["Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])", "a.png"],
     "image/jpeg": ["Uint8Array.from([0xff, 0xd8, 0xff, 0xe0])", "a.jpg"],
@@ -479,6 +517,36 @@ export function testDraft(doc: Doc, name: string): string {
     return sample(doc, def, nth);
   };
 
+  // The caller: a stored User, with a role and through a client that the command lets in, and the
+  // rows as the rules ask for them.
+  const client = (command.clients as string[]).find((c) => doc.clients[c]?.auth !== "none");
+  const named = rolesNamed(command.access?.permit).filter((r) => doc.roles.includes(r));
+  const roles = [...new Set<string>([...named, ...doc.roles])];
+  // A command that lists no client is run by the application itself.
+  const bySystem = command.clients.length === 0;
+  const allowed = client && roles.length ? neededFor(doc, name, client, roles) : null;
+  const needed = bySystem ? neededBySystem(doc, name) : allowed;
+  const role = allowed?.role ?? roles[0];
+  const settings: Record<string, Setting> = { ...needed?.settings };
+  // The input that finds the row has the value of this field of it.
+  const findsBy: string = target?.field ?? "id";
+  if (findsBy !== "id") settings[`${target.entity}.${findsBy}`] ??= { is: "given" };
+  // A User who is the target is the caller too, unless a rule is about the two of them.
+  const targetIsOther =
+    target?.entity === "User" &&
+    Object.entries(settings).some(
+      ([field, { is }]) =>
+        field.startsWith("User.") &&
+        (is === "other" || is === "caller") &&
+        !(field === "User.id" && is === "caller"),
+    );
+
+  /** What a field must be, when it is not so by itself: empty, or its default. */
+  const asked = (setting: Setting | undefined, def: Field) =>
+    setting?.is === "left out" || (setting?.is === "value" && setting.value === def.default)
+      ? undefined
+      : setting;
+
   const option = (set: string) => {
     if (!options.has(set)) {
       const variable = `${set.replace(/_(\w)/g, (_, ch: string) => ch.toUpperCase())}Option`;
@@ -497,10 +565,22 @@ export function testDraft(doc: Doc, name: string): string {
     if (open.has(entity) || !doc.entities[entity]) return null;
     open.add(entity);
     const values: string[] = [];
+    // The rules are about the row of the command, and not about the caller or someone else.
+    const ruled = entity !== "User" || (another === undefined) !== targetIsOther;
+    const isCaller = entity === "User" && !another;
     for (const [field, def] of Object.entries<Field>(doc.entities[entity].fields)) {
-      if (def.nullable || def.default !== undefined) continue;
+      const setting = asked(ruled ? settings[`${entity}.${field}`] : undefined, def);
+      // An app that keeps the role of a user on User has the same one there.
+      const holdsRole = isCaller && role && doc.types?.[def.type]?.values?.includes(role);
+      if (!setting && !holdsRole && (def.nullable || def.default !== undefined || def.array)) {
+        continue;
+      }
       let given: string | null;
-      if (def.type === "file") {
+      if (setting?.is === "caller") given = `${seed("User")}.id`;
+      else if (setting?.is === "other") given = `${someoneElse()}.id`;
+      else if (setting?.is === "value") given = JSON.stringify(setting.value);
+      else if (holdsRole) given = JSON.stringify(def.array ? [role] : role);
+      else if (def.type === "file") {
         // A file the field accepts: the first type of its list, with bytes that are of that type.
         const file = sampleFile(def.file?.accept ?? []);
         given =
@@ -512,9 +592,14 @@ export function testDraft(doc: Doc, name: string): string {
       else given = value(def, `${entity}.${field}`);
       if (given) values.push(`  ${key(field)}: ${given},`);
     }
-    const user = entity === "User" ? null : seed("User");
-    if (user && Object.hasOwn(entityFields(doc, entity), "created_by_id")) {
-      values.push(`  created_by_id: ${user}.id,`);
+    const maker =
+      entity === "User"
+        ? null
+        : settings[`${entity}.created_by_id`]?.is === "other"
+          ? someoneElse()
+          : seed("User");
+    if (maker && Object.hasOwn(entityFields(doc, entity), "created_by_id")) {
+      values.push(`  created_by_id: ${maker}.id,`);
     }
     open.delete(entity);
     const row = another ?? lower(entity);
@@ -527,10 +612,16 @@ export function testDraft(doc: Doc, name: string): string {
     return row;
   };
 
-  // The caller: a stored User, with a role that the command names, through a client of its own.
-  const client = (command.clients as string[]).find((c) => doc.clients[c]?.auth !== "none");
-  const named = rolesNamed(command.access?.permit).find((role) => doc.roles.includes(role));
-  const role = named ?? doc.roles[0];
+  /** A User who is not the caller. */
+  const someoneElse = (): string => {
+    if (!rows.has("other User")) {
+      seed("User");
+      rows.set("other User", "otherUserRow");
+      seed("User", "otherUserRow");
+    }
+    return "otherUserRow";
+  };
+
   const user = client && role ? seed("User") : null;
   const caller = user
     ? `t.as({ id: ${user}.id, role: ${JSON.stringify(role)}, client: ${JSON.stringify(client)} })`
@@ -541,35 +632,42 @@ export function testDraft(doc: Doc, name: string): string {
   const refersTo = (field: string): string | null => {
     const written = [...Object.keys(command.writes ?? {}), ...(target ? [target.entity] : [])];
     for (const entity of written) {
-      const references = doc.entities[entity]?.fields?.[field]?.references;
+      const references = own<Field>(doc.entities[entity]?.fields, field)?.references;
       if (references) return references;
     }
     const byName = pascal(field.slice(0, -"_id".length));
     return doc.entities[byName] ? byName : null;
   };
-  // A rule that forbids the caller to be the target needs a target that is someone else.
-  const forbidsSelf =
-    target?.entity === "User" &&
-    /"target\.id"/.test(JSON.stringify(command.access?.forbid ?? null)) &&
-    /"actor\.id"/.test(JSON.stringify(command.access?.forbid ?? null));
+  const targetRow = target ? (targetIsOther ? someoneElse() : seed(target.entity)) : null;
+  // A rule can ask for a row that points to the one of the command, such as a membership.
+  for (const entity of needed?.also ?? []) seed(entity);
   const uploads: string[] = [];
   const body: string[] = [];
   for (const [field, def] of Object.entries(input)) {
-    const targetRow = target
-      ? forbidsSelf
-        ? (rows.get("other User") ?? seed("User", "otherUserRow"))
-        : seed(target.entity)
-      : null;
-    if (forbidsSelf && targetRow) rows.set("other User", targetRow);
     let given: string | null = null;
-    if (target && field === target.by) given = targetRow && `${targetRow}.id`;
-    else if (target?.check_version && field === "expected_version") {
+    const wanted = asked(settings[`input.${field}`], def);
+    if (target && field === target.by) {
+      const nullable = entityFields(doc, target.entity)[findsBy]?.nullable;
+      given = targetRow && `${targetRow}.${findsBy}${nullable ? "!" : ""}`;
+    } else if (target?.check_version && field === "expected_version") {
       given = targetRow && `${targetRow}.version`;
-    } else if (def.optional || def.default !== undefined) continue;
-    else if (def.choice_set) given = option(def.choice_set);
-    else if (def.type === "file" && !def.array) {
+    } else if (wanted?.is === "value") given = JSON.stringify(wanted.value);
+    else if ((def.optional || def.default !== undefined) && !wanted) continue;
+    else if (def.choice_set) {
+      given = def.array ? `[${option(def.choice_set)}]` : option(def.choice_set);
+    } else if (def.type === "file" && !def.array) {
       const file = sampleFile(def.file?.accept ?? []);
       const variable = `${field.replace(/_(\w)/g, (_, ch: string) => ch.toUpperCase())}File`;
+      if (bySystem) {
+        uploads.push(
+          `const ${variable} = await t.app.system((_tx, files) =>`,
+          `  files.create({ filename: ${JSON.stringify(file.name)}, content_type: ${JSON.stringify(file.type)}, content: ${file.bytes} }),`,
+          ");",
+        );
+        given = variable;
+        body.push(`  ${key(field)}: ${given},`);
+        continue;
+      }
       uploads.push(
         `const ${variable} = ok(`,
         `  await caller.upload(${JSON.stringify(name)}, ${JSON.stringify(field)}, ${file.bytes}, ${JSON.stringify(file.name)}, ${JSON.stringify(file.type)}),`,
@@ -585,22 +683,34 @@ export function testDraft(doc: Doc, name: string): string {
   }
 
   const emits: string[] = command.emits ?? [];
+  const asksForNow = /"request\.(now|today)"/.test(
+    JSON.stringify([command, target && doc.entities[target.entity].visibility]),
+  );
   const errors = Object.keys(command.errors ?? {});
   const ports: string[] = command.uses_ports ?? [];
-  const call = `caller.command(${JSON.stringify(name)}, `;
+  const call = `${bySystem ? "t.app.run" : "caller.command"}(${JSON.stringify(name)}, `;
   // A command that must have an idempotency key is refused without one.
-  const idempotent = command.idempotency === "required" ? ', { idempotencyKey: "first" }' : "";
+  const idempotent =
+    command.idempotency === "required"
+      ? `, { ${bySystem ? "key" : "idempotencyKey"}: "first" }`
+      : "";
   const lines = [
     ...(emits.length ? ['import assert from "node:assert/strict";'] : []),
     'import { test } from "node:test";',
-    'import { createTestApp, ok } from "../gen/testing.ts";',
+    `import { createTestApp${bySystem ? "" : ", ok"} } from "../gen/testing.ts";`,
     "",
     `// ${name}${command.description ? `: ${command.description}` : ""}`,
     "//",
     "// This file is yours. vard-app wrote it once, with the handler, and never touches it again.",
     "// It is a draft: the rows, the caller and the input are guesses from the document. A guess can",
-    "// break a rule that the document has and the draft does not read: an invariant, a rule that",
-    "// forbids, a date that must be in the future. While it is marked todo it does not fail the run.",
+    "// break a rule that the document has and the draft does not read: an invariant, or a date that",
+    "// must be in the future. While it is marked todo it does not fail the run.",
+    ...((bySystem || (client && roles.length)) && (!needed || needed.unread)
+      ? [
+          "// Who may run the command, who sees its row, or what stops it could not be read in full: the",
+          "// command may be refused until the rows are as the rules ask for.",
+        ]
+      : []),
     "// Make it right, and remove `todo`. Or remove the file, and test the command with others: it is",
     "// not written again.",
     `test(${JSON.stringify(name)}, { todo: "a draft from vard-app" }, async () => {`,
@@ -609,19 +719,24 @@ export function testDraft(doc: Doc, name: string): string {
           `  // The command calls ${ports.join(", ")}: give createTestApp({ ports: { ... } }) what the test needs.`,
         ]
       : []),
-    "  const t = createTestApp();",
+    // The day and the time of the request are those of the values below.
+    asksForNow
+      ? `  const t = createTestApp({ now: () => ${JSON.stringify(NOW)} });`
+      : "  const t = createTestApp();",
     ...setup.map((l) => `  ${l}`),
-    `  const caller = ${caller};`,
+    ...(bySystem ? [] : [`  const caller = ${caller};`]),
     ...uploads.map((l) => `  ${l}`),
     ...(body.length
-      ? [
-          "  ok(",
-          `    await ${call}{`,
-          ...body.map((l) => `    ${l}`),
-          `    }${idempotent}),`,
-          "  );",
-        ]
-      : [`  ok(await ${call}{}${idempotent}));`]),
+      ? bySystem
+        ? [`  await ${call}{`, ...body.map((l) => `  ${l}`), `  }${idempotent});`]
+        : [
+            "  ok(",
+            `    await ${call}{`,
+            ...body.map((l) => `    ${l}`),
+            `    }${idempotent}),`,
+            "  );",
+          ]
+      : [bySystem ? `  await ${call}{}${idempotent});` : `  ok(await ${call}{}${idempotent}));`]),
     ...(emits.length
       ? [
           "  assert.deepEqual(",
@@ -630,14 +745,18 @@ export function testDraft(doc: Doc, name: string): string {
           "  );",
         ]
       : []),
-    "  // The output of the command is in `.data` of what ok() gives.",
+    bySystem
+      ? "  // What t.app.run gives is the output of the command."
+      : "  // The output of the command is in `.data` of what ok() gives.",
     "  // Check what the command stored: through a view, as a caller who may see it. Its rows are in",
     '  // `.items`: ok(await caller.view("...")).items',
     ...(errors.length
       ? [
-          "  // Every error the command declares deserves a test. Import `failed` from gen/testing.ts:",
-          ...errors.map(
-            (code) => `  //   failed(await ${call}{ ... }${idempotent}), ${JSON.stringify(code)});`,
+          `  // Every error the command declares deserves a test. Import ${bySystem ? "`assert` from node:assert/strict" : "`failed` from gen/testing.ts"}:`,
+          ...errors.map((code) =>
+            bySystem
+              ? `  //   await assert.rejects(${call}{ ... }${idempotent}), { code: ${JSON.stringify(code)} });`
+              : `  //   failed(await ${call}{ ... }${idempotent}), ${JSON.stringify(code)});`,
           ),
         ]
       : []),

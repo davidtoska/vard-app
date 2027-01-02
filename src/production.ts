@@ -1,0 +1,401 @@
+// "vard-app production": whether an app is fit to be used by others, as far as a tool can see it.
+// What it cannot see is a list for a person, at the end.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { TrialResult } from "../runtime/trial.ts";
+import { DEPLOY_FILES } from "./deploy.ts";
+import { startFiles } from "./generate.ts";
+import { releaseCheck } from "./migration.ts";
+import { APPROVE, approvalOf, REVIEW_FILE } from "./review.ts";
+import { peopleClients, ROLE_DRAFT } from "./sign-in.ts";
+
+type Doc = Record<string, any>;
+
+export interface Check {
+  id: string;
+  /** Each is something to change before others use the app. */
+  problems: string[];
+  /** Something a person should know. */
+  notes?: string[];
+  /** What was seen, when nothing was wrong. */
+  fine: string;
+}
+
+const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
+function filesIn(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    return entry.isDirectory() ? filesIn(path) : [path];
+  });
+}
+
+/** What is generated, and what git keeps. */
+function files(dir: string): Check {
+  const problems: string[] = [];
+  const cli = fileURLToPath(
+    new URL(import.meta.url.endsWith(".ts") ? "./bin.ts" : "./bin.js", import.meta.url),
+  );
+  const check = spawnSync(process.execPath, [cli, "check", "."], { cwd: dir, encoding: "utf8" });
+  if (check.status !== 0) {
+    problems.push(`"npm run gen" must be run first:\n${(check.stderr || check.stdout).trim()}`);
+  }
+  if (!existsSync(join(dir, "package-lock.json"))) {
+    problems.push(
+      'There is no package-lock.json, so another version of a package can run than the one that was tried. Run "npm install", and commit it.',
+    );
+  }
+  const notes: string[] = [];
+  const git = spawnSync("git", ["ls-files", "-z"], { cwd: dir, encoding: "utf8" });
+  if (git.status === 0) {
+    const tracked = git.stdout
+      .split("\0")
+      .filter(
+        (path) =>
+          (/(^|\/)\.env[^/]*$/.test(path) && !/\.(example|sample|template)$/.test(path)) ||
+          /^data\//.test(path) ||
+          /\.db([-.][^/]*)?$/.test(path),
+      );
+    if (tracked.length) {
+      problems.push(
+        `git keeps ${tracked.slice(0, 5).join(", ")}. Secrets and the rows of an app do not belong there: run "git rm --cached" on them, and see them as read by everyone who has the repository.`,
+      );
+    }
+  } else notes.push("git does not know the folder, so what it keeps was not looked at");
+  const missing = Object.keys(DEPLOY_FILES).filter((path) => !existsSync(join(dir, path)));
+  if (missing.length) {
+    notes.push(`${missing.join(", ")}: not there. "npx vard-app production --files" writes them`);
+  }
+  return { id: "files", problems, notes, fine: "what is generated is up to date" };
+}
+
+/** Whether src/main.ts leaves the server to gen/server.ts. */
+export const usesServer = (main: string): boolean =>
+  /\bstartServer\s*\(/.test(main.replace(/\/\/.*$/gm, ""));
+
+function server(dir: string): Check {
+  const main = read(join(dir, "src/main.ts"));
+  const problems: string[] = [];
+  if (main === null) problems.push('There is no src/main.ts. Run "npm run gen".');
+  else if (!usesServer(main)) {
+    problems.push(
+      'src/main.ts starts a server of its own, so it has no request log, limits, safe headers or graceful stop. Replace it as "An app from before" in node_modules/vard-app/docs/production.md says.',
+    );
+  }
+  return { id: "server", problems, fine: "src/main.ts uses startServer" };
+}
+
+function drafts(dir: string): Check {
+  const name = (path: string) => path.slice(dir.length + 1).replaceAll("\\", "/");
+  const problems: string[] = [];
+  for (const path of [...filesIn(join(dir, "src")), ...filesIn(join(dir, "test"))]) {
+    if (!path.endsWith(".ts")) continue;
+    const text = readFileSync(path, "utf8");
+    if (/^(?!\s*\/\/).*is not written yet/m.test(text)) {
+      problems.push(`${name(path)} has something that is not written yet.`);
+    }
+    if (text.includes('todo: "a draft from vard-app"')) {
+      problems.push(`${name(path)} has a test that is a draft, and proves nothing.`);
+    }
+  }
+  return { id: "drafts", problems, fine: "no handler, port or test is a draft" };
+}
+
+function signIn(dir: string, doc: Doc): Check {
+  const text = read(join(dir, "src/auth.ts")) ?? "";
+  const problems: string[] = [];
+  const notes: string[] = [];
+  if (text.includes(ROLE_DRAFT)) {
+    problems.push("src/auth.ts does not say which role a user has, so nobody can sign in.");
+  }
+  if (text.includes("VARD_DEV_AUTH")) {
+    problems.push(
+      "src/auth.ts has a sign-in for development of its own. vard-app has one that only works on the machine of the one who develops: see docs/signing-in.md of vard-app, and remove this.",
+    );
+  }
+  if (peopleClients(doc).length && !/\bdefineSignIn\b/.test(text)) {
+    notes.push(
+      "src/auth.ts does not use defineSignIn. Protection against requests from other sites, limits on attempts and the end of a session are then up to it",
+    );
+  }
+  return { id: "sign-in", problems, notes, fine: "no sign-in for development" };
+}
+
+/** Whether a person has approved who may see and do what, as the service is now. */
+function approval(dir: string): Check {
+  const check = { id: "approval", problems: [] as string[], fine: "" };
+  let found: ReturnType<typeof approvalOf>;
+  try {
+    found = approvalOf(dir);
+  } catch (err: any) {
+    return { ...check, problems: [err.message] };
+  }
+  const how = `"npx vard-app approve" shows it, and a person who has read it approves it: ${APPROVE}`;
+  if (!found) check.problems.push(`There is no ${REVIEW_FILE}. Run "npm run gen".`);
+  else if (found.waiting.length || found.lost) {
+    check.problems.push(
+      `Changes in who may see and do what, or in stored rows, wait for a person. ${how}`,
+    );
+  } else if (!found.approved) {
+    check.problems.push(`No person has approved the service. ${how}`);
+  } else check.fine = `${found.approved.by} approved the service on ${found.approved.at}`;
+  return check;
+}
+
+function migrations(dir: string, doc: Doc): Check {
+  const { code, lines } = releaseCheck(dir, doc);
+  return {
+    id: "migrations",
+    problems: code === 0 ? [] : [lines.join("\n")],
+    fine: lines.join(" ").replace(/\.$/, ""),
+  };
+}
+
+/** What in a page the policy of the server would stop, so that the page would not work. */
+export function notAllowed(html: string): string[] {
+  const found: string[] = [];
+  const page = html.replace(/<!--[\s\S]*?-->/g, "");
+  if (/<script\b(?![^>]*\ssrc=)[^>]*>/i.test(page)) found.push("a script in the page itself");
+  if (/<style\b/i.test(page)) found.push("a style in the page itself");
+  if (/<[^>]+\sstyle=/i.test(page)) found.push("a style attribute");
+  if (/<[^>]+\son[a-z]+=/i.test(page)) found.push("a handler in an attribute, such as onclick");
+  for (const [, tag, address] of page.matchAll(
+    /<(script|link|img|iframe)\b[^>]*\s(?:src|href)=["']?([^"'\s>]+)/gi,
+  )) {
+    const own = address!.startsWith("/") && !address!.startsWith("//");
+    if (!own && !(tag!.toLowerCase() === "img" && address!.startsWith("data:"))) {
+      found.push(`${address}, which is not a file of the app`);
+    }
+  }
+  return found;
+}
+
+function screens(dir: string): Check {
+  const fine = "the screens are built, and load only what is the app's own";
+  if (!existsSync(join(dir, "interface.vard-ui.ts"))) {
+    return { id: "screens", problems: [], fine: "the app has none" };
+  }
+  const built = join(dir, "dist/web/index.html");
+  const html = read(built);
+  if (html === null) {
+    return { id: "screens", problems: ['They are not built. Run "npm run build".'], fine };
+  }
+  const problems = notAllowed(html).map(
+    (what) => `dist/web/index.html has ${what}. The server lets no browser use it.`,
+  );
+  const at = statSync(built).mtimeMs;
+  const newer = [...filesIn(join(dir, "web")), ...filesIn(join(dir, "gen/ui"))].some(
+    (path) => statSync(path).mtimeMs > at,
+  );
+  const notes = newer
+    ? ['a file of the screens is newer than what is built. Run "npm run build" before you copy it']
+    : [];
+  return { id: "screens", problems, notes, fine };
+}
+
+function uploads(doc: Doc): Check {
+  const limit = 50_000_000;
+  const problems: string[] = [];
+  let most = 0;
+  for (const [command, def] of Object.entries<any>(doc.commands ?? {})) {
+    for (const [input, { file }] of Object.entries<any>(def.input ?? {})) {
+      if (!file) continue;
+      most = Math.max(most, file.max_bytes);
+      if (file.max_bytes > limit) {
+        problems.push(
+          `${input} of ${command} takes files of ${Math.round(file.max_bytes / 1e6)} MB. A file is held in memory and stored in the database, so 50 MB is the most.`,
+        );
+      }
+    }
+  }
+  const fine = most ? `no file is above ${Math.ceil(most / 1e6)} MB` : "the app takes no files";
+  return { id: "uploads", problems, fine };
+}
+
+function trial(dir: string): Check {
+  const run = spawnSync(process.execPath, ["gen/ops.ts", "trial", "--json"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  const line = run.stdout?.trim().split("\n").at(-1) ?? "";
+  try {
+    const { did, notes, problems } = JSON.parse(line) as TrialResult;
+    return { id: "trial", problems, notes, fine: did.join(", ") };
+  } catch {
+    const said = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
+    return { id: "trial", problems: [`It could not be run:\n${said}`], fine: "" };
+  }
+}
+
+/** A server that runs, from where the one who asks is. Nothing is changed in it. */
+export async function checkAddress(given: string, doc: Doc): Promise<Check> {
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const check = { id: "url", problems, notes, fine: `${given} answers as it must` };
+  let url: URL;
+  try {
+    url = new URL(given);
+  } catch {
+    problems.push(`${given} is not an address, such as https://app.example.com.`);
+    return check;
+  }
+  const ask = (path: string, init: RequestInit = {}) =>
+    fetch(new URL(path, url), { redirect: "manual", signal: AbortSignal.timeout(15_000), ...init });
+  const isJson = (reply: Response) => /json/.test(reply.headers.get("content-type") ?? "");
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+  try {
+    if (url.protocol !== "https:") {
+      if (local) notes.push("https was not looked at, since the address is of this machine");
+      else
+        problems.push(
+          "The address is not https, so passwords and sessions can be read on the way.",
+        );
+    } else {
+      const plain = new URL("/", url);
+      plain.protocol = "http:";
+      // The port of https is not one that http answers on.
+      plain.port = "";
+      try {
+        const reply = await fetch(plain, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(15_000),
+        });
+        const to = reply.headers.get("location") ?? "";
+        if (reply.status < 300 || reply.status > 399 || !to.startsWith("https:")) {
+          problems.push(`${plain.href} does not lead to https.`);
+        }
+      } catch {
+        // Nothing answers there, which is safe.
+      }
+    }
+    const ready = await ask("/health/ready");
+    const state = isJson(ready) ? ((await ready.json()) as { ok?: unknown }).ok : undefined;
+    if (ready.status !== 200 || state !== true) {
+      problems.push(
+        `/health/ready was answered ${ready.status}${isJson(ready) ? "" : ", and not with JSON"}. It must say that the server is ready.`,
+      );
+    }
+    const page = await ask("/");
+    const wanted = ["content-security-policy", "x-content-type-options", "x-frame-options"];
+    if (url.protocol === "https:") wanted.push("strict-transport-security");
+    const missing = wanted.filter((name) => !page.headers.has(name));
+    if (missing.length) problems.push(`The page lacks the headers ${missing.join(", ")}.`);
+
+    // What is only for development.
+    for (const path of ["/dev/users", "/auth/development"]) {
+      const reply = await ask(path);
+      if (reply.status === 200 && isJson(reply)) {
+        problems.push(
+          `${path} names the users of the app to anyone. The server runs for development.`,
+        );
+      }
+    }
+    const closed = Object.entries<any>(doc.views ?? {}).find(
+      ([, view]) => !view.clients.some((client: string) => doc.clients[client]?.auth === "none"),
+    );
+    if (closed) {
+      const [name, view] = closed;
+      const actor = {
+        client: view.clients[0],
+        id: "00000000-0000-7000-8000-000000000000",
+        role: doc.roles[0],
+      };
+      const reply = await ask(`/api/views/${name}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Vard-Dev-Actor": JSON.stringify(actor) },
+        body: "{}",
+      });
+      if (reply.status !== 401) {
+        problems.push(`${name} without sign-in was answered ${reply.status}, and must be 401.`);
+      }
+    }
+  } catch (err: any) {
+    problems.push(`${url.href} does not answer: ${err?.cause?.message ?? err?.message ?? err}`);
+  }
+  return check;
+}
+
+const BY_HAND = [
+  "Backups are on another disk, copied to another place, and one has been put back from there",
+  "Someone is told when /health/ready fails, or when the log has an error",
+  "The certificate of the address is renewed by itself",
+  "It is decided for how long backups keep what somebody has asked to have deleted",
+];
+
+/** Writes the files and the scripts that an app from before lacks, and nothing over another. */
+export function writeDeployFiles(dir: string): string[] {
+  const done: string[] = [];
+  for (const [path, text] of Object.entries(DEPLOY_FILES)) {
+    if (existsSync(join(dir, path))) continue;
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+    done.push(`new: ${path}`);
+  }
+  const manifest = join(dir, "package.json");
+  const text = read(manifest);
+  if (text !== null) {
+    const have = JSON.parse(text);
+    const want = JSON.parse(startFiles("app", "0.0.0")["package.json"]!).scripts;
+    const names = ["production", "db:create", "backup", "restore"].filter(
+      (name) => have.scripts?.[name] === undefined,
+    );
+    if (names.length) {
+      have.scripts = {
+        ...have.scripts,
+        ...Object.fromEntries(names.map((name) => [name, want[name]])),
+      };
+      writeFileSync(manifest, `${JSON.stringify(have, null, 2)}\n`);
+      done.push(`changed: package.json, with the scripts ${names.join(", ")}`);
+    }
+  }
+  const ignore = join(dir, ".gitignore");
+  const ignored = (read(ignore) ?? "").split(/\r?\n/);
+  const lacks = [".env*", "!.env.example", "*.db", "*.db-*", "*.db.*"].filter(
+    (line) => !ignored.includes(line),
+  );
+  if (lacks.length) {
+    const before = ignored.join("\n").trimEnd();
+    writeFileSync(ignore, `${before ? `${before}\n` : ""}${lacks.join("\n")}\n`);
+    done.push(`changed: .gitignore, with ${lacks.join(" ")}`);
+  }
+  return done;
+}
+
+/** Runs every check, shows what it found, and gives the exit code. */
+export async function production(dir: string, doc: Doc, url?: string): Promise<number> {
+  const checks: Check[] = [
+    files(dir),
+    server(dir),
+    drafts(dir),
+    signIn(dir, doc),
+    approval(dir),
+    migrations(dir, doc),
+    screens(dir),
+    uploads(doc),
+  ];
+  // The trial of a server that is not gen/server.ts would only say that it did not start.
+  if (!checks[1]!.problems.length) checks.push(trial(dir));
+  if (url !== undefined) checks.push(await checkAddress(url, doc));
+  const show = (what: string, id: string, text: string) =>
+    console.log(
+      `${what.padEnd(5)} ${id.padEnd(11)}${text.replaceAll("\n", `\n${" ".repeat(17)}`)}`,
+    );
+  let failed = 0;
+  for (const { id, problems, notes, fine } of checks) {
+    for (const problem of problems) show("FAIL", id, problem);
+    failed += problems.length;
+    if (!problems.length) show("ok", id, fine);
+    for (const note of notes ?? []) show("note", id, `${note}.`);
+  }
+  console.log("\nA person must see to this:");
+  for (const line of BY_HAND) console.log(`  [ ] ${line}`);
+  console.log(
+    failed
+      ? `\nNot ready: ${failed} ${failed === 1 ? "thing" : "things"} to change before others use the app.`
+      : "\nNothing that a tool can see is in the way.",
+  );
+  return failed ? 1 : 0;
+}

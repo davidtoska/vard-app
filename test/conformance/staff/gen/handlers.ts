@@ -8,6 +8,7 @@ import { handler as hProbeCreateOutsideWrites } from "../src/handlers/probe/crea
 import { handler as hProbeSetTitle } from "../src/handlers/probe/setTitle.ts";
 import { handler as hProbeFailAfterWrite } from "../src/handlers/probe/failAfterWrite.ts";
 import { handler as hProbeUndeclaredError } from "../src/handlers/probe/undeclaredError.ts";
+import { handler as hProbeWrongPayload } from "../src/handlers/probe/wrongPayload.ts";
 import { handler as hProbeValues } from "../src/handlers/probe/values.ts";
 import type { Handlers } from "./types.ts";
 
@@ -22,5 +23,6 @@ export const handlers: Handlers = {
   "probe.setTitle": hProbeSetTitle,
   "probe.failAfterWrite": hProbeFailAfterWrite,
   "probe.undeclaredError": hProbeUndeclaredError,
+  "probe.wrongPayload": hProbeWrongPayload,
   "probe.values": hProbeValues,
 };

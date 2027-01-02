@@ -48,9 +48,9 @@ An app uses npm, which comes with Node.js. npm builds a package from GitHub with
 4. Write the screens in `interface.vard-ui.ts`, with the names in `service.ts`. This is step 5.
 5. `npm run gen`. It writes `vard-ui.json` and `gen/ui/`: steps 6 and 7.
 6. Change the look in `web/styles.css`. This is step 8.
-7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, signed in as the first user.
+7. `npm run check`, and look at the app with `npm run dev`: the server on port 3000, and the screens on http://localhost:5173, where you choose which user to be at the top of the page. `npm run user` lets real users in: see [signing-in.md](signing-in.md).
 
-`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
+`vard-app new --empty` starts without the small app: only `package.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` and `vard-review.json`. The first `npm run gen` after the service is written then makes the start files of the server, and the first one with an interface makes `web/`.
 
 ## The files of an app
 
@@ -62,19 +62,21 @@ my-app/
   src/
     handlers/<group>/     4  what each command does: task.create is in handlers/task/create.ts
     lib/                     code that several handlers share, when there is any
-    auth.ts                  who is calling: signing in
-    main.ts                  the server: the port, the database, the first user, events
-    ports.ts                 what the commands call outside the service, when it has ports
+    auth.ts                  who may sign in, and who may invite others
+    main.ts                  what the server is given: users to try with, events, jobs at their times, own addresses
+    config.ts                what the app needs from outside, such as the key of a mail service
+    ports.ts                 what the commands call outside the service, when it has ports: after an event, when it is slow
   test/                   4  tests of the commands, and of who sees what
   interface.vard-ui.ts    5  the screens
   web/
     styles.css            8  the look
     App.tsx, main.tsx        the start of the screens
-    dev-sign-in.tsx          the sign-in for development
     index.html
   vite.config.ts, tsconfig.json
+  migrations/                what the stored rows become when a service in use changes
 
   vard.json, service.ts, vard-ui.json, gen/     generated, and never edited
+  vard-review.json                              what a person has approved, and what waits
   data/, dist/                                  the database for development, the built screens
 ```
 
@@ -86,11 +88,19 @@ The numbers are the steps that are written. Everything in the upper part is the 
 | `check` | `vard-app check`, `tsc`, the tests | Before anything is called done |
 | `test`, `test:watch` | `node --test` | The tests, once or each time a file changes |
 | `typecheck` | `tsc --noEmit` | Every place that does not fit, by file and line |
+| `approve` | `vard-app approve` | What nobody has approved yet: who may see or do more than before, and what becomes of stored rows |
 | `dev` | `vard-app dev` | The server and the screens together, for development |
 | `dev:api`, `dev:web` | `vard-app dev --api`, `vite` | One of the two alone |
 | `build` | `vite build` | The screens in `dist/web`, which the server serves |
 | `start` | `node src/main.ts` | The server as it runs for real |
 | `db:reset` | `vard-app reset` | An empty database for development |
+| `production` | `vard-app production` | Whether the app is ready for others to use, and what is not: see [production.md](production.md) |
+| `db:create` | `node gen/ops.ts create` | The database where the app runs, the first time |
+| `backup`, `restore` | `node gen/ops.ts backup`, `restore` | A backup while the server runs, and putting one back |
+| `release` | `vard-app release` | Says that the service as it is now is the one in use |
+| `migration` | `vard-app migration` | A draft of what the stored rows become, after a change that could lose something |
+| `db:try` | `node gen/migrate.ts --try` | The migration on a copy of the database |
+| `db:migrate` | `node gen/migrate.ts` | The migration on the database, after a backup |
 
 ## The steps
 
@@ -119,13 +129,17 @@ A new round is not a way back. It starts again at an earlier step, and goes the 
 
 `vard-app gen` does steps 2, 3, 6 and 7 for the app in a folder, in that order, and stops at the first that fails. Nobody who writes an app has to know the order. `vard-app check` does the same and writes nothing: it fails when a generated file is not up to date. In an app they are `npm run gen` and `npm run check`, and `npm run check` also runs the types and the tests. `vard-app dev` runs the server and the screens for development, and is `npm run dev`.
 
-After step 2, `gen` says what the change to the service means, from `vard diff` of the document as it was and as it is: a change that is `review` needs a person's approval, and one that is `data` touches rows that are stored. See [changing a service that is in use](changing-a-service.md).
+After step 2, `gen` says what the change to the service means, from `vard diff` of the service as a person last approved it and as it is: a change that is `review` needs a person's approval, and one that is `data` touches rows that are stored. It is kept in `vard-review.json` before any later step can fail, and is said by every `gen` and `check` until it is approved. A change that needs no approval is a part of the approved service at once, so access that was narrowed and is widened back is said again. A change that is made in several steps says what it would have said in one. While an app is first built nothing is said: its first version is approved as a whole.
+
+When the service is in use, `vard-app release` has written what it stores in `migrations/released.json`. `gen` then compares the rows with that, and names each thing that must be decided. `vard-app migration <name>` drafts the file where it is decided, `check` fails until it is, and `node gen/migrate.ts` applies it. This belongs to step 1: the rows must follow the service before anything after it can run on them. See [changing a service that is in use](changing-a-service.md). `vard-app production` looks at all of it together: what is approved, what is released, and whether the app runs.
+
+`vard.json` is written only when the service can be generated from. A name that is taken in the generated types, such as an enum called `Role`, is refused before anything is written.
 
 What `vard-app gen` runs, for the one who works on the tool:
 
 | Step | Command |
 |---|---|
-| 2 | `vard build service.vard.ts --out vard.json` |
+| 2 | `vard build service.vard.ts` to a file aside, which becomes `vard.json` when the generator takes it, and then `vard-review.json` |
 | 3 | `vard-ui types vard.json --out service.ts`, with `--client web` when the service has a client of that name |
 | 6 | `vard-ui build interface.vard-ui.ts --service vard.json --out vard-ui.json`, when there is an interface |
 | 3 | `vard-app generate vard.json`, without the screens, when there is an interface |
@@ -146,9 +160,11 @@ So the loop is short:
 
 | By | Written every time | Written once, then yours |
 |---|---|---|
-| `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
-| `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts` |
-| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens, `web/dev-sign-in.tsx` and `web/styles.css` for step 8 |
+| `vard-app new` | `vard-review.json`, which `gen` and `approve` write again | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
+| `vard-app gen` | `vard.json`, `vard-review.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `review-kept.txt`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
+| `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
+| `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |
+| `vard-app migration` | | `migrations/<number>-<name>.ts` with its `.json`, and `test/migration.<number>-<name>.test.ts` |
 
 Each file has one step that writes it. `web/` belongs to step 7: an app without an interface gets no `web/` from the generator. A file that is written once is never overwritten. A file under `gen/` is written again every time, and anything else in `gen/` is removed.
 
@@ -159,6 +175,7 @@ Go back to the earliest step that owns the change. Everything after it is genera
 | What must change | Start at | Then |
 |---|---|---|
 | A field, a view, a command, or who may see or do something | 1 | `vard-app gen`, and the handlers and screens that use it |
+| What is stored, in a service that is in use | 1 | `vard-app gen`, the migration it asks for, and a person who approves it |
 | What a command does | 4 | `vard-app check`, and the tests |
 | What a screen shows, or where it leads | 5 | `vard-app gen` |
 | Colours, fonts, sizes and distances | 8 | Nothing: the screens are not touched |
@@ -175,8 +192,8 @@ Hiding is three different things, and each has its own step:
 
 These need a person's approval before the loop goes on. The full list is in [`AGENTS.md`](https://github.com/davidtoska/vard-app/blob/main/AGENTS.md) of vard-app.
 
-- A change to a service that `vard diff` reports as `review`. `npm run gen` prints it.
-- What becomes of rows that a change leaves without a valid value, and anything that is run on a database people use.
+- The first version of a service, before anyone else uses the app, and then a change that `vard diff` reports as `review`. `npm run gen` prints it, and `npx vard-app approve --by "<name of the person>"` says that a person has approved it.
+- What becomes of rows that a change leaves without a valid value, every `drop` in a migration, and anything that is run on a database people use.
 - Anything that puts a rule in `gen/meta.ts`, which is sent to browsers.
 - An edit by hand under `gen/`, or in a `vard.json`.
 - A key in vard-ui/1 that says who may see or do something, or a place in it for code, markup or CSS.

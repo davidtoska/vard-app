@@ -5,6 +5,7 @@ import {
   entityFields,
   entityRelations,
   RESERVED_ERROR_CODES,
+  totalFields,
 } from "vard-format";
 
 type Doc = Record<string, any>;
@@ -54,11 +55,21 @@ function object(lines: string[], indent: string): string {
   return `{\n${lines.map((l) => `${indent}  ${l}`).join("\n")}\n${indent}}`;
 }
 
+/**
+ * Every object has a function called `constructor`, which TypeScript finds where a field of that
+ * name is left out, and so does the code that reads it. So it is a part of the type there, or an
+ * object without the field would not fit.
+ */
+const orInherited = (name: string) => (name === "constructor" ? " | Function" : "");
+
 /** The fields of an object as lines. `optional` says which keys may be left out. */
 function fieldLines(fields: Record<string, Field>, place: Place, optional: (f: Field) => boolean) {
-  return Object.entries(fields).map(
-    ([name, field]) => `${key(name)}${optional(field) ? "?" : ""}: ${tsType(field, place)};`,
-  );
+  return Object.entries(fields).map(([name, field]) => {
+    const may = optional(field);
+    // What is written to a row is often only some of its fields.
+    const inherited = may || place === "write" ? orInherited(name) : "";
+    return `${key(name)}${may ? "?" : ""}: ${tsType(field, place)}${inherited};`;
+  });
 }
 
 /** The type of one row in a view. A field with a policy of its own may be missing. */
@@ -68,12 +79,24 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
   const guarded = (field: string) =>
     Object.hasOwn(doc.entities[entity].visibility.fields ?? {}, field);
   const lines = (node.fields as string[]).map(
-    (name) => `${key(name)}${guarded(name) ? "?" : ""}: ${tsType(fields[name]!, "view")};`,
+    (name) =>
+      `${key(name)}${guarded(name) ? "?" : ""}: ${tsType(fields[name]!, "view")}${guarded(name) ? orInherited(name) : ""};`,
   );
+  // A sum is left out when the field is not shown on every row behind it.
+  const totals = totalFields(doc, entity, node) as Record<string, Field>;
+  for (const [name, def] of Object.entries(totals)) {
+    const { op, field } = node.totals[name];
+    const may = op === "sum" && guarded(field);
+    const inherited = may ? orInherited(name) : "";
+    lines.push(`${key(name)}${may ? "?" : ""}: ${tsType(def, "view")}${inherited};`);
+  }
   for (const [name, include] of Object.entries<any>(node.include ?? {})) {
     const relation = relations[name];
     if (relation.kind === "many") {
-      lines.push(`${key(name)}: ${itemType(doc, relation.target, include, `${indent}  `)}[];`);
+      // Totals of all the rows together are one object, which is always there.
+      const list = include.totals && include.fields.length === 0 ? "" : "[]";
+      const type = itemType(doc, relation.target, include, `${indent}  `);
+      lines.push(`${key(name)}: ${type}${list};`);
       continue;
     }
     const inner =
@@ -85,12 +108,35 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
             `${indent}  `,
           )
         : itemType(doc, relation.target, include, `${indent}  `);
-    lines.push(`${key(name)}${guarded(relation.foreign_key) ? "?" : ""}: ${inner} | null;`);
+    const may = guarded(relation.foreign_key);
+    const inherited = may ? orInherited(name) : "";
+    lines.push(`${key(name)}${may ? "?" : ""}: ${inner} | null${inherited};`);
   }
   return object(lines, indent);
 }
 
-const required = (field: Field) => !field.nullable && field.default === undefined;
+/** Types whose values have an order. Those of an enum are names, and a bool is one of two. */
+const ORDERED = ["int", "float", "decimal", "date", "timestamp", "string", "email", "uuid"];
+
+const hasFile = (fields: Record<string, Field> | undefined) =>
+  Object.values(fields ?? {}).some((field) => field.type === "file");
+
+/** What a handler can ask of each field in a find, as the type of the field allows. */
+function matchLines(fields: Record<string, Field>): string[] {
+  return Object.entries(fields).map(([name, field]) => {
+    const value = tsType({ ...field, nullable: false, array: false }, "row");
+    if (field.array) return `${key(name)}?: HasItem<${value}>${orInherited(name)};`;
+    const given = field.type === "file" ? `${value} | string` : value;
+    const compares =
+      field.type === "file" || field.type === "json"
+        ? "HasValue"
+        : `${ORDERED.includes(field.type) ? "Compare" : "Among"}<${value}>`;
+    return `${key(name)}?: ${given}${field.nullable ? " | null" : ""} | ${compares}${orInherited(name)};`;
+  });
+}
+
+/** A list that is left out is empty. */
+const required = (field: Field) => !field.nullable && field.default === undefined && !field.array;
 
 /** The fields of an entity that can be added up. */
 const numbers = (doc: Doc, entity: string) =>
@@ -100,8 +146,13 @@ const numbers = (doc: Doc, entity: string) =>
       .map(([name]) => name),
   );
 
-/** The codes of chapter 4 of the standard, and the one this runtime has for a body that is too large. */
-const STANDARD_ERRORS = [...new Set([...(RESERVED_ERROR_CODES as string[]), "PayloadTooLarge"])];
+/**
+ * The codes of chapter 4 of the standard, and two of this runtime: a body that is too large, and a
+ * server whose database was changed by a newer version of the app, so that it must start again.
+ */
+const STANDARD_ERRORS = [
+  ...new Set([...(RESERVED_ERROR_CODES as string[]), "PayloadTooLarge", "DatabaseChanged"]),
+];
 
 export interface TypesResult {
   /** Names the file declares twice, which the document must change. */
@@ -121,6 +172,29 @@ export function emitTypes(doc: Doc): TypesResult {
     "export interface FileInfo {\n  id: string;\n  filename: string;\n  content_type: string;\n  size: number;\n}",
     "/** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */",
     'export type FileDescription = Omit<FileInfo, "id">;',
+    `/** A stored file with its content. A text is \`new TextDecoder().decode(file.content)\`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: \`invoice-12.pdf\`. */
+  filename: string;
+  /** The type without parameters: \`text/csv\`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}`,
     "",
     `export type Role = ${union(doc.roles)};`,
     `export type ClientName = ${union(Object.keys(doc.clients))};`,
@@ -131,6 +205,8 @@ export function emitTypes(doc: Doc): TypesResult {
         .map(([name]) => name),
     )};`,
     `export type ActorKind = ${union([...new Set(Object.values<any>(doc.clients).map((c) => c.actor_kind))])};`,
+    "/** The application itself, in a command that lists no client. It is no User, and has no role. */",
+    'export interface SystemActor {\n  id: null;\n  role: null;\n  kind: "system";\n}',
     "export interface Actor {\n  /** The id of the caller's User row, or null for an anonymous caller. */\n  id: string | null;\n  role: Role | null;\n  kind: ActorKind;\n}",
     "/** The caller of a command that no client without sign-in can reach. */",
     "export interface SignedInActor extends Actor {\n  id: string;\n  role: Role;\n}",
@@ -158,6 +234,8 @@ export function emitTypes(doc: Doc): TypesResult {
         fieldLines(def.fields, "write", () => false),
         "",
       )}`,
+      `/** What a find, a count or a sum can ask of ${entity}. */`,
+      `export interface ${entity}Match ${object(matchLines(fields), "")}`,
       `/** A new ${entity}: the fields it must have, and the ones that get a default or null. */`,
       `export interface ${entity}Values ${object(
         fieldLines(def.fields, "write", (f) => !required(f)),
@@ -247,44 +325,80 @@ export interface ViewPage<V extends keyof Views> {
         fieldLines(m.output, "input", (f) => Boolean(f.optional)),
         "    ",
       );
-      return `${method}(input: ${input}): ${output} | Promise<${output}>;`;
+      const files = hasFile(m.input) ? ", files: ReadsFiles" : "";
+      return `${method}(input: ${input}${files}): ${output} | Promise<${output}>;`;
     });
     return `${name}: ${object(methods, "  ")};`;
   });
   out.push(
-    "/** The outside services that commands call. Give them to createApp. */",
+    "/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */",
     `export interface Ports ${object(ports, "")}`,
+    `/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};`,
     "",
     "// --- Commands ---------------------------------------------------------------",
     "",
-    `/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+    `/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * \`null\`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of \`not\` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * \`{ gte: from, lt: to }\` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. \`null\`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** \`{ not: null }\`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
+}
+/** \`{ has: value }\`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
 }
 /** A value means "is equal to", and \`null\` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless \`limit\` is given. They come in
    * the order of \`sort_by\` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: \`find({ starts_at: { lt: end }, ends_at: { gt: start } })\`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -318,7 +432,7 @@ interface Deletes {
       const reads =
         declared || (command.reads ?? []).includes(entity) || command.target?.entity === entity;
       if (!reads) continue;
-      const parts = [`Reads<${entity}Row, ${numbers(doc, entity)}>`];
+      const parts = [`Reads<${entity}Row, ${numbers(doc, entity)}, ${entity}Match>`];
       if (declared?.create) {
         const fields = doc.entities[entity].fields as Record<string, Field>;
         const listed: string[] = declared.create;
@@ -333,12 +447,21 @@ interface Deletes {
       tx.push(`${entity}: ${parts.join(" & ")};`);
     }
 
+    const system = (command.clients as string[]).length === 0;
     const anonymous = (command.clients as string[]).some((c) => doc.clients[c]?.auth === "none");
     const context = [
-      anonymous ? "actor: Actor;" : "actor: SignedInActor;",
-      "client: ClientName;",
+      system ? "actor: SystemActor;" : anonymous ? "actor: Actor;" : "actor: SignedInActor;",
+      system ? 'client: "system";' : "client: ClientName;",
       "/** The time of the request. Use this, and not the clock. */",
       "now: string;",
+      ...(doc.service.time_zone
+        ? [
+            `/** The day of the request in ${doc.service.time_zone}. \`dates.addDays\` gives the day some days later. */`,
+            "today: string;",
+            `/** The day a moment is on in ${doc.service.time_zone}: what a date is compared with. */`,
+            "dayOf(moment: string): string;",
+          ]
+        : []),
       `input: ${type}Input;`,
       command.target
         ? `/** The ${command.target.entity} that ${command.target.by} points to. Access is already checked. */\n  target: ${command.target.entity}Row;`
@@ -346,6 +469,33 @@ interface Deletes {
       "/** The stored rows, without policies. Only what the command declares is here. */",
       `tx: ${object(tx, "  ")};`,
     ];
+    const sets = Object.keys(doc.choice_sets ?? {});
+    if (sets.length) {
+      context.push(
+        "/** The options of each choice set. */",
+        `options: ${object(
+          sets.map((set) => `${key(set)}: OptionReads;`),
+          "  ",
+        )};`,
+      );
+    }
+    // ctx.files is there when the command reaches a file, and can do what the command can.
+    const readsFile =
+      hasFile(command.input) ||
+      Object.keys(doc.entities).some(
+        (e) => tx.some((line) => line.startsWith(`${e}:`)) && hasFile(doc.entities[e].fields),
+      );
+    const makesFile = Object.entries<any>(writes).some(([e, w]) =>
+      Object.entries<Field>(doc.entities[e].fields).some(
+        ([f, def]) => def.type === "file" && (w.create?.includes(f) || w.update?.includes(f)),
+      ),
+    );
+    if (readsFile) {
+      context.push(
+        "/** The content of the files in the input, and of those on the rows the command may read. */",
+        `files: ReadsFiles${makesFile ? " & MakesFiles" : ""};`,
+      );
+    }
     if (emits.length) {
       context.push(
         "/** Stored with the changes, and delivered after them. */",
@@ -364,7 +514,7 @@ interface Deletes {
     if (usesPorts.length) {
       context.push(
         `ports: ${object(
-          usesPorts.map((p) => `${p}: Ports[${JSON.stringify(p)}];`),
+          usesPorts.map((p) => `${p}: PortCalls[${JSON.stringify(p)}];`),
           "  ",
         )};`,
       );
@@ -372,7 +522,10 @@ interface Deletes {
 
     out.push(
       `${doc_(command.description)}export interface ${type}Input ${object(
-        fieldLines(input, "input", (f) => Boolean(f.optional) && f.default === undefined),
+        // The runtime sees to it that one that was not sent is `undefined`, whatever its name.
+        fieldLines(input, "input", (f) => Boolean(f.optional) && f.default === undefined).map(
+          (line) => line.replace(" | Function;", ";"),
+        ),
         "",
       )}`,
       `/** What a client sends to ${name}. */`,
@@ -392,11 +545,69 @@ interface Deletes {
   }
   out.push(
     `export interface Commands ${object(commands, "")}`,
+    `/** The commands that list no client. No request can run one: the application does, with \`vard.run\` and \`vard.schedule\`. */
+export type SystemCommand = ${union(
+      Object.entries<any>(doc.commands)
+        .filter(([, c]) => c.clients.length === 0)
+        .map(([name]) => name),
+    )};
+/** A command that the application runs by itself, every so many minutes or each day at a time. */
+export type Job = {
+  [C in SystemCommand]: {
+    command: C;
+    /** What the job is called in the database and the log. Needed when a command has two jobs. */
+    name?: string;
+  } & ({} extends Commands[C]["body"]
+    ? { input?: Commands[C]["body"] }
+    : { input: Commands[C]["body"] });
+}[SystemCommand] &
+  (
+    | {
+        /** From 1 to 1440, counted from each midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        everyMinutes: number;
+        at?: never;
+      }
+    | {
+        /** The time of day, as "06:00", in the time zone. */
+        at: string;
+        timeZone: string;
+        everyMinutes?: never;
+      }
+  );`,
     `/** The answer of a command: its output is in \`data\`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}`,
+    `/** One thing that \`POST /caller\` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. \`checks\` has an answer for each that was asked, in order. \`true\` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as \`max_len\`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }`,
     "/** One handler per command. See src/handlers. */",
     `export interface Handlers ${object(handlers, "")}`,
@@ -425,7 +636,7 @@ export interface CommandResult<C extends keyof Commands> {
     )}`,
     "/** The stored rows of every entity, without policies, for reading. */",
     `export interface StoredRows ${object(
-      Object.keys(doc.entities).map((e) => `${e}: Reads<${e}Row, ${numbers(doc, e)}>;`),
+      Object.keys(doc.entities).map((e) => `${e}: Reads<${e}Row, ${numbers(doc, e)}, ${e}Match>;`),
       "",
     )}`,
     `/** The stored rows as the application itself uses them, outside a command: see \`system\` in gen/app.ts. */
@@ -450,19 +661,23 @@ export type SystemRows = {
     "export type EntityName = keyof Rows;",
     "",
   );
-  return { text: out.join("\n"), warnings, taken: namesTwice(out.join("\n")) };
+  return { text: out.join("\n"), warnings, taken: namesTaken(doc, out.join("\n")) };
 }
 
+/** Types of TypeScript itself that the file uses: an enum of the same name would be used instead. */
+const BUILT_IN = ["NonNullable", "Omit", "Partial", "Pick", "Promise"];
+
 /**
- * The names that the file would declare twice. A valid document can give them: an enum called
- * Role beside the roles of the service, or a view and a command that become the same name.
+ * The names that the file would declare twice, or use for two things. A valid document can give
+ * them: an enum called Role beside the roles of the service, or a view and a command that become
+ * the same name.
  */
-function namesTwice(text: string): string[] {
+function namesTaken(doc: Doc, text: string): string[] {
   const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const [, name] of text.matchAll(/^export (?:type|interface) (\w+)/gm)) {
-    if (seen.has(name!)) twice.add(name!);
+  const taken = new Set(Object.keys(doc.types ?? {}).filter((name) => BUILT_IN.includes(name)));
+  for (const [, name] of text.matchAll(/^(?:export )?(?:type|interface) (\w+)/gm)) {
+    if (seen.has(name!)) taken.add(name!);
     seen.add(name!);
   }
-  return [...twice];
+  return [...taken];
 }

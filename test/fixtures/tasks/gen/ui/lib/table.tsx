@@ -625,7 +625,7 @@ export function Table(props: TableProps) {
 
 // --- The rows of a view -------------------------------------------------------------------------
 
-export interface ViewRowsProps extends Omit<TableProps, "rows" | "busy" | "body" | "labelledBy"> {
+export interface ViewRowsProps extends Omit<TableProps, "rows" | "busy" | "body"> {
   rows: Rows;
   empty?: Text;
 }

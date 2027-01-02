@@ -312,13 +312,13 @@ test("Hono adapter enforces prefix, 404, 405, 415 and 413 body limits", async ()
       headers: { "content-type": "application/json", "vard-client": "web" },
       body: Buffer.from(JSON.stringify(body)),
     });
-  for (const [body, field, message] of [
-    [{ params: null }, "params", "Must be an object."],
-    [{ count: "true" }, "count", "Must be true or false."],
+  for (const [body, field, message, rule] of [
+    [{ params: null }, "params", "Must be an object.", "type"],
+    [{ count: "true" }, "count", "Must be true or false.", "type"],
   ] as const) {
     const reply = await post(body);
     assert.equal(reply.status, 422, JSON.stringify(reply.json));
-    assert.deepEqual((reply.json as any).errors, [{ field, message }]);
+    assert.deepEqual((reply.json as any).errors, [{ field, message, rule }]);
   }
 
   // Feil Content-Type -> 415 UnsupportedMediaType.
@@ -595,13 +595,15 @@ test("a port that is not set up is found when the application starts", () => {
   start({ Mail: { send() {} } });
 });
 
-test("a unique conflict names the field", async () => {
+test("a unique conflict names the field to the developer", async () => {
   const s = setup();
   await assert.rejects(
     s.app.system((tx) => tx.User.create({ name: "again", email: `${A}@example.com` })),
     (err: any) => {
       assert.equal(err.code, "UniqueConflict");
-      assert.equal(err.detail, "email: A value that must be unique is already in use.");
+      // `detail` can be sent to anyone, and `message` is for the one who wrote the code.
+      assert.equal(err.detail, "A value that must be unique is already in use.");
+      assert.match(err.message, /User\.email: Is already in use\./);
       return true;
     },
   );
@@ -636,30 +638,29 @@ test("a database from another version of the document is refused, with what diff
     createApp({ doc, db, authenticate: () => null, log: () => {}, handlers: {} });
   const db = new DatabaseSync(":memory:");
   start(db);
-  // The same database again is fine, and so is one where a table is not made yet.
+  // The same database again is fine. One that has lost a table is not: that is no new table.
   start(db);
   db.exec(`DROP TABLE "Note"`);
-  start(db);
+  assert.throws(() => start(db), /had a table for Note, and it is not there now/);
 
-  db.exec(`DROP TABLE "Note"; DROP TABLE "Team";
+  // One that nothing is recorded in, from before the record was there.
+  db.exec(`DROP TABLE "Team"; DROP TABLE "_vard_schema";
     CREATE TABLE "Team" ("id" TEXT PRIMARY KEY, "name" INTEGER, "color" TEXT) STRICT;`);
   assert.throws(
     () => start(db),
     (err: Error) => {
-      assert.match(err.message, /made from another version of the document/);
-      assert.match(
-        err.message,
-        /Team\.name is INTEGER in the database, and TEXT in the document\./,
-      );
-      assert.match(err.message, /Team\.name can be empty in the database, and cannot in the/);
+      assert.match(err.message, /has no record of its service, and fits neither this service nor/);
+      assert.match(err.message, /Team\.name is INTEGER in the database, and TEXT in the service\./);
       assert.match(err.message, /Team\.created_at is not in the database\./);
-      assert.match(err.message, /Team\.color is in the database, and not in the document\./);
+      assert.match(err.message, /Team\.color is in the database, and not in the service\./);
       return true;
     },
   );
   // Nothing was made on the way: the tables are as they were found.
   assert.equal(
-    db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE name = 'Note'`).get()?.n,
+    db
+      .prepare(`SELECT count(*) AS n FROM sqlite_master WHERE name IN ('Note', '_vard_schema')`)
+      .get()?.n,
     0,
   );
 });
@@ -676,7 +677,7 @@ test("a row with a value that its enum no longer has stops the start, and is nam
   start();
 });
 
-test("a database changed by hand as docs/changing-a-service.md says is one the service starts on", () => {
+test("a database that was changed by hand is one the service starts on, when it fits", () => {
   const service = (job: Record<string, any>) =>
     compile(
       defineService({
@@ -714,14 +715,14 @@ test("a database changed by hand as docs/changing-a-service.md says is one the s
       VALUES ('j1', '${AT}', '${AT}', 1, 'One', 'old', NULL), ('j2', '${AT}', '${AT}', 1, 'Two', NULL, 3);
     INSERT INTO "Part" ("id", "created_at", "updated_at", "version", "job_id")
       VALUES ('p1', '${AT}', '${AT}', 1, 'j1')`);
-  assert.throws(() => start(after), /Job\.priority is not in the database\./);
+  assert.throws(() => start(after), /Job\.priority must have a value, and 2 rows have none/);
 
   db.exec(`ALTER TABLE "Job" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE "Job" DROP COLUMN "note";`);
   assert.throws(
     () => start(after),
     (err: Error) => {
-      assert.match(err.message, /Job\.level can be empty in the database, and cannot in the/);
+      assert.match(err.message, /Job\.level must have a value, and 1 row has none/);
       assert.doesNotMatch(err.message, /priority|note/);
       return true;
     },
@@ -763,7 +764,7 @@ test("a database changed by hand as docs/changing-a-service.md says is one the s
     VALUES ('p3', '${AT}', '${AT}', 1, 'j2')`);
 });
 
-test("a reference that points at nothing is named by its field", async () => {
+test("a reference that points at nothing is named to the developer by its field", async () => {
   const db = new DatabaseSync(":memory:");
   const app = createApp({
     doc,
@@ -776,17 +777,17 @@ test("a reference that points at nothing is named by its field", async () => {
     try {
       await work();
     } catch (err) {
-      return (err as { detail?: string; message: string }).detail ?? (err as Error).message;
+      return (err as Error).message;
     }
     return "nothing was refused";
   };
   const made = await app.system((tx) => tx.Note.create({ text: "loose" }));
   assert.match(
     await told(() => app.system((tx) => tx.Note.create({ text: "loose", team_id: uuidv7() }))),
-    /team_id: points to nothing\./,
+    /Note\.team_id: Points to nothing\./,
   );
   assert.match(
     await told(() => app.system((tx) => tx.Note.update(made.id, { parent_id: uuidv7() }))),
-    /parent_id: points to nothing\./,
+    /Note\.parent_id: Points to nothing\./,
   );
 });

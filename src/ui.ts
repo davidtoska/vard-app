@@ -1,8 +1,9 @@
 // Turns a vard-ui/1 document into screens in React: gen/ui.
 //
 // A screen becomes one file of JSX, made only of the components in ui-react/. That folder is
-// copied as it is to gen/ui/lib. The screens hold what the document says and nothing more: the
-// types of fields and inputs are read from gen/meta.ts while the screen runs.
+// copied as it is to gen/ui/lib, and only the style sheet gets an addition, for the build. The
+// screens hold what the document says and nothing more: the types of fields and inputs are read
+// from gen/meta.ts while the screen runs.
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-ui-format";
 import {
@@ -30,6 +31,43 @@ export class InvalidInterface extends Error {
     );
     this.errors = errors;
   }
+}
+
+/**
+ * A style sheet as it is written in an app. "npm run build" rewrites light-dark(a, b) for older
+ * browsers, unless vite.config.ts says which browsers it builds for, and that file is written once.
+ * It becomes two variables, which the build only gives a value beside a color-scheme that is
+ * written out, and here it is a value of its own. So both are given here, in the file that gen
+ * writes: the two variables, which follow the system of the user, and each pair once more where
+ * the build leaves it as it is, which follows --vui-scheme too.
+ */
+export function builtSafely(css: string): string {
+  if (!css.includes("light-dark(")) return css;
+  // Each rule is followed by its pairs, so that what comes after it still wins over both.
+  const twice = css.replace(/^[^\s@/}][^{}]*\{\n([^}]*)\}\n/gm, (rule, body: string) => {
+    const pairs = body.match(/^ *[\w-]+: [^;]*light-dark\([^;]*;$/gm);
+    if (!pairs) return rule;
+    const selector = rule.slice(0, rule.indexOf("{")).trim();
+    return `${rule}/* Once more, where a build does not rewrite the colours for older browsers. */
+@supports (color: light-dark(#fff, #000)) {
+  ${selector} {
+${pairs.map((line) => `  ${line}`).join("\n")}
+  }
+}
+`;
+  });
+  return `:where(:root) {
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    --lightningcss-light: ;
+    --lightningcss-dark: initial;
+  }
+}
+
+${twice}`;
 }
 
 const js = (value: unknown) => JSON.stringify(value);
@@ -193,6 +231,7 @@ class ScreenWriter {
             // The id is the component's own on its screen: what the user set is remembered by it.
             name: js(id),
             view: js(c.view),
+            title: text(c.title),
             params: values(c.params),
             filters:
               c.filters &&
@@ -216,6 +255,7 @@ class ScreenWriter {
           this.use("Detail"),
           {
             view: js(c.view),
+            title: text(c.title),
             params: values(c.params),
             fields: js(c.fields),
             rows:
@@ -481,16 +521,32 @@ function withoutOption(doc: Doc, service: Doc): string[] {
 
 /**
  * The screens of a document, and the application around them. It checks nothing: `generateUi` does
- * that first. It also writes what version 0.3.0 of the format has and the installed one refuses:
- * `choice_set`, `var`, `errors`, and a name or a label of several parts.
+ * that first.
  */
 export function writeScreens(doc: Doc): Record<string, string> {
   const components = screenComponents(Object.keys(doc.screens));
-  const gen: Record<string, string> = { "gen/ui/app.tsx": appFile(doc, components) };
+  const gen: Record<string, string> = {
+    "gen/ui/app.tsx": appFile(doc, components),
+    "gen/ui/sign-in.tsx": signInFile(doc),
+  };
   for (const [name, screen] of Object.entries<Doc>(doc.screens)) {
     gen[`gen/ui/screens/${name}.tsx`] = screenFile(name, components.get(name)!, screen);
   }
   return gen;
+}
+
+/** gen/ui/sign-in.tsx: the sign-in, with the name and the languages of the interface. */
+function signInFile(ui: Doc): string {
+  return `${HEADER}import { SignIn as Screens, type SignInProps } from "./lib/sign-in.tsx";
+import "./lib/ui.css";
+
+const languages: string[] = ${js(ui.languages)};
+
+/** Shows what is inside to the one who is signed in, and the sign-in to everybody else. */
+export function SignIn<C>(props: Omit<SignInProps<C>, "name" | "languages">) {
+  return <Screens<C> name={${js(ui.interface.name)}} languages={languages} {...props} />;
+}
+`;
 }
 
 /** The files of gen/ui for an interface of a service. Both documents are checked first. */
@@ -504,8 +560,10 @@ export function generateUi(
   const doc = ui as Doc;
   const gen = writeScreens(doc);
   for (const file of readdirSync(LIB).sort()) {
-    const header = file.endsWith(".css") ? CSS_HEADER : HEADER;
-    gen[`gen/ui/lib/${file}`] = header + readFileSync(new URL(file, LIB), "utf8");
+    const text = readFileSync(new URL(file, LIB), "utf8");
+    gen[`gen/ui/lib/${file}`] = file.endsWith(".css")
+      ? CSS_HEADER + builtSafely(text)
+      : HEADER + text;
   }
   // The words of the renderer itself, such as "Save" and "Loading…", are not in the document.
   const own = (doc.languages as string[])

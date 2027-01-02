@@ -366,6 +366,8 @@ export function installDom(): Dom {
   const window: any = {
     document,
     location: {
+      pathname: "/",
+      search: "",
       get hash() {
         return steps[now]!.hash;
       },
@@ -382,8 +384,12 @@ export function installDom(): Dom {
       get state() {
         return steps[now]!.state;
       },
-      replaceState(state: unknown) {
+      // As in a browser: the address may be another one, and nobody is told.
+      replaceState(state: unknown, _title?: string, url?: string) {
         steps[now]!.state = state;
+        if (url === undefined) return;
+        const at = url.indexOf("#");
+        steps[now]!.hash = at < 0 ? "" : url.slice(at);
       },
     },
     navigator: { languages: ["en"] },

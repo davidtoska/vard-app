@@ -8,11 +8,12 @@ export type Service = {
     "task.list": { params: "project_id" | "status"; fields: "id" | "version" | "title" | "status" | "due_on" | "cost" | "assignee.name"; sort: "due_on" | "title"; relations: {} };
   };
   commands: {
-    "task.create": { input: "project_id" | "title" | "due_on"; output: "task_id" };
-    "task.setStatus": { input: "task_id" | "status" | "expected_version"; output: never };
-    "task.setCost": { input: "task_id" | "cost"; output: never };
+    "task.create": { input: "project_id" | "title" | "due_on"; output: "task_id"; errors: never };
+    "task.setStatus": { input: "task_id" | "status" | "expected_version"; output: never; errors: never };
+    "task.setCost": { input: "task_id" | "cost"; output: never; errors: never };
   };
   enums: {
     "TaskStatus": "todo" | "in_progress" | "done";
   };
+  choice_sets: never;
 };

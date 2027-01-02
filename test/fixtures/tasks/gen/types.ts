@@ -11,12 +11,41 @@ export interface FileInfo {
 }
 /** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */
 export type FileDescription = Omit<FileInfo, "id">;
+/** A stored file with its content. A text is `new TextDecoder().decode(file.content)`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: `invoice-12.pdf`. */
+  filename: string;
+  /** The type without parameters: `text/csv`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}
 
 export type Role = "member" | "admin";
 export type ClientName = "web" | "assistant";
 /** The clients a caller signs in through. The others are for callers without credentials. */
 export type SignedInClient = "web" | "assistant";
 export type ActorKind = "user" | "agent";
+/** The application itself, in a command that lists no client. It is no User, and has no role. */
+export interface SystemActor {
+  id: null;
+  role: null;
+  kind: "system";
+}
 export interface Actor {
   /** The id of the caller's User row, or null for an anonymous caller. */
   id: string | null;
@@ -46,6 +75,15 @@ export interface UserWrite {
   name: string;
   email: string;
 }
+/** What a find, a count or a sum can ask of User. */
+export interface UserMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  name?: string | Compare<string>;
+  email?: string | Compare<string>;
+}
 /** A new User: the fields it must have, and the ones that get a default or null. */
 export interface UserValues {
   name: string;
@@ -64,6 +102,16 @@ export interface ProjectRow {
 export interface ProjectWrite {
   name: string;
   private: boolean;
+}
+/** What a find, a count or a sum can ask of Project. */
+export interface ProjectMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  name?: string | Compare<string>;
+  private?: boolean | Among<boolean>;
 }
 /** A new Project: the fields it must have, and the ones that get a default or null. */
 export interface ProjectValues {
@@ -91,6 +139,20 @@ export interface TaskWrite {
   status: TaskStatus;
   due_on: string | null;
   cost: string | null;
+}
+/** What a find, a count or a sum can ask of Task. */
+export interface TaskMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  project_id?: string | Compare<string>;
+  assignee_id?: string | null | Compare<string>;
+  title?: string | Compare<string>;
+  status?: TaskStatus | Among<TaskStatus>;
+  due_on?: string | null | Compare<string>;
+  cost?: string | null | Compare<string>;
 }
 /** A new Task: the fields it must have, and the ones that get a default or null. */
 export interface TaskValues {
@@ -170,39 +232,74 @@ export interface ViewPage<V extends keyof Views> {
 // --- Events and ports -------------------------------------------------------
 
 export interface Events {}
-/** The outside services that commands call. Give them to createApp. */
+/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
+/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};
 
 // --- Commands ---------------------------------------------------------------
 
-/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * `null`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of `not` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * `{ gte: from, lt: to }` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. `null`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** `{ not: null }`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
+}
+/** `{ has: value }`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless `limit` is given. They come in
    * the order of `sort_by` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: `find({ starts_at: { lt: end }, ends_at: { gt: start } })`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -241,8 +338,8 @@ export interface TaskCreateContext {
   target: ProjectRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Project: Reads<ProjectRow, "version">;
-    Task: Reads<TaskRow, "version" | "cost"> & Creates<TaskRow, TaskWrite, "project_id" | "title", "due_on">;
+    Project: Reads<ProjectRow, "version", ProjectMatch>;
+    Task: Reads<TaskRow, "version" | "cost", TaskMatch> & Creates<TaskRow, TaskWrite, "project_id" | "title", "due_on">;
   };
 }
 export type TaskCreateHandler = (
@@ -271,7 +368,7 @@ export interface TaskSetStatusContext {
   target: TaskRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Task: Reads<TaskRow, "version" | "cost"> & Updates<TaskRow, TaskWrite, "status">;
+    Task: Reads<TaskRow, "version" | "cost", TaskMatch> & Updates<TaskRow, TaskWrite, "status">;
   };
 }
 export type TaskSetStatusHandler = (
@@ -298,7 +395,7 @@ export interface TaskSetCostContext {
   target: TaskRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Task: Reads<TaskRow, "version" | "cost"> & Updates<TaskRow, TaskWrite, "cost">;
+    Task: Reads<TaskRow, "version" | "cost", TaskMatch> & Updates<TaskRow, TaskWrite, "cost">;
   };
 }
 export type TaskSetCostHandler = (
@@ -310,11 +407,65 @@ export interface Commands {
   "task.setStatus": { body: TaskSetStatusBody; output: TaskSetStatusOutput; errors: never };
   "task.setCost": { body: TaskSetCostBody; output: TaskSetCostOutput; errors: never };
 }
+/** The commands that list no client. No request can run one: the application does, with `vard.run` and `vard.schedule`. */
+export type SystemCommand = never;
+/** A command that the application runs by itself, every so many minutes or each day at a time. */
+export type Job = {
+  [C in SystemCommand]: {
+    command: C;
+    /** What the job is called in the database and the log. Needed when a command has two jobs. */
+    name?: string;
+  } & ({} extends Commands[C]["body"]
+    ? { input?: Commands[C]["body"] }
+    : { input: Commands[C]["body"] });
+}[SystemCommand] &
+  (
+    | {
+        /** From 1 to 1440, counted from each midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        everyMinutes: number;
+        at?: never;
+      }
+    | {
+        /** The time of day, as "06:00", in the time zone. */
+        at: string;
+        timeZone: string;
+        everyMinutes?: never;
+      }
+  );
 /** The answer of a command: its output is in `data`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}
+/** One thing that `POST /caller` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. `checks` has an answer for each that was asked, in order. `true` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as `max_len`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }
 /** One handler per command. See src/handlers. */
 export interface Handlers {
@@ -354,9 +505,9 @@ export interface FileInputs {}
 export interface FileFields {}
 /** The stored rows of every entity, without policies, for reading. */
 export interface StoredRows {
-  User: Reads<UserRow, "version">;
-  Project: Reads<ProjectRow, "version">;
-  Task: Reads<TaskRow, "version" | "cost">;
+  User: Reads<UserRow, "version", UserMatch>;
+  Project: Reads<ProjectRow, "version", ProjectMatch>;
+  Task: Reads<TaskRow, "version" | "cost", TaskMatch>;
 }
 /** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
 export type SystemRows = {
@@ -399,7 +550,8 @@ export type ErrorCode =
   | "UnsupportedMediaType"
   | "ValidationError"
   | "VersionConflict"
-  | "PayloadTooLarge";
+  | "PayloadTooLarge"
+  | "DatabaseChanged";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

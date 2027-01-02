@@ -4,7 +4,7 @@ From an idea to an application. You describe the service and its screens, and va
 
 The stack is chosen for you. That is the point: the one who needs an app, often an AI, has less to think about, and what is hard is kept out of the way.
 
-> **Status: a first draft.** The formats it builds on are being frozen. The generated apps pass all 133 HTTP tests of vard-format, see [what that covers](#conformance).
+> **Status: a first draft.** The formats it builds on are being frozen. The generated apps pass every HTTP test of vard-format, see [what that covers](#conformance).
 
 ## The principle
 
@@ -42,15 +42,21 @@ Every command of an app is a script in its `package.json`:
 |---|---|
 | `npm run gen` | Checks the service and the screens, and writes everything generated |
 | `npm run check` | Fails when a generated file is not up to date, and runs the types and the tests |
+| `npm run approve` | Shows what nobody has approved yet: who may see or do more than before, and what becomes of stored rows |
 | `npm test`, `npm run test:watch` | Only the tests, once or each time a file changes |
 | `npm run typecheck` | Only the types |
-| `npm run dev` | The server on port 3000 and the screens on port 5173, with a sign-in for development |
+| `npm run dev` | The server on port 3000 and the screens on port 5173, where you choose who to be |
+| `npm run user` | Who can sign in: makes the first administrator, and a new link for a forgotten password |
 | `npm run dev:api`, `npm run dev:web` | The two halves of `dev`, each alone |
 | `npm run build` | Builds the screens to `dist/web`, where the server serves them |
 | `npm start` | The server as it runs for real |
 | `npm run db:reset` | Removes the database for development |
+| `npm run production` | Whether the app is ready for others to use, and what is not |
+| `npm run db:create`, `npm run backup`, `npm run restore` | The database where the app runs: made the first time, backed up while the server runs, and put back |
+| `npm run release`, `npm run migration <name>` | For a service that is in use: what is released, and what the stored rows become when it changes |
+| `npm run db:try`, `npm run db:migrate` | Applies that, on a copy and for real |
 
-The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md).
+The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md). Who can sign in, and how, is in [signing in](docs/signing-in.md). How an app is run where others use it, with its log, limits, backups and Docker image, is in [running an app for real](docs/production.md).
 
 ## The command
 
@@ -61,9 +67,16 @@ vard-app new [folder]     Starts an app in the folder: a small app that runs, an
                           --empty: only the packages and the guide.
 vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
 vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+vard-app approve [folder] Shows what nobody has approved yet: who may see or do more than
+                          before. --by "<name>": a person, who approves it.
 vard-app dev [folder]     Runs the server and the screens for development: a request says
                           itself who it is from. --api: only the server.
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.
+vard-app production [folder]
+                          Whether the app is ready for others. --url <address>: also a server
+                          that runs. --files: the Dockerfile, the CI and the scripts it lacks.
+vard-app release          Says that the service as it is now is the one in use. --check, --from <vard.json>.
+vard-app migration <name> Drafts what the stored rows become after a change that could lose something.
 ```
 
 ## What it builds on
@@ -83,16 +96,16 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 
 | Files | Written | Content |
 |---|---|---|
-| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` (Hono), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
-| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and [the components](docs/components.md) in `lib/`. `web/App.tsx` shows them |
+| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` and `server.ts` (Hono), `ops.ts` (the database where the app runs), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
+| `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, `sign-in.tsx`, and [the components](docs/components.md) in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
-| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
-| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, and `web/dev-sign-in.tsx`: the sign-in for development. Left out with `--no-scaffold` |
+| `src/auth.ts`, `src/main.ts`, `src/config.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | What the server in `gen/server.ts` is given. Left out with `--no-scaffold` |
+| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, behind the sign-in. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
-A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; the Hono router lives in `gen/app.ts`.
+A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; Hono is only in `gen/app.ts` and `gen/server.ts`.
 
 ## Handlers
 
@@ -114,16 +127,31 @@ export const handler: TaskCreateHandler = (ctx) => {
 | | |
 |---|---|
 | `ctx.input`, `ctx.target`, `ctx.actor`, `ctx.now` | Checked input, the row the command is about, the caller, and the time of the request |
+| `ctx.today`, `ctx.dayOf(moment)` | The day of the request, and the day a moment is on, when the service has a `time_zone` |
+| `ctx.options.<set>` | `byKey(key)` and `get(id)` give an option of a choice set, or `null` |
 | `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
+| `ctx.files` | `read` gives the content of a file in the input or on a row the command may read, and `create` stores one that the handler made, for a command that writes a file field |
 | `ctx.emit`, `ctx.fail`, `ctx.ports` | Only the events, errors and ports the command declares |
 
-`find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. The comparisons are `gt`, `gte`, `lt`, `lte`, `ne` and `in`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
+`find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. `count` and `sum` take the same. The comparisons are `gt`, `gte`, `lt`, `lte`, `in` and `not`, as the type of the field allows: an enum has no order, and `not` takes a value, a list or `null`. A stored list is asked for a value in it, with `{ tags: { has: "urgent" } }`. Rows sorted by an enum come in the order its values are declared. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
+
+An error with a `when` in the service is not the handler's work. The service stops with it before the handler runs, and `POST /caller` tells a screen beforehand.
 
 The types stop a handler that writes a field it may not, and the runtime stops it again if the types are cast away. When a command only stores its input, the draft that vard-app writes is already the whole handler.
 
+## Commands that the application runs
+
+A command with `clients: []` can be reached by no request, and the application itself can run it. Its `access` is not asked, the actor is `{ id: null, role: null, kind: "system" }`, and every other check is the same:
+
+| | |
+|---|---|
+| `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer. A command with `idempotency: "none"` refuses a key |
+| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`, which gets `vard` as its second argument in `src/main.ts`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
+| `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }`, and `stop` is done when the job that runs is. In an app it belongs in `background` in `src/main.ts` |
+
 ## React client & hooks
 
-`gen/client.ts` exposes typed methods for views, commands, choice sets (`options`), and file uploads/downloads (`files`), with zero Node.js imports. `gen/react.tsx` builds on it:
+`gen/client.ts` exposes typed methods for views, commands, choice sets (`options`), file uploads/downloads (`files`), and what the caller can use (`caller`), with zero Node.js imports. `gen/react.tsx` builds on it:
 
 - `<VardProvider client={client}>` — shares the client and automatically refetches subscribed views when a command returns them in `invalidates`.
 - `useVardView(name, request)` — loading/error state, cursor pagination (`loadMore`), and automatic invalidation.
@@ -133,7 +161,7 @@ The types stop a handler that writes a field it may not, and the runtime stops i
 
 ## What the browser gets
 
-`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values, choice sets, and which clients may use what. It holds no rule (`visibility`, `access`, invariants, `where`, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
+`gen/meta.ts` is the client edition of the document: the names and types of views and commands, enum values, choice sets, and which clients may use what. It holds no rule (`visibility`, `access`, invariants, `where`, the `when` of an error, `writes`), no events or ports, and no field that no view returns. Everything in a bundle can be read by anyone, so the rules stay on the server. Never import `gen/vard.json` or `gen/app.ts` from `web/`.
 
 ## User interfaces
 
@@ -158,33 +186,35 @@ const page = await web.view("project.list", { sort_by: [{ field: "name", dir: "a
 | | |
 |---|---|
 | `createTestApp({ now, ports, handlers, onEvent, log })` | A clock for the test, the ports a handler calls, a handler to use instead of the one in `src/handlers`, and what the application reports |
-| `t.as(actor)`, `t.as(null)` | Requests as a caller with `id`, `role` and `client`, or without credentials: `view`, `command` (with `{ idempotencyKey }`), `options.list`, `options.create`, `options.update`, `upload` and `download` |
+| `t.as(actor)`, `t.as(null)` | Requests as a caller with `id`, `role` and `client`, or without credentials: `view`, `command` (with `{ idempotencyKey }`), `options.list`, `options.create`, `options.update`, `upload` and `download`. `caller(checks)` asks what the caller can use, and `can(command, input)` whether one command could be run, as a screen does |
 | `t.seed(entity, values)` | Stores a row without policies and without a command |
 | `t.option(set, key)` | Adds an option to a choice set, and gives its id |
 | `t.events()` | The events that commands have emitted, in order |
 
-In a handler, a file is the id that an upload answered with. On a row it is `{ id, filename, content_type, size }`.
+In a handler, a file is the id that an upload answered with. On a row it is `{ id, filename, content_type, size }`, and `ctx.files.read(...)` gives its content. A port gets `files` as its second argument, for the files that its input names.
 
 ## The apps
 
 | App | What it is |
 |---|---|
-| [`test/conformance/staff`](test/conformance/staff), [`casework`](test/conformance/casework) | The two apps of the standard, generated from its documents, with the handlers it describes |
+| [`test/conformance/staff`](test/conformance/staff), [`casework`](test/conformance/casework), [`planner`](test/conformance/planner) | The three apps of the standard, generated from its documents, with the handlers it describes |
 | [`test/fixtures/tasks`](test/fixtures/tasks), [`taskhub`](test/fixtures/taskhub) | Two small services that the tests of the generator use. They are not apps to copy |
 
 The six apps that were here until 1 January 2027 are in the history: `git show 6010b08:examples/`.
 
 ## Conformance
 
-`pnpm conformance` generates nothing, starts both apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. All 133 tests pass.
+`pnpm conformance` generates nothing, starts the three apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. Every test passes.
 
 The tests do not cover everything, and neither does this generator:
 
-- **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside.
-- **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table that exists. A database whose tables differ from the document is refused at startup, with a list of what differs. What to do then is in [changing a service that is in use](docs/changing-a-service.md).
-- **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
-- **Events** are stored with the changes and given to `onEvent` afterwards, again after a restart only when another command runs.
-- **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails.
+- **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside. A handler that is not done within 30 seconds, with the ports it waits for, is rolled back and answered as an `InternalError`: `handlerTimeoutMs` in `createApp` sets another limit. Since the service would wait for itself, `vard.system`, `vard.run`, `vard.schedule` and `vard.call` throw inside a handler or a port: use `ctx.tx`, or do it in `onEvent`. Several processes can have the same database file on one machine. Only one of them writes at a time, and the others wait for it 10 seconds longer than `handlerTimeoutMs`, so give them all the same limit.
+- **Tables follow the service, and never by a guess.** The server makes the changes that cannot lose anything, in one transaction after a backup. Everything else waits for a migration that someone wrote, and is applied with `node gen/migrate.ts`. A database that does not fit is refused at startup, unchanged, with what differs. See [changing a service that is in use](docs/changing-a-service.md).
+- **Signing in** is made for each app: accounts with a password, sessions, invitations, limits on attempts, and the screens for it. `npm run user add ada@example.com role=admin name=Ada` makes the first administrator. `src/auth.ts` only says through which client people sign in, and which roles may invite others. The role is always that of the stored `User`. [docs/signing-in.md](docs/signing-in.md) says how it works, and how to add API keys or an identity provider.
+- **Events** are stored with the changes and given to `onEvent` afterwards, one at a time and in order. When it throws, the event is given again after a second, and then after longer and longer, up to five minutes, and the events after it wait. A command that ends in between is also a reason to try, and does not put off the next attempt. What was not delivered when the server stopped is delivered when it starts. A server that stops lets what runs be finished, and begins nothing new.
+- **An `Idempotency-Key`** is remembered for 30 days, with the answer it got. Older ones are removed when a new one is stored.
+- **Uploads** are read when the caller is known and may use the command. So `authenticate` gets the headers of an upload, and no `body`: it can ask for it with `request.read`. The whole file is then held in memory, up to its `max_bytes`, for each upload that is under way.
+- **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails, also when the time limit ends it.
 - **Only SQLite.** Decimals are compared and sorted by functions written in JavaScript, so an index cannot be used for them.
 
 ## Working here

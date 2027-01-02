@@ -1,5 +1,5 @@
 // Keeps what the tests of this repository use up to date: the services in test/fixtures, and the
-// two apps of the standard. An app of your own is built with the vard-app command.
+// three apps of the standard. An app of your own is built with the vard-app command.
 // With --check it writes nothing, and fails when a generated file is not up to date.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -45,6 +45,6 @@ const folders = (dir: string) =>
 // The services the tests of the generator use: only gen/ and the handlers.
 for (const dir of folders("test/fixtures")) app(dir, false);
 // The apps of the standard come as documents, straight from vard-format.
-for (const name of ["staff", "casework"]) {
+for (const name of ["staff", "casework", "planner"]) {
   run([gen, "generate", join("test/conformance", name, "vard.json"), "--no-scaffold", ...check]);
 }

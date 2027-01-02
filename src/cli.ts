@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 // The vard-app command: from a service and its screens to an application.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { schemaDrift } from "../runtime/schema.ts";
+import { DEPLOY_FILES } from "./deploy.ts";
 import { declared } from "./drafts.ts";
 import {
   type Generated,
@@ -18,6 +28,40 @@ import {
   testPath,
 } from "./generate.ts";
 import { appGuide } from "./guide.ts";
+import {
+  draftMigration,
+  migrationsOf,
+  type Outcome,
+  release,
+  releaseCheck,
+  releaseFrom,
+  waitingFor,
+} from "./migration.ts";
+import { production, usesServer, writeDeployFiles } from "./production.ts";
+import { CSS_TARGET } from "./react.ts";
+import {
+  APPROVE,
+  aboutReview,
+  approvalOf,
+  approvedBy,
+  type Change,
+  DECIDED,
+  type Diff,
+  firstVersion,
+  IN_USE,
+  isKept,
+  KEPT,
+  KEPT_FILE,
+  keepReview,
+  newReview,
+  REVIEW_FILE,
+  ReviewUnreadable,
+  reviewOf,
+  waitingText,
+  wholeService,
+  withService,
+} from "./review.ts";
+import { ROLE_DRAFT } from "./sign-in.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
@@ -29,12 +73,29 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
                             yours, with a guide in AGENTS.md. --empty: without the small app.
   vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
   vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
+  vard-app approve [folder] Shows what nobody has approved yet: who may see or do more than
+                            before. --by "<name>": a person, who approves it.
   vard-app dev [folder]     Runs the app for development: the server, where a request says itself
                             who it is from, and the screens. --api: only the server.
   vard-app reset [folder]   Removes the database for development, data/<service id>.db. It is
                             made again, empty, when the server starts.
 
-  In an app these are scripts of package.json: npm run gen, check, dev and db:reset.
+  vard-app production [folder]
+                            Whether the app is fit for others to use: looks at the code, and
+                            starts the app in production mode on an empty database.
+                            --url <address>: also looks at a server that runs there.
+                            --files: writes the Dockerfile, the CI and the scripts it lacks.
+
+  In an app these are scripts of package.json: npm run gen, check, approve, dev, db:reset
+  and production.
+
+  For a service that is in use, in the folder of the app:
+
+  vard-app release          Says that the service as it is now is the one in use, in
+                            migrations/released.json. --from <vard.json>: an older one is.
+                            --check: fails unless the service is what was released.
+  vard-app migration <name> Drafts what the rows that are stored become after a change that could
+                            lose something or needs a value. Applied with node gen/migrate.ts.
 
   You write service.vard.ts, the handlers in src/handlers, interface.vard-ui.ts and
   web/styles.css. gen writes the rest: vard.json, service.ts, vard-ui.json and gen/, and once
@@ -119,8 +180,30 @@ export function writeApp(out: string, files: Generated): { written: string[]; cr
 }
 
 /**
+ * The code that a handler runs: its own, and that of the files of the app it imports, such as
+ * those in src/lib, without the lines that are comments. Nothing in gen/ is the app's own, and
+ * a type that is imported runs nothing.
+ */
+function codeOf(file: string, gen: string, seen = new Set<string>()): string {
+  if (seen.has(file) || file.startsWith(gen + sep) || !existsSync(file)) return "";
+  if (!statSync(file).isFile()) return "";
+  seen.add(file);
+  const code = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("//"))
+    .join("\n");
+  const imported = code.matchAll(
+    /\b(?:(?:import|export)\s+(?!type\b)(?:[\w*{][^;"']*?\bfrom\s*)?|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g,
+  );
+  return [
+    code,
+    ...[...imported].map(([, path]) => codeOf(resolve(dirname(file), path!), gen, seen)),
+  ].join("\n");
+}
+
+/**
  * Where a handler no longer fits its command: the list at its top, and errors, events and ports
- * that the command declares and the handler never names. The file is not the generator's, so it
+ * that the command declares and neither the handler nor what it imports names. The file is not the generator's, so it
  * is only told.
  */
 export function handlerNotes(out: string, doc: Record<string, any>): string[] {
@@ -141,7 +224,7 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
         `${path}: the list at its top is of ${name} as it was. The command now ${now.join("; ") || "declares nothing"}. Check the handler, and change the list.`,
       );
     }
-    const code = lines.filter((line) => !line.trimStart().startsWith("//")).join("\n");
+    const code = codeOf(join(out, path), join(out, "gen"));
     const unused = (kind: string, names: string[]) => {
       for (const item of names) {
         if (!code.includes(item)) {
@@ -149,11 +232,79 @@ export function handlerNotes(out: string, doc: Record<string, any>): string[] {
         }
       }
     };
-    unused("error", Object.keys(command.errors ?? {}));
+    // The service itself stops with an error that has a condition, before the handler is run.
+    const own = Object.entries<any>(command.errors ?? {}).filter(([, e]) => typeof e === "number");
+    unused(
+      "error",
+      own.map(([code]) => code),
+    );
     unused("event", command.emits ?? []);
     unused("port", command.uses_ports ?? []);
   }
   return notes;
+}
+
+/**
+ * Where the build of the screens would change what web/styles.css says: an app from before
+ * vite.config.ts named its browsers, with pairs of colours and a look that is light or dark always.
+ */
+export function lookNotes(out: string): string[] {
+  const [config, styles] = ["vite.config.ts", "web/styles.css"].map((path) =>
+    existsSync(join(out, path)) ? readFileSync(join(out, path), "utf8") : "",
+  );
+  const code = styles!.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (!config || /\bcssTarget\b/.test(config)) return [];
+  if (!code.includes("light-dark(") || !/(--vui-scheme|color-scheme)\s*:/.test(code)) return [];
+  return [
+    `vite.config.ts builds for browsers without light-dark(), so the pairs of colours in web/styles.css follow the system of the user in the built screens, and not the scheme it sets. Add this to "build" in vite.config.ts: cssTarget: ${CSS_TARGET},`,
+  ];
+}
+
+/**
+ * What src/main.ts must be given when a service has got its first port. It was written before the
+ * port was there, and is not the generator's to change.
+ */
+export function portNotes(out: string, doc: Record<string, any>): string[] {
+  const main = join(out, "src/main.ts");
+  const ports = Object.keys(doc.ports ?? {});
+  if (ports.length === 0 || !existsSync(main)) return [];
+  const code = readFileSync(main, "utf8").replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+  if (/\bports\b/.test(code)) return [];
+  return [
+    `the service has ${ports.length === 1 ? `the port ${ports[0]}` : `the ports ${ports.join(", ")}`}, and src/main.ts does not give the app any. Add this line at its top: import { ports } from "./ports.ts"; and give "ports," to startServer({ ... }) there. What each method does is written in src/ports.ts.`,
+  ];
+}
+
+/** What src/auth.ts lacks, as long as it has the draft of who has which role. */
+export function signInNotes(out: string): string[] {
+  const path = join(out, "src/auth.ts");
+  if (!existsSync(path) || !readFileSync(path, "utf8").includes(ROLE_DRAFT)) return [];
+  return [
+    "Nobody can sign in: src/auth.ts does not say which role a user has. Add role to User in service.vard.ts, an enum with the roles of the service, and remove role from src/auth.ts. Or write it there.",
+  ];
+}
+
+/** What a vite.config.ts that an older vard-app wrote lacks. It belongs to the app: it is told. */
+export function viteNotes(out: string): string[] {
+  const path = join(out, "vite.config.ts");
+  if (!existsSync(path)) return [];
+  const text = readFileSync(path, "utf8");
+  const notes: string[] = [];
+  if (/\bproxy\b/.test(text) && !/\bxfwd: true\b/.test(text)) {
+    notes.push(
+      'vite.config.ts hides from the server where a request comes from. Never open Vite to the network as it is: anyone there could be any user. See "Moving an app from before" in node_modules/vard-app/docs/signing-in.md.',
+    );
+  }
+  return [...notes, ...lookNotes(out)];
+}
+
+/** A server of its own in src/main.ts, as an older vard-app wrote it. It belongs to the app. */
+export function serverNotes(out: string): string[] {
+  const path = join(out, "src/main.ts");
+  if (!existsSync(path) || usesServer(readFileSync(path, "utf8"))) return [];
+  return [
+    'src/main.ts starts a server of its own, without a request log, limits, safe headers or graceful stop. See "An app from before" in node_modules/vard-app/docs/production.md.',
+  ];
 }
 
 /** Test files that are named after a command the document does not have. */
@@ -208,6 +359,8 @@ function generateFrom(run: Run): number {
     console.error(err.message);
     return 1;
   }
+  // The app in a folder has a review. Who generates from the document alone does not take it away.
+  if (run.afterLanguages || existsSync(join(out, KEPT_FILE))) files.gen[KEPT_FILE] = KEPT;
   // A warning is said once: after the languages, only those that are the generator's own.
   const warnings = run.afterLanguages ? files.own : files.warnings;
   if (!run.beforeScreens) for (const warning of warnings) console.error(`warning: ${warning}`);
@@ -226,6 +379,14 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
+    for (const note of [
+      ...portNotes(out, doc),
+      ...signInNotes(out),
+      ...viteNotes(out),
+      ...serverNotes(out),
+    ]) {
+      console.error(`warning: ${note}`);
+    }
   }
   // Screens that were written from an interface are there, and this run did not get one.
   const screensLeft =
@@ -325,74 +486,106 @@ const readJson = (path: string): Record<string, any> | null => {
   }
 };
 
-/**
- * What changed in the service since the document was last written, of the kinds that must not
- * pass without a word: what a person should approve, and what stored rows need.
- */
-async function reportChanges(dir: string, before: Record<string, any>, after: Record<string, any>) {
-  let changes: { level: string; code: string; path: string; message: string }[];
-  try {
-    const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
-    changes = language.diff(before, after);
-  } catch {
-    // The document before is of an older format, or not valid. "vard diff" says why.
-    return;
-  }
-  const said = (level: string) =>
-    changes
-      .filter((c) => c.level === level)
-      .map((c) => `    ${c.code} ${c.path}\n      ${c.message}`);
-  const review = said("review");
-  const data = said("data");
-  if (review.length) {
-    console.error(
-      [
-        "review: someone may see or do more than before. Ask a person to approve this before you go on:",
-        ...review,
-      ].join("\n"),
-    );
-  }
-  if (data.length) {
-    console.error(
-      [
-        "data: rows that are already stored need attention. See docs/changing-a-service.md of vard-app:",
-        ...data,
-      ].join("\n"),
-    );
-  }
+/** The function that compares two services, from the packages of the app when it has them. */
+async function languageDiff(dir: string): Promise<Diff> {
+  const language = await import(pathToFileURL(languageEntry("vard-spec", dir)).href);
+  return language.diff;
 }
 
-/** The database the server of the app uses for development, when it does not fit the document. */
+/**
+ * What waits for a person, and how it is approved. What becomes of stored rows is written in a
+ * migration as soon as a service is released, and then it is the migration that says what is left
+ * to decide: what is released says what rows there can be, whatever was generated since.
+ */
+function sayWaiting(dir: string, waiting: Change[], service: Record<string, any>, check: boolean) {
+  const undecided = waitingFor(dir, service);
+  const some = (level: string) => waiting.filter((change) => change.level === level);
+  const lines = waitingText(some("review"));
+  const data = some("data");
+  if (undecided === null) {
+    lines.push(...waitingText(data));
+    if (data.length) lines.push(`  ${IN_USE}`);
+  } else if (undecided.length === 0) lines.push(...waitingText(data, DECIDED));
+  // A check says it in the end, when it looks at the migrations.
+  else if (!check) lines.push(...undecided);
+  if (waiting.length) {
+    lines.push(
+      `  What waits for a person is said each time, and is kept in ${REVIEW_FILE}, until a person has approved it: ${APPROVE}`,
+    );
+  }
+  if (lines.length) console.error(lines.join("\n"));
+}
+
+/** The database the server of the app uses for development, when the server will not start on it. */
 async function reportDatabase(dir: string, doc: Record<string, any>) {
   const file = resolve(dir, process.env.DATABASE ?? `data/${doc.service?.id}.db`);
   if (!existsSync(file)) return;
   // node:sqlite says that it is experimental, which is nothing to the one who runs gen.
   const emit = process.emitWarning;
   process.emitWarning = () => {};
-  let drift: string[] = [];
   try {
-    const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      drift = schemaDrift(db, doc);
-    } finally {
-      db.close();
-    }
+    const { refusalOf } = await import("../runtime/migrate-cli.ts");
+    const refused = refusalOf(file, doc, migrationsOf(dir));
+    if (refused)
+      console.error(`warning: the server will not start:\n  ${refused.replaceAll("\n", "\n  ")}`);
   } catch {
-    return;
+    // It cannot be read now, for example because it is no database. The server says why.
   } finally {
     process.emitWarning = emit;
   }
-  if (drift.length === 0) return;
-  const path = relative(dir, file).replaceAll("\\", "/");
-  console.error(
-    [
-      `warning: the database ${path} was made from an earlier version of the service, and the server will not start on it:`,
-      ...drift.map((d) => `    ${d}`),
-      `  For development: "npm run db:reset" removes it, and it is made again when the server starts.`,
-      "  With rows to keep: see docs/changing-a-service.md of vard-app.",
-    ].join("\n"),
+}
+
+/**
+ * Writes vard.json from service.vard.ts, or nothing at all: also when the service is valid, and
+ * the generator refuses it, as for an enum with a name that is taken.
+ */
+function buildService(dir: string, document: string): number {
+  const aside = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    const built = join(aside, "vard.json");
+    const { status, stdout } = spawnSync(
+      process.execPath,
+      [languageCli("vard-spec", dir), "build", "service.vard.ts", "--out", built],
+      { cwd: dir, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" },
+    );
+    // What the service itself prints is shown. Where the file is for now is not.
+    process.stdout.write(stdout.replace(/^Wrote .*vard\.json\r?\n/m, ""));
+    if (status !== 0) {
+      console.error(
+        'Nothing was generated. When the message does not say enough, "npx tsc --noEmit" names every place in service.vard.ts that does not fit the language.',
+      );
+      return status ?? 1;
+    }
+    const text = readFileSync(built, "utf8");
+    try {
+      generate(JSON.parse(text));
+    } catch (err) {
+      if (!(err instanceof InvalidDocument || err instanceof NamesTaken)) throw err;
+      console.error(`${err.message}\nNothing was written.`);
+      return 1;
+    }
+    writeFileSync(document, text);
+    console.log("Wrote vard.json");
+    return 0;
+  } finally {
+    rmSync(aside, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Writes vard-ui.json from the screens. When they are wrong, the language says that nothing was
+ * written. It knows of no more than its own file, and the service is written by then.
+ */
+function buildScreens(dir: string, args: string[]): number {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [languageCli("vard-ui-spec", dir), "build", "interface.vard-ui.ts", ...args],
+    { cwd: dir, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8" },
   );
+  process.stderr.write(
+    stderr.replace(/Nothing was written\.(\s*)$/, "Nothing was written of the screens.$1"),
+  );
+  return status ?? 1;
 }
 
 /** Steps 2, 3, 6 and 7 of the workflow for the app in a folder, in that order. */
@@ -415,20 +608,33 @@ async function flow(args: string[], check: boolean): Promise<number> {
       stdio: "inherit",
     }).status ?? 1;
   const document = join(dir, "vard.json");
-  const before = check ? null : readJson(document);
-
-  // Step 2: the service becomes vard.json.
-  let status = run("vard-spec", "build", "service.vard.ts", "--out", "vard.json");
-  if (status !== 0) {
-    if (!check) {
-      console.error(
-        'Nothing was generated. When the message does not say enough, "npx tsc --noEmit" names every place in service.vard.ts that does not fit the language.',
-      );
-    }
-    return status;
+  let review: ReturnType<typeof reviewOf>;
+  try {
+    // The service as it was last generated. vard.json can be of a run that failed.
+    review = reviewOf(dir, readJson(join(dir, "gen/vard.json")) ?? readJson(document));
+  } catch (err) {
+    if (!(err instanceof ReviewUnreadable)) throw err;
+    console.error(err.message);
+    return 2;
   }
+
+  // Step 2: the service becomes vard.json. It is written when it can be generated from.
+  let status = check
+    ? run("vard-spec", "build", "service.vard.ts", "--out", "vard.json")
+    : buildService(dir, document);
+  if (status !== 0) return status;
   const service = readJson(document) ?? {};
-  if (before) await reportChanges(dir, before, service);
+  // What nobody has approved is kept before anything else can fail.
+  review = withService(review, await languageDiff(dir), service);
+  const kept = isKept(dir, review);
+  const about = aboutReview(dir, review);
+  if (about) console.error(about);
+  if (!check) keepReview(dir, review);
+  sayWaiting(dir, review.waiting, service, check);
+  if (check && !kept) {
+    console.error(`not up to date: ${REVIEW_FILE}\nRun "vard-app gen" again.`);
+    return 1;
+  }
   // Step 3: the names of the service, for the client of the browser when it is called web.
   const client = service.clients?.web ? ["--client", "web"] : [];
   status = run("vard-ui-spec", "types", "vard.json", ...client, "--out", "service.ts");
@@ -444,7 +650,7 @@ async function flow(args: string[], check: boolean): Promise<number> {
   // Step 6: the screens become vard-ui.json, checked against the service.
   if (hasScreens) {
     const out = ["--service", "vard.json", "--out", "vard-ui.json"];
-    status = run("vard-ui-spec", "build", "interface.vard-ui.ts", ...out);
+    status = buildScreens(dir, [...out, ...only]);
     if (status !== 0) {
       if (!check) {
         console.error(
@@ -464,7 +670,165 @@ async function flow(args: string[], check: boolean): Promise<number> {
   // Steps 3 and 7: the application, and the screens in gen/ui.
   status = generateFrom({ ...common, ui: hasScreens ? join(dir, "vard-ui.json") : undefined });
   if (status === 0) await reportDatabase(dir, service);
+  if (status === 0 && check && existsSync(join(dir, "migrations"))) status = checkMigrations(dir);
   return status;
+}
+
+/**
+ * A person approves what waits. The tool cannot see who runs it, so it asks for the name: an AI
+ * shows the list, and runs this only when a person has said yes.
+ */
+async function approve(args: string[]): Promise<number> {
+  let by: string | undefined;
+  let rest: string[];
+  try {
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { by: { type: "string" } },
+    });
+    by = parsed.values.by?.trim();
+    rest = parsed.positionals;
+  } catch (err: any) {
+    console.error(`${err.message}\n\n${USAGE}`);
+    return 2;
+  }
+  if (rest.length > 1 || by === "") {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(rest[0] ?? ".");
+  const service = readJson(join(dir, "vard.json"));
+  if (!service?.commands || !existsSync(join(dir, REVIEW_FILE))) {
+    console.error(
+      `There is no ${REVIEW_FILE} with a vard.json in ${dir}. Run "vard-app gen" there first.`,
+    );
+    return 2;
+  }
+  // Never approve another service than the one that is written.
+  const upToDate = spawnSync(
+    process.execPath,
+    [languageCli("vard-spec", dir), "build", "service.vard.ts", "--out", "vard.json", "--check"],
+    { cwd: dir, stdio: "ignore" },
+  );
+  if (upToDate.status !== 0) {
+    console.error(
+      'service.vard.ts has changed since vard.json was written. Run "vard-app gen" first, and read what it says.',
+    );
+    return 1;
+  }
+  const diff = await languageDiff(dir);
+  let review: ReturnType<typeof reviewOf>;
+  try {
+    review = withService(reviewOf(dir, null), diff, service);
+  } catch (err) {
+    if (!(err instanceof ReviewUnreadable)) throw err;
+    console.error(err.message);
+    return 2;
+  }
+  const { waiting } = review;
+  if (review.approved && waiting.length === 0) {
+    console.log("Nothing waits for approval.");
+    return 0;
+  }
+  const list = waitingText(waiting);
+  // The name is stored for the whole service. When nobody has approved it, all of it is shown.
+  if (!review.approved) {
+    if (list.length) list.push("");
+    list.push(
+      ...(review.service === null
+        ? [
+            "The first version of the service. Everything in it is new:",
+            ...firstVersion(diff, service),
+          ]
+        : ["No person has approved this service by name yet, so this is all of it."]),
+      "",
+      ...wholeService(diff, service),
+    );
+  }
+  const about = aboutReview(dir, review);
+  console.log([...(about ? [about] : []), ...list].join("\n"));
+  if (by === undefined) {
+    console.log(`\nNothing was approved. When a person has read this and says yes: ${APPROVE}`);
+    return 1;
+  }
+  keepReview(dir, approvedBy(service, by));
+  console.log(`\nApproved by ${by}. ${REVIEW_FILE} says so: keep it with the code.`);
+  return 0;
+}
+
+/** The files in migrations/, checked by the app itself: it is the app that applies them. */
+function checkMigrations(dir: string): number {
+  return (
+    spawnSync(process.execPath, [join(dir, "gen/migrate.ts"), "--check"], {
+      cwd: dir,
+      stdio: "inherit",
+    }).status ?? 1
+  );
+}
+
+/** Shows what a command says, and gives its exit code. */
+function say({ code, lines }: Outcome): number {
+  for (const line of lines) (code === 0 ? console.log : console.error)(line);
+  return code;
+}
+
+/** The service of the app in this folder, when what is generated from it is up to date. */
+function currentService(dir: string): Record<string, any> | null {
+  const args = ["build", "service.vard.ts", "--out", "vard.json", "--check"];
+  const built =
+    existsSync(join(dir, "service.vard.ts")) &&
+    spawnSync(process.execPath, [languageCli("vard-spec", dir), ...args], { cwd: dir }).status ===
+      0;
+  const doc = readJson(join(dir, "vard.json"));
+  const made = readJson(join(dir, "gen/vard.json"));
+  const same = doc && made && JSON.stringify(doc) === JSON.stringify(made);
+  if (built && same && existsSync(join(dir, "gen/migrate.ts"))) return doc;
+  console.error(`What is generated in ${dir} is not up to date. Run "npm run gen" first.`);
+  return null;
+}
+
+function releaseApp(args: string[]): number {
+  let values: { from?: string; check?: boolean };
+  try {
+    const options = { from: { type: "string" }, check: { type: "boolean" } } as const;
+    values = parseArgs({ args, options }).values;
+  } catch {
+    console.error(USAGE);
+    return 2;
+  }
+  if (values.from !== undefined && values.check) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = process.cwd();
+  if (values.from !== undefined) return say(releaseFrom(dir, resolve(values.from)));
+  const doc = currentService(dir);
+  if (!doc) return 1;
+  if (values.check) return say(releaseCheck(dir, doc));
+  const status = checkMigrations(dir) || say(release(dir, doc));
+  if (status !== 0) return status;
+  // It is written all the same: what is in use is in use. "vard-app production" refuses it.
+  try {
+    const approval = approvalOf(dir);
+    if (!approval?.approved || approval.waiting.length) {
+      // Not "npm run approve": an older app does not have that script.
+      console.log("A person has not approved all of it yet: npx vard-app approve");
+    }
+  } catch (err) {
+    if (!(err instanceof ReviewUnreadable)) throw err;
+    console.error(err.message);
+  }
+  return 0;
+}
+
+function migrationOf(args: string[]): number {
+  if (args.length !== 1 || args[0]!.startsWith("-")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const doc = currentService(process.cwd());
+  return doc ? say(draftMigration(process.cwd(), doc, args[0]!)) : 1;
 }
 
 /** What a package.json lacks of the scripts, the packages and the settings an app starts with. */
@@ -501,7 +865,9 @@ function newApp(args: string[]): number {
   }
   const files: Record<string, string> = {
     ...startFiles(name, "0.1.0"),
+    ...DEPLOY_FILES,
     "AGENTS.md": appGuide(name),
+    [REVIEW_FILE]: newReview(),
     ...(empty ? {} : templateFiles(basename(dir))),
   };
   // A package.json that is there, as after "npm init", keeps what it has and gets what it lacks.
@@ -561,8 +927,8 @@ async function init(args: string[]): Promise<number> {
 }
 
 /**
- * The app for development: the server with the switch for development on, as src/auth.ts
- * describes it, and the screens with Vite when the app has screens. The same on every system: a
+ * The app for development: the server with the sign-in for development on, where a
+ * request from this machine says itself who it is from, and the screens with Vite when the app has screens. The same on every system: a
  * script cannot set a variable before its command on Windows.
  */
 function dev(args: string[]): number | Promise<number> {
@@ -606,8 +972,67 @@ function dev(args: string[]): number | Promise<number> {
   });
 }
 
+/** Why a database must not be removed by a command, or null. */
+async function keepsDatabase(file: string): Promise<string | null> {
+  const name = `data/${basename(file)}`;
+  const byHand = `To remove it anyway, take a backup, and delete the file by hand.`;
+  if (process.env.NODE_ENV === "production") {
+    return 'NODE_ENV is production, and "db:reset" is only for development.';
+  }
+  if (!existsSync(file) || statSync(file).size === 0) return null;
+  // node:sqlite says that it is experimental, which is nothing to the one who runs this.
+  const emit = process.emitWarning;
+  process.emitWarning = () => {};
+  try {
+    const { openToRead } = await import("../runtime/backup.ts");
+    const { productionSince } = await import("../runtime/schema.ts");
+    const db = openToRead(file);
+    try {
+      const since = productionSince(db);
+      if (since === null) return null;
+      return `${name} has been used in production since ${since.slice(0, 10)}. "db:reset" never removes such a database. ${byHand}`;
+    } finally {
+      db.close();
+    }
+  } catch (err: any) {
+    return `${name} cannot be read as a database (${err.message}), so it is not known what it is. ${byHand}`;
+  } finally {
+    process.emitWarning = emit;
+  }
+}
+
+/** Whether the app is ready for others to use. */
+async function productionOf(args: string[]): Promise<number> {
+  let values: { files?: boolean; url?: string };
+  let positionals: string[];
+  try {
+    const options = { files: { type: "boolean" }, url: { type: "string" } } as const;
+    ({ values, positionals } = parseArgs({ args, options, allowPositionals: true }));
+  } catch {
+    console.error(USAGE);
+    return 2;
+  }
+  if (positionals.length > 1 || (values.files && values.url !== undefined)) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(positionals[0] ?? ".");
+  const doc = readJson(join(dir, "gen/vard.json"));
+  if (!doc || !existsSync(join(dir, "gen/ops.ts"))) {
+    console.error(
+      `What is generated in ${dir} is not of this version. Run "npm run gen" there first.`,
+    );
+    return 2;
+  }
+  if (!values.files) return production(dir, doc, values.url);
+  const done = writeDeployFiles(dir);
+  for (const line of done) console.log(`  ${line}`);
+  if (!done.length) console.log("The app has all of them. Nothing was written.");
+  return 0;
+}
+
 /** Removes the database for development, and only that one: never one that DATABASE names. */
-function reset(args: string[]): number {
+async function reset(args: string[]): Promise<number> {
   if (args.length > 1 || args[0]?.startsWith("-")) {
     console.error(USAGE);
     return 2;
@@ -621,6 +1046,11 @@ function reset(args: string[]): number {
     return 2;
   }
   const file = join(dir, "data", `${id}.db`);
+  const why = await keepsDatabase(file);
+  if (why !== null) {
+    console.error(`${why} Nothing was removed.`);
+    return 1;
+  }
   const found = [file, `${file}-wal`, `${file}-shm`].filter((path) => existsSync(path));
   try {
     for (const path of found) rmSync(path);
@@ -633,6 +1063,14 @@ function reset(args: string[]): number {
       ? `Removed data/${id}.db. It is made again, empty, when the server starts.`
       : `There is no data/${id}.db to remove.`,
   );
+  // The file can also have been the database in use, and these are then the only way back.
+  const backups = existsSync(join(dir, "data"))
+    ? readdirSync(join(dir, "data")).filter((name) => name.startsWith(`${id}.db.before-`))
+    : [];
+  if (backups.length) {
+    console.log("Backups of it were left. They have the rows that were in it:");
+    for (const name of backups) console.log(`  data/${name}`);
+  }
   return 0;
 }
 
@@ -642,8 +1080,12 @@ export async function main(args: string[]): Promise<number> {
   if (command === "new") return newApp(rest);
   if (command === "gen") return flow(rest, false);
   if (command === "check") return flow(rest, true);
+  if (command === "approve") return approve(rest);
   if (command === "dev") return dev(rest);
   if (command === "reset") return reset(rest);
+  if (command === "production") return productionOf(rest);
+  if (command === "release") return releaseApp(rest);
+  if (command === "migration") return migrationOf(rest);
   if (command === "generate") return generateApp(rest);
   const help = command === undefined || command === "--help" || command === "-h";
   (help ? console.log : console.error)(USAGE);

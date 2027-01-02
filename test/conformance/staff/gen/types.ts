@@ -11,12 +11,41 @@ export interface FileInfo {
 }
 /** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */
 export type FileDescription = Omit<FileInfo, "id">;
+/** A stored file with its content. A text is `new TextDecoder().decode(file.content)`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: `invoice-12.pdf`. */
+  filename: string;
+  /** The type without parameters: `text/csv`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}
 
 export type Role = "employee" | "hr";
 export type ClientName = "web" | "assistant";
 /** The clients a caller signs in through. The others are for callers without credentials. */
 export type SignedInClient = "web" | "assistant";
 export type ActorKind = "user" | "agent";
+/** The application itself, in a command that lists no client. It is no User, and has no role. */
+export interface SystemActor {
+  id: null;
+  role: null;
+  kind: "system";
+}
 export interface Actor {
   /** The id of the caller's User row, or null for an anonymous caller. */
   id: string | null;
@@ -45,6 +74,15 @@ export interface UserWrite {
   email: string;
   name: string;
 }
+/** What a find, a count or a sum can ask of User. */
+export interface UserMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  email?: string | Compare<string>;
+  name?: string | Compare<string>;
+}
 /** A new User: the fields it must have, and the ones that get a default or null. */
 export interface UserValues {
   email: string;
@@ -64,6 +102,16 @@ export interface DepartmentWrite {
   name: string;
   code: string;
   manager_id: string | null;
+}
+/** What a find, a count or a sum can ask of Department. */
+export interface DepartmentMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  name?: string | Compare<string>;
+  code?: string | Compare<string>;
+  manager_id?: string | null | Compare<string>;
 }
 /** A new Department: the fields it must have, and the ones that get a default or null. */
 export interface DepartmentValues {
@@ -102,6 +150,24 @@ export interface EmployeeWrite {
   confidential: boolean;
   national_id: string | null;
 }
+/** What a find, a count or a sum can ask of Employee. */
+export interface EmployeeMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  user_id?: string | Compare<string>;
+  department_id?: string | Compare<string>;
+  name?: string | Compare<string>;
+  title?: string | null | Compare<string>;
+  phone?: string | null | Compare<string>;
+  salary?: string | Compare<string>;
+  hired_on?: string | Compare<string>;
+  active?: boolean | Among<boolean>;
+  confidential?: boolean | Among<boolean>;
+  national_id?: string | null | Compare<string>;
+}
 /** A new Employee: the fields it must have, and the ones that get a default or null. */
 export interface EmployeeValues {
   user_id: string;
@@ -129,6 +195,16 @@ export interface PayslipWrite {
   employee_id: string;
   period: string;
   amount: string;
+}
+/** What a find, a count or a sum can ask of Payslip. */
+export interface PayslipMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  employee_id?: string | Compare<string>;
+  period?: string | Compare<string>;
+  amount?: string | Compare<string>;
 }
 /** A new Payslip: the fields it must have, and the ones that get a default or null. */
 export interface PayslipValues {
@@ -254,39 +330,74 @@ export interface Events {
     salary: string;
   };
 }
-/** The outside services that commands call. Give them to createApp. */
+/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
+/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};
 
 // --- Commands ---------------------------------------------------------------
 
-/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * `null`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of `not` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * `{ gte: from, lt: to }` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. `null`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** `{ not: null }`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
+}
+/** `{ has: value }`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless `limit` is given. They come in
    * the order of `sort_by` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: `find({ starts_at: { lt: end }, ends_at: { gt: start } })`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -325,7 +436,7 @@ export interface EmployeeUpdateProfileContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "phone">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "phone">;
   };
 }
 export type EmployeeUpdateProfileHandler = (
@@ -355,7 +466,7 @@ export interface EmployeeChangeSalaryContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "salary">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "salary">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
@@ -393,7 +504,7 @@ export interface EmployeeHireContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Creates<EmployeeRow, EmployeeWrite, "user_id" | "department_id" | "name" | "salary" | "hired_on", "title">;
   };
   /**
      * Stops the command: it throws, and nothing is stored. `detail` is the text the user reads.
@@ -425,7 +536,7 @@ export interface DepartmentRenameContext {
   target: DepartmentRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Department: Reads<DepartmentRow, "version"> & Updates<DepartmentRow, DepartmentWrite, "name">;
+    Department: Reads<DepartmentRow, "version", DepartmentMatch> & Updates<DepartmentRow, DepartmentWrite, "name">;
   };
 }
 export type DepartmentRenameHandler = (
@@ -451,7 +562,7 @@ export interface ProbeOverreachContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeOverreachHandler = (
@@ -477,7 +588,7 @@ export interface ProbeCreateOutsideWritesContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeCreateOutsideWritesHandler = (
@@ -505,7 +616,7 @@ export interface ProbeSetTitleContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeSetTitleHandler = (
@@ -530,7 +641,7 @@ export interface ProbeFailAfterWriteContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
@@ -562,12 +673,40 @@ export interface ProbeUndeclaredErrorContext {
   target: EmployeeRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Employee: Reads<EmployeeRow, "version" | "salary"> & Updates<EmployeeRow, EmployeeWrite, "title">;
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
   };
 }
 export type ProbeUndeclaredErrorHandler = (
   ctx: ProbeUndeclaredErrorContext,
 ) => ProbeUndeclaredErrorOutput | Promise<ProbeUndeclaredErrorOutput> | void | Promise<void>;
+
+/** The handler emits an event with a payload that does not fit the event. */
+export interface ProbeWrongPayloadInput {
+  employee_id: string;
+}
+/** What a client sends to probe.wrongPayload. */
+export interface ProbeWrongPayloadBody {
+  employee_id: string;
+}
+export interface ProbeWrongPayloadOutput {}
+export interface ProbeWrongPayloadContext {
+  actor: SignedInActor;
+  client: ClientName;
+  /** The time of the request. Use this, and not the clock. */
+  now: string;
+  input: ProbeWrongPayloadInput;
+  /** The Employee that employee_id points to. Access is already checked. */
+  target: EmployeeRow;
+  /** The stored rows, without policies. Only what the command declares is here. */
+  tx: {
+    Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch> & Updates<EmployeeRow, EmployeeWrite, "title">;
+  };
+  /** Stored with the changes, and delivered after them. */
+  emit<E extends "SalaryChanged">(event: E, payload: Events[E]): void;
+}
+export type ProbeWrongPayloadHandler = (
+  ctx: ProbeWrongPayloadContext,
+) => ProbeWrongPayloadOutput | Promise<ProbeWrongPayloadOutput> | void | Promise<void>;
 
 /** Gives the values back in canonical form. */
 export interface ProbeValuesInput {
@@ -637,13 +776,68 @@ export interface Commands {
   "probe.setTitle": { body: ProbeSetTitleBody; output: ProbeSetTitleOutput; errors: never };
   "probe.failAfterWrite": { body: ProbeFailAfterWriteBody; output: ProbeFailAfterWriteOutput; errors: "Stopped" };
   "probe.undeclaredError": { body: ProbeUndeclaredErrorBody; output: ProbeUndeclaredErrorOutput; errors: never };
+  "probe.wrongPayload": { body: ProbeWrongPayloadBody; output: ProbeWrongPayloadOutput; errors: never };
   "probe.values": { body: ProbeValuesBody; output: ProbeValuesOutput; errors: never };
 }
+/** The commands that list no client. No request can run one: the application does, with `vard.run` and `vard.schedule`. */
+export type SystemCommand = never;
+/** A command that the application runs by itself, every so many minutes or each day at a time. */
+export type Job = {
+  [C in SystemCommand]: {
+    command: C;
+    /** What the job is called in the database and the log. Needed when a command has two jobs. */
+    name?: string;
+  } & ({} extends Commands[C]["body"]
+    ? { input?: Commands[C]["body"] }
+    : { input: Commands[C]["body"] });
+}[SystemCommand] &
+  (
+    | {
+        /** From 1 to 1440, counted from each midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        everyMinutes: number;
+        at?: never;
+      }
+    | {
+        /** The time of day, as "06:00", in the time zone. */
+        at: string;
+        timeZone: string;
+        everyMinutes?: never;
+      }
+  );
 /** The answer of a command: its output is in `data`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}
+/** One thing that `POST /caller` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. `checks` has an answer for each that was asked, in order. `true` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as `max_len`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }
 /** One handler per command. See src/handlers. */
 export interface Handlers {
@@ -656,6 +850,7 @@ export interface Handlers {
   "probe.setTitle": ProbeSetTitleHandler;
   "probe.failAfterWrite": ProbeFailAfterWriteHandler;
   "probe.undeclaredError": ProbeUndeclaredErrorHandler;
+  "probe.wrongPayload": ProbeWrongPayloadHandler;
   "probe.values": ProbeValuesHandler;
 }
 export type ChoiceSetName = never;
@@ -690,10 +885,10 @@ export interface FileInputs {}
 export interface FileFields {}
 /** The stored rows of every entity, without policies, for reading. */
 export interface StoredRows {
-  User: Reads<UserRow, "version">;
-  Department: Reads<DepartmentRow, "version">;
-  Employee: Reads<EmployeeRow, "version" | "salary">;
-  Payslip: Reads<PayslipRow, "version" | "amount">;
+  User: Reads<UserRow, "version", UserMatch>;
+  Department: Reads<DepartmentRow, "version", DepartmentMatch>;
+  Employee: Reads<EmployeeRow, "version" | "salary", EmployeeMatch>;
+  Payslip: Reads<PayslipRow, "version" | "amount", PayslipMatch>;
 }
 /** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
 export type SystemRows = {
@@ -737,6 +932,7 @@ export type ErrorCode =
   | "ValidationError"
   | "VersionConflict"
   | "PayloadTooLarge"
+  | "DatabaseChanged"
   | "HiredTooEarly"
   | "Stopped";
 export type ViewName = keyof Views;

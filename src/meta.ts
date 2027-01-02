@@ -2,8 +2,16 @@
 //
 // The file is bundled into the browser, so it is read by anyone. It therefore holds names and
 // types, and never a rule: no visibility, access, invariants, writes, reads, events or ports, no
-// `where` of a view, and no field that a view does not return. An interface is built on this.
-import { CHOICE_FIELDS, commandInput, entityFields, entityRelations } from "vard-format";
+// `where` of a view, no `when` of an error, and no field that a view does not return. An interface is built on this.
+import {
+  CHOICE_FIELDS,
+  commandInput,
+  entityFields,
+  entityRelations,
+  totalFields,
+} from "vard-format";
+
+import { errorStatus } from "../runtime/util.ts";
 
 type Doc = Record<string, any>;
 
@@ -38,11 +46,18 @@ function shape(doc: Doc, entity: string, node: any): Record<string, unknown> {
   // A field with a rule of its own may be missing from a row. The rule itself stays on the server.
   const guarded = (name: string) =>
     Object.hasOwn(doc.entities[entity].visibility.fields ?? {}, name) ? { guarded: true } : {};
+  const totals = Object.entries<any>(totalFields(doc, entity, node)).map(([name, def]) => {
+    const { op, field: summed } = node.totals[name];
+    return [name, field(def, { total: op, ...(op === "sum" ? guarded(summed) : {}) })];
+  });
   const out: Record<string, unknown> = {
-    fields: Object.fromEntries(
-      (node.fields as string[]).map((name) => [name, field(defs[name], guarded(name))]),
-    ),
+    fields: Object.fromEntries([
+      ...(node.fields as string[]).map((name) => [name, field(defs[name], guarded(name))]),
+      ...totals,
+    ]),
   };
+  // All rows together are one item, and in an include one object and not a list.
+  if (node.totals && node.fields.length === 0) out.single = true;
   const include: Record<string, unknown> = {};
   for (const [name, inner] of Object.entries<any>(node.include ?? {})) {
     const relation = relations[name];
@@ -95,7 +110,10 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
       clients: command.clients,
       input: fields(commandInput(doc, name) as Record<string, any>),
       output: fields(command.output),
-      errors: command.errors ?? {},
+      // Only the status. When an error applies is a rule, and may read what the user may not.
+      errors: Object.fromEntries(
+        Object.entries<any>(command.errors ?? {}).map(([code, e]) => [code, errorStatus(e)]),
+      ),
       idempotency: command.idempotency,
       target: command.target
         ? defined({
@@ -134,7 +152,21 @@ export function clientMeta(doc: Doc): Record<string, unknown> {
 }
 
 export function metaFile(doc: Doc, header: string): string {
-  return `${header}/** What a value looks like. \`guarded\`: the field may be missing from a row. */
+  const meta = JSON.stringify(clientMeta(doc), null, 2);
+  // TypeScript takes what is called `constructor` or `toString` for the function that every object
+  // has by that name, and then the type of what is in it is lost. So those names are written out for
+  // a service that has one.
+  const special = Object.getOwnPropertyNames(Object.prototype).some((name) =>
+    meta.includes(`"${name}":`),
+  );
+  const named = (type: string) => `${special ? "Named<" : "Record<string, "}${type}>`;
+  const types = special
+    ? `/** By name. Every object has functions such as \`constructor\`, and something here is called as one of them. */
+type Named<T> = Record<string, T> & { [K in keyof Object]?: T | Function };
+
+`
+    : "";
+  return `${header}${types}/** What a value looks like. \`guarded\`: the field may be missing from a row. */
 export interface MetaField {
   type: string;
   nullable?: boolean;
@@ -147,6 +179,7 @@ export interface MetaField {
     max_len?: number;
     min?: number | string;
     max?: number | string;
+    max_items?: number;
     pattern?: string;
   };
   choice_set?: string;
@@ -154,14 +187,18 @@ export interface MetaField {
   file?: { accept: string[]; max_bytes: number };
   description?: string;
   guarded?: boolean;
+  /** The field is a total of the rows behind it, and not a field of the entity. */
+  total?: "count" | "sum";
 }
 
 export interface MetaInclude {
   kind: "one" | "many" | "choice";
   entity?: string;
   choice_set?: string;
-  fields: Record<string, MetaField>;
-  include?: Record<string, MetaInclude>;
+  fields: ${named("MetaField")};
+  include?: ${named("MetaInclude")};
+  /** The totals of all its rows together: one object, which is always there, and not a list. */
+  single?: boolean;
 }
 
 export interface MetaView {
@@ -169,9 +206,11 @@ export interface MetaView {
   clients: string[];
   /** The entity of the rows. Files are fetched from /files/{entity}/{id}/{field}. */
   entity: string;
-  params: Record<string, MetaField>;
-  fields: Record<string, MetaField>;
-  include?: Record<string, MetaInclude>;
+  params: ${named("MetaField")};
+  fields: ${named("MetaField")};
+  include?: ${named("MetaInclude")};
+  /** The view gives the totals of all its rows together: always one item. */
+  single?: boolean;
   sort_by: string[];
   count: boolean;
   default_limit?: number;
@@ -181,8 +220,8 @@ export interface MetaView {
 export interface MetaCommand {
   description?: string;
   clients: string[];
-  input: Record<string, MetaField>;
-  output: Record<string, MetaField>;
+  input: ${named("MetaField")};
+  output: ${named("MetaField")};
   /** The command's own error codes, and their HTTP status. */
   errors: Record<string, number>;
   idempotency?: string;
@@ -191,19 +230,25 @@ export interface MetaCommand {
 
 export interface ServiceMeta {
   format: string;
-  service: { id: string; name: string; version: string; description?: string };
-  clients: Record<string, { label: string; auth: string; actor_kind: string }>;
+  service: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+    time_zone?: string;
+  };
+  clients: ${named("{ label: string; auth: string; actor_kind: string }")};
   roles: string[];
-  types: Record<string, { values: string[]; description?: string }>;
-  choice_sets: Record<string, { clients: string[]; description?: string }>;
-  views: Record<string, MetaView>;
-  commands: Record<string, MetaCommand>;
+  types: ${named("{ values: string[]; description?: string }")};
+  choice_sets: ${named("{ clients: string[]; description?: string }")};
+  views: ${named("MetaView")};
+  commands: ${named("MetaCommand")};
 }
 
 /**
  * The client edition of vard.json: names and types of views and commands. It is safe to send to a
  * browser. It holds no rule about who may read or change what, and no field that no view returns.
  */
-export const serviceMeta: ServiceMeta = ${JSON.stringify(clientMeta(doc), null, 2)};
+export const serviceMeta: ServiceMeta = ${meta};
 `;
 }

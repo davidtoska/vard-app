@@ -7,38 +7,104 @@ import { handlers } from "./handlers.ts";
 import {
   type App as RuntimeApp,
   type AppOptions,
+  bodyReader,
   createApp as createRuntimeApp,
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
+import type { Auth, SignIn } from "./runtime/auth.ts";
+import { readMigrations } from "./runtime/changes.ts";
+import { requestContext } from "./runtime/log.ts";
+import { refuseRestoring, useWal } from "./runtime/schema.ts";
+import type { Schedule } from "./runtime/system.ts";
+import type {
+  Commands,
+  Handlers,
+  Job,
+  MakesFiles,
+  PortCalls,
+  Ports,
+  ReadsFiles,
+  Role,
+  SignedInClient,
+  StoredRows,
+  SystemCommand,
+  SystemRows,
+} from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
+/** Thrown by `createApp` when the database does not fit the service. Its message says what to do. */
+export { DatabaseRefused } from "./runtime/migrate.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
+export type { Schedule } from "./runtime/system.ts";
 
-export interface App extends Omit<RuntimeApp, "system"> {
+export interface App
+  extends Omit<RuntimeApp, "system" | "run" | "ports" | "schedule" | "answerAuth"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
-  /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
+  /**
+   * Web Standard fetch handler for @hono/node-server and tests. Give it `c.env` too: sign-in
+   * counts attempts by the address of the caller, which is found there.
+   */
   fetch: Hono["fetch"];
+  /**
+   * What the application can do with sign-in: make a link, and open a session for somebody that an
+   * external identity provider has signed in. Null when `authenticate` is a function of your own.
+   */
+  auth: Auth | null;
   /**
    * Reads and writes stored rows as the application itself: without a caller, without policies
    * and outside a command. It is for what no command can do, such as making the first user when
    * the service is set up: `await app.system((tx) => tx.User.create({ ... }))`. Everything it
    * writes is stored together, or not at all when the work throws. The work must not be async.
    * Never give it something a request has sent without checking it first: nothing here does.
+   * `files` reads the content of stored files, and makes new ones.
    */
-  system<T>(work: (tx: SystemRows) => T): Promise<T>;
+  system<T>(work: (tx: SystemRows, files: ReadsFiles & MakesFiles) => T): Promise<T>;
+  /**
+   * Runs a command as the application itself, and gives its output. Only a command with
+   * `clients: []` can be run so: no request can reach it, and its `access` is never asked. It throws
+   * a `Problem` with a `code` when the command is refused. With a `key`, a second call with the
+   * same key and input does nothing, and gives the first answer: a command with
+   * `idempotency: "none"` refuses one.
+   */
+  run<C extends SystemCommand>(
+    command: C,
+    ...args: {} extends Commands[C]["body"]
+      ? [input?: Commands[C]["body"], options?: { key?: string }]
+      : [input: Commands[C]["body"], options?: { key?: string }]
+  ): Promise<Commands[C]["output"]>;
+  /**
+   * The ports, for `onEvent`: `await vard.ports.Mail.send({ ... })`. No command waits for them
+   * here, so a slow one keeps nobody waiting. Store what it answers with `vard.run`.
+   * A method that takes a file is called when no command is running: the file is read first.
+   */
+  ports: PortCalls;
+  /**
+   * Runs commands with `clients: []` at their times. Call it once, when the server starts. A time
+   * is done once, also when several processes have the same database, and one that was missed while
+   * no server ran is done when one starts. A command that fails is tried again.
+   */
+  schedule(jobs: Job[]): Schedule;
 }
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
 
+/** What is in migrations/: which changes of stored rows this version of the app knows. */
+export const migrations = readMigrations(new URL("../", import.meta.url), "0.1.2");
+
 /** Opens a database file, and makes it if it is not there. `:memory:` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+  if (path === ":memory:") return new DatabaseSync(path);
+  refuseRestoring(path);
+  mkdirSync(dirname(path), { recursive: true });
+  // How long SQLite waits for another process, in milliseconds. It answers with an error at once
+  // when nothing is said. The runtime waits longer, and without stopping this process.
+  const db = new DatabaseSync(path, { timeout: 5000 });
+  useWal(db, 10_000);
+  // What a command has answered is on the disk, also when the power goes the moment after.
+  db.exec("PRAGMA synchronous = FULL;");
   return db;
 }
 
@@ -60,11 +126,23 @@ export type Authenticate = (
   read: <T>(work: (tx: StoredRows) => T) => Promise<T>,
 ) => Credentials | null | Promise<Credentials | null>;
 
-export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate"> {
-  authenticate: Authenticate;
+export interface Options
+  extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate" | "migrations"> {
+  /** Made by `defineSignIn` in gen/auth.ts, or a function of your own. */
+  authenticate: Authenticate | SignIn;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
   ports?: Ports;
+}
+
+/** What @hono/node-server gives with a request: the connection it came on. */
+interface NodeEnv {
+  incoming?: { socket?: { remoteAddress?: string } };
+  /**
+   * The address that startServer has found for the caller, from a proxy that it knows, or null
+   * when it is not known. What the request itself says about it is then not looked at.
+   */
+  caller?: string | null;
 }
 
 function problemResponse(status: number, code: string, detail: string): globalThis.Response {
@@ -93,103 +171,87 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
-async function readBounded(
-  stream: ReadableStream<Uint8Array> | null,
-  limit: number,
-): Promise<{ body: Uint8Array; truncated: boolean }> {
-  if (!stream) return { body: new Uint8Array(), truncated: false };
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (truncated) continue;
-    size += value.byteLength;
-    if (size > limit) {
-      truncated = true;
-      await reader.cancel().catch(() => {});
-      break;
-    }
-    chunks.push(value);
-  }
-  if (truncated) return { body: new Uint8Array(), truncated: true };
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body, truncated: false };
-}
-
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
     ...options,
     doc,
+    migrations,
     handlers: { ...handlers, ...options.handlers } as never,
     ports: options.ports as never,
   });
   const prefix = (options.prefix ?? "").replace(/\/$/, "");
 
-  const dispatch = async (raw: globalThis.Request): Promise<globalThis.Response> => {
+  const dispatch = async (raw: globalThis.Request, env: unknown): Promise<globalThis.Response> => {
     const method = raw.method;
     const pathname = new URL(raw.url).pathname;
-    if (prefix && !pathname.startsWith(`${prefix}/`)) {
+    // Signing in is beside the service, and not under its prefix.
+    const answerAuth = pathname.startsWith("/auth/") ? core.answerAuth : null;
+    if (!answerAuth && prefix && !pathname.startsWith(`${prefix}/`)) {
       return problemResponse(404, "UnknownOperation", "There is nothing at this address.");
     }
-    const path = pathname.slice(prefix.length);
+    const path = answerAuth ? pathname : pathname.slice(prefix.length);
     const headers: Record<string, string | undefined> = {};
     raw.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    const limit = core.bodyLimit(method, path);
-    const hasBody = method !== "GET" && method !== "HEAD" && limit !== null;
-    const payload = hasBody
-      ? await readBounded(raw.body, limit)
-      : { body: new Uint8Array(), truncated: false };
-    const reply = await core.call({
+    const { incoming, caller } = (env ?? {}) as NodeEnv;
+    if (caller !== undefined) {
+      delete headers["x-forwarded-for"];
+      delete headers.forwarded;
+    }
+    const reader = bodyReader(raw.body as unknown as AsyncIterable<Uint8Array> | null);
+    let cut = false;
+    const reply = await (answerAuth ?? core.call)({
       method,
       path,
       headers,
-      body: payload.body,
-      truncated: payload.truncated,
+      read: async (limit) => {
+        const payload = await reader(limit);
+        cut = payload.truncated;
+        return payload;
+      },
+      remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
-    if (payload.truncated) response.headers.set("Connection", "close");
+    if (cut) response.headers.set("Connection", "close");
     return response;
   };
 
   const api = new Hono();
-  api.all("/views/:name", (c) => dispatch(c.req.raw));
-  api.all("/commands/:name", (c) => dispatch(c.req.raw));
-  api.all("/options/:set", (c) => dispatch(c.req.raw));
-  api.all("/options/:set/:action", (c) => dispatch(c.req.raw));
-  api.all("/files/:command/:input", (c) => dispatch(c.req.raw));
-  api.all("/files/:entity/:id/:field", (c) => dispatch(c.req.raw));
+  api.all("/caller", (c) => dispatch(c.req.raw, c.env));
+  api.all("/views/:name", (c) => dispatch(c.req.raw, c.env));
+  api.all("/commands/:name", (c) => dispatch(c.req.raw, c.env));
+  api.all("/options/:set", (c) => dispatch(c.req.raw, c.env));
+  api.all("/options/:set/:action", (c) => dispatch(c.req.raw, c.env));
+  api.all("/files/:command/:input", (c) => dispatch(c.req.raw, c.env));
+  api.all("/files/:entity/:id/:field", (c) => dispatch(c.req.raw, c.env));
   if (options.conformance) {
-    api.all("/_conformance/:action", (c) => dispatch(c.req.raw));
+    api.all("/_conformance/:action", (c) => dispatch(c.req.raw, c.env));
   }
 
   let hono = new Hono();
   if (prefix) hono.route(prefix, api);
   else hono = api;
+  if (core.answerAuth) hono.all("/auth/*", (c) => dispatch(c.req.raw, c.env));
 
-  hono.notFound((c) => dispatch(c.req.raw));
+  hono.notFound((c) => dispatch(c.req.raw, c.env));
   hono.onError((err, c) => {
     core.runtime.log({
       level: "error",
       event: "internal_error",
-      operation: `${c.req.method} ${new URL(c.req.url).pathname}`,
+      operation: requestContext()?.route ?? "unknown",
       error: err,
     });
     return problemResponse(500, "InternalError", "Something went wrong.");
   });
 
-  const call = async (request: VardRequest): Promise<VardResponse> => {
+  const call = (request: VardRequest): Promise<VardResponse> => {
+    core.runtime.refuseInside();
+    return answer(request);
+  };
+  const answer = async (request: VardRequest): Promise<VardResponse> => {
     if (request.truncated) return core.call(request);
     const headers = new Headers();
     for (const [name, value] of Object.entries(request.headers)) {
@@ -227,6 +289,11 @@ export function createApp(options: Options): App {
     handle: core.handle,
     bodyLimit: core.bodyLimit,
     system: core.system,
+    run: core.run as App["run"],
+    ports: core.ports as PortCalls,
+    schedule: core.schedule,
+    databaseFits: core.databaseFits,
+    auth: core.auth,
     runtime: core.runtime,
   };
 }

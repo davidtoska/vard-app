@@ -307,7 +307,7 @@ const wanted = (): readonly string[] =>
 const LANGUAGE_KEY = "vui-language";
 
 /** The language the user chose before. A browser may refuse the store: then there is none. */
-function keptLanguage(): string | null {
+export function keptLanguage(): string | null {
   try {
     return window.localStorage?.getItem(LANGUAGE_KEY) ?? null;
   } catch {
@@ -315,10 +315,18 @@ function keptLanguage(): string | null {
   }
 }
 
-function keepLanguage(language: string): void {
+export function keepLanguage(language: string): void {
   try {
     window.localStorage?.setItem(LANGUAGE_KEY, language);
   } catch {}
+  for (const listener of [...languageListeners]) listener();
+}
+
+/** The sign-in is outside the screens, and follows the language that is chosen in them. */
+const languageListeners = new Set<() => void>();
+export function onKeptLanguage(listener: () => void): () => void {
+  languageListeners.add(listener);
+  return () => void languageListeners.delete(listener);
 }
 
 /** What went well is said in one place: the next one takes the place of the one before. */

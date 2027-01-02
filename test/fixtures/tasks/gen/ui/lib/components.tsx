@@ -69,6 +69,7 @@ import {
   holdsNothing,
   inputErrors,
   LONG_TEXT,
+  languageName,
   listRequest,
   type Mistake,
   MOST_AT_TOP,
@@ -329,14 +330,6 @@ export { WORDS, type Words, type WordsByLanguage } from "./words.ts";
 
 // --- The application ----------------------------------------------------------------------------
 
-function languageName(tag: string): string {
-  try {
-    return new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
-}
-
 /** Says that the screen of the address is not for this caller, with a way to one that is. */
 function Closed() {
   const { words, home, rights, onSignIn } = useUi();
@@ -476,12 +469,39 @@ export function Screen({ children, ...head }: ScreenProps) {
   );
 }
 
+/** The box of a list or a detail, with its heading: what is inside is one level below that. */
+function Titled(props: {
+  id: string;
+  title: TextValue | undefined;
+  className?: string;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  const ui = useUi();
+  const { id, title, className, busy, children } = props;
+  if (title === undefined) {
+    return (
+      <div className={className} aria-busy={busy || undefined}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <section className={className} aria-busy={busy || undefined} aria-labelledby={id}>
+      <Heading id={id}>{ui.t(title)}</Heading>
+      <Below titled>{children}</Below>
+    </section>
+  );
+}
+
 // --- list ---------------------------------------------------------------------------------------
 
 export interface ListProps {
   /** The name of the component on its screen. With it, the list is as the user left it. */
   name?: string;
   view: string;
+  /** A heading above the list and its filters, whatever the view answers. */
+  title?: TextValue;
   params?: Record<string, unknown>;
   /** Params of the view that the user may set: the name of one, or more about it. */
   filters?: (string | Filter)[];
@@ -610,7 +630,7 @@ function OpenList(props: ListProps) {
   };
 
   return (
-    <div className="vui-list" aria-busy={(!stopped && waiting) || undefined}>
+    <Titled id={`${id}--title`} title={props.title} className="vui-list" busy={!stopped && waiting}>
       {shown.length > 0 && (
         <FilterBar
           set={shown.flatMap(({ param, label }) => {
@@ -666,9 +686,10 @@ function OpenList(props: ListProps) {
           sort={sort}
           sortable={meta?.sort_by}
           onSort={(field) => setChosen((now) => nextSort(now, field))}
+          labelledBy={props.title === undefined ? undefined : `${id}--title`}
         />
       )}
-    </div>
+    </Titled>
   );
 }
 
@@ -684,6 +705,8 @@ export interface Related {
 
 export interface DetailProps {
   view: string;
+  /** A heading above the fields, whatever the view answers. */
+  title?: TextValue;
   params?: Record<string, unknown>;
   fields: Shown[];
   rows?: Related[];
@@ -753,25 +776,32 @@ function OpenDetail(props: DetailProps) {
   useEffect(() => {
     if (round > 1) rights.again(scope);
   }, [rights, round, scope]);
+  const box = { id: `${scope}--title`, title: props.title, className: "vui-detail" };
   if (rows.state === "waiting") {
     return (
-      <div className="vui-detail" aria-busy="true">
+      <Titled {...box} busy>
         <Waiting quiet />
         <Skeleton quiet lines={Math.min(props.fields.length, 4)} />
-      </div>
+      </Titled>
     );
   }
-  if (rows.state === "error") return <Failure error={rows.error} onRetry={rows.retry} />;
+  if (rows.state === "error") {
+    return (
+      <Titled {...box}>
+        <Failure error={rows.error} onRetry={rows.retry} />
+      </Titled>
+    );
+  }
   if (!row) {
     return (
-      <div className="vui-detail" aria-busy={rows.asking || undefined}>
+      <Titled {...box} busy={rows.asking}>
         {rows.asking && <Waiting quiet />}
         <p className="vui-empty">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>
-      </div>
+      </Titled>
     );
   }
   return (
-    <div className="vui-detail" aria-busy={rows.asking || undefined}>
+    <Titled {...box} busy={rows.asking}>
       {rows.asking && <Waiting quiet />}
       {failed && <Failure error={rows.error} onRetry={rows.retry} />}
       <DescriptionList row={row} fields={props.fields} view={props.view} />
@@ -793,7 +823,7 @@ function OpenDetail(props: DetailProps) {
           </div>
         </>
       )}
-    </div>
+    </Titled>
   );
 }
 

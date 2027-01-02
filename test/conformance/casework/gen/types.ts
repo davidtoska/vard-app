@@ -11,12 +11,41 @@ export interface FileInfo {
 }
 /** A file in a view. Its content is fetched from /files/{Entity}/{id}/{field}. */
 export type FileDescription = Omit<FileInfo, "id">;
+/** A stored file with its content. A text is `new TextDecoder().decode(file.content)`. */
+export interface FileContent extends FileInfo {
+  content: Uint8Array;
+}
+/** A file to store. A text is stored in UTF-8. */
+export interface NewFile {
+  /** What it is called when it is downloaded: `invoice-12.pdf`. */
+  filename: string;
+  /** The type without parameters: `text/csv`. */
+  content_type: string;
+  content: Uint8Array | string;
+}
+export interface ReadsFiles {
+  /** The content of a file: what a row has in a file field, or the id of a file in the input. */
+  read(file: FileInfo | string): FileContent;
+}
+export interface MakesFiles {
+  /**
+   * Stores a file, and gives its id. Write the id to a file field: what the field accepts, and how
+   * large it may be, is checked then. It is stored with the changes of the command, or not at all.
+   */
+  create(file: NewFile): string;
+}
 
 export type Role = "member" | "caseworker";
 export type ClientName = "web" | "public" | "assistant";
 /** The clients a caller signs in through. The others are for callers without credentials. */
 export type SignedInClient = "web" | "assistant";
 export type ActorKind = "user" | "anonymous" | "agent";
+/** The application itself, in a command that lists no client. It is no User, and has no role. */
+export interface SystemActor {
+  id: null;
+  role: null;
+  kind: "system";
+}
 export interface Actor {
   /** The id of the caller's User row, or null for an anonymous caller. */
   id: string | null;
@@ -43,6 +72,14 @@ export interface UserRow {
 /** What a handler can write to User. */
 export interface UserWrite {
   name: string;
+}
+/** What a find, a count or a sum can ask of User. */
+export interface UserMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  name?: string | Compare<string>;
 }
 /** A new User: the fields it must have, and the ones that get a default or null. */
 export interface UserValues {
@@ -74,6 +111,22 @@ export interface CaseWrite {
   category_id: string | null;
   owner_id: string | null;
 }
+/** What a find, a count or a sum can ask of Case. */
+export interface CaseMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  title?: string | Compare<string>;
+  status?: CaseStatus | Among<CaseStatus>;
+  resolution?: string | null | Compare<string>;
+  priority?: number | Compare<number>;
+  public?: boolean | Among<boolean>;
+  public_from?: string | null | Compare<string>;
+  category_id?: string | null | Compare<string>;
+  owner_id?: string | null | Compare<string>;
+}
 /** A new Case: the fields it must have, and the ones that get a default or null. */
 export interface CaseValues {
   title: string;
@@ -101,6 +154,17 @@ export interface CasePhotoWrite {
   caption: string;
   image: string;
 }
+/** What a find, a count or a sum can ask of CasePhoto. */
+export interface CasePhotoMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  case_id?: string | Compare<string>;
+  caption?: string | Compare<string>;
+  image?: FileInfo | string | HasValue;
+}
 /** A new CasePhoto: the fields it must have, and the ones that get a default or null. */
 export interface CasePhotoValues {
   case_id: string;
@@ -120,6 +184,16 @@ export interface CaseNoteRow {
 export interface CaseNoteWrite {
   case_id: string;
   text: string;
+}
+/** What a find, a count or a sum can ask of CaseNote. */
+export interface CaseNoteMatch {
+  id?: string | Compare<string>;
+  created_at?: string | Compare<string>;
+  updated_at?: string | Compare<string>;
+  version?: number | Compare<number>;
+  created_by_id?: string | null | Compare<string>;
+  case_id?: string | Compare<string>;
+  text?: string | Compare<string>;
 }
 /** A new CaseNote: the fields it must have, and the ones that get a default or null. */
 export interface CaseNoteValues {
@@ -205,39 +279,74 @@ export interface Events {
     title: string;
   };
 }
-/** The outside services that commands call. Give them to createApp. */
+/** The outside services that commands call. They are given to startServer in src/main.ts. A file in an input is an id, and `files.read` gives its content. */
 export interface Ports {}
+/** The ports as they are called: with the input only. */
+export type PortCalls = {
+  [P in keyof Ports]: {
+    [M in keyof Ports[P]]: Ports[P][M] extends (input: infer I, ...files: never[]) => infer O
+      ? (input: I) => O
+      : never;
+  };
+};
 
 // --- Commands ---------------------------------------------------------------
 
-/** Compares a field with a value, in a find. */
-export interface Compare<T> {
+/** Is one of some values, or is not. */
+export interface Among<T> {
+  /** Is one of these. */
+  in?: T[];
+  /**
+   * Is not this value, or not one of these. A row without a value is not any of them either.
+   * `null`: has a value.
+   */
+  not?: T | T[] | null;
+  /** The older name of `not` with one value. */
+  ne?: T | null;
+}
+/**
+ * Compares a field with a value, in a find, a count or a sum. Several are true together:
+ * `{ gte: from, lt: to }` is a range. A row without a value is in no range.
+ */
+export interface Compare<T> extends Among<T> {
   gt?: T;
   gte?: T;
   lt?: T;
   lte?: T;
-  /** Is not this value. `null`: has a value. */
-  ne?: T | null;
-  in?: T[];
+}
+/** `{ not: null }`: has a value, whatever it is. */
+export interface HasValue {
+  not: null;
+}
+/** `{ has: value }`: the list has this value. */
+export interface HasItem<T> {
+  has: T;
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-export interface Reads<R, Numbers extends keyof R = never> {
+export interface Reads<R, Numbers extends keyof R = never, M = Match<R>> {
   get(id: string): R | null;
   /**
    * The rows that match every given field: all of them, unless `limit` is given. They come in
    * the order of `sort_by` and then by id, and rows without a value come last. For the highest
    * number: sort descending with limit 1. A date or a time is compared as the time it is,
-   * whatever zone it is written in.
+   * whatever zone it is written in. What overlaps a period starts before its end, and ends after
+   * its start: `find({ starts_at: { lt: end }, ends_at: { gt: start } })`.
    */
   find(
-    match?: Match<R>,
+    match?: M,
     options?: { limit?: number; sort_by?: { field: keyof R & string; dir?: "asc" | "desc" }[] },
   ): R[];
   /** How many rows match. */
-  count(match?: Match<R>): number;
+  count(match?: M): number;
   /** The total of a number field over the rows that match. Decimals are added exactly. */
-  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
+  sum<F extends Numbers>(field: F, match?: M): NonNullable<R[F]>;
+}
+/** The options of a choice set, for reading. */
+export interface OptionReads {
+  /** The option with this key, also when it is archived. A key never changes, and a label can. */
+  byKey(key: string): ChoiceOption | null;
+  get(id: string): ChoiceOption | null;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
@@ -273,7 +382,11 @@ export interface CaseReportContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "CaseReported">(event: E, payload: Events[E]): void;
@@ -306,9 +419,15 @@ export interface CaseAddPhotoContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority">;
-    CasePhoto: Reads<CasePhotoRow, "version"> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+    CasePhoto: Reads<CasePhotoRow, "version", CasePhotoMatch> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
   };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
+  };
+  /** The content of the files in the input, and of those on the rows the command may read. */
+  files: ReadsFiles & MakesFiles;
 }
 export type CaseAddPhotoHandler = (
   ctx: CaseAddPhotoContext,
@@ -336,7 +455,11 @@ export interface CaseCloseContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
   };
 }
 export type CaseCloseHandler = (
@@ -363,8 +486,12 @@ export interface CaseAddNoteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority">;
-    CaseNote: Reads<CaseNoteRow, "version"> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+    CaseNote: Reads<CaseNoteRow, "version", CaseNoteMatch> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
   };
 }
 export type CaseAddNoteHandler = (
@@ -389,12 +516,46 @@ export interface CaseDeleteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Deletes;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Deletes;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
   };
 }
 export type CaseDeleteHandler = (
   ctx: CaseDeleteContext,
 ) => CaseDeleteOutput | Promise<CaseDeleteOutput> | void | Promise<void>;
+
+/** The cases of the user stay, without an owner. */
+export interface UserDeleteInput {
+  user_id: string;
+}
+/** What a client sends to user.delete. */
+export interface UserDeleteBody {
+  user_id: string;
+}
+export interface UserDeleteOutput {}
+export interface UserDeleteContext {
+  actor: SignedInActor;
+  client: ClientName;
+  /** The time of the request. Use this, and not the clock. */
+  now: string;
+  input: UserDeleteInput;
+  /** The User that user_id points to. Access is already checked. */
+  target: UserRow;
+  /** The stored rows, without policies. Only what the command declares is here. */
+  tx: {
+    User: Reads<UserRow, "version", UserMatch> & Deletes;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
+  };
+}
+export type UserDeleteHandler = (
+  ctx: UserDeleteContext,
+) => UserDeleteOutput | Promise<UserDeleteOutput> | void | Promise<void>;
 
 /** Anyone signed in can raise the priority of a case, even one they cannot read. */
 export interface CaseFlagInput {
@@ -415,7 +576,11 @@ export interface CaseFlagContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "priority">;
+    Case: Reads<CaseRow, "version" | "priority", CaseMatch> & Updates<CaseRow, CaseWrite, "priority">;
+  };
+  /** The options of each choice set. */
+  options: {
+    case_category: OptionReads;
   };
 }
 export type CaseFlagHandler = (
@@ -428,13 +593,68 @@ export interface Commands {
   "case.close": { body: CaseCloseBody; output: CaseCloseOutput; errors: never };
   "case.addNote": { body: CaseAddNoteBody; output: CaseAddNoteOutput; errors: never };
   "case.delete": { body: CaseDeleteBody; output: CaseDeleteOutput; errors: never };
+  "user.delete": { body: UserDeleteBody; output: UserDeleteOutput; errors: never };
   "case.flag": { body: CaseFlagBody; output: CaseFlagOutput; errors: never };
 }
+/** The commands that list no client. No request can run one: the application does, with `vard.run` and `vard.schedule`. */
+export type SystemCommand = never;
+/** A command that the application runs by itself, every so many minutes or each day at a time. */
+export type Job = {
+  [C in SystemCommand]: {
+    command: C;
+    /** What the job is called in the database and the log. Needed when a command has two jobs. */
+    name?: string;
+  } & ({} extends Commands[C]["body"]
+    ? { input?: Commands[C]["body"] }
+    : { input: Commands[C]["body"] });
+}[SystemCommand] &
+  (
+    | {
+        /** From 1 to 1440, counted from each midnight in UTC: 15 is at :00, :15, :30 and :45. */
+        everyMinutes: number;
+        at?: never;
+      }
+    | {
+        /** The time of day, as "06:00", in the time zone. */
+        at: string;
+        timeZone: string;
+        everyMinutes?: never;
+      }
+  );
 /** The answer of a command: its output is in `data`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
+}
+/** One thing that `POST /caller` is asked: whether the command could be run with what is known. */
+export type CallerCheck = {
+  [C in keyof Commands]: { command: C; input?: Partial<Commands[C]["body"]> };
+}[keyof Commands];
+/**
+ * What the caller can use. `checks` has an answer for each that was asked, in order. `true` is no
+ * promise, and a command is checked in full when it is run.
+ */
+export interface CallerAnswer {
+  actor: { id: string | null };
+  /** The time of the service. */
+  now: string;
+  views: (keyof Views)[];
+  commands: (keyof Commands)[];
+  /** The choice sets whose options the caller can change. */
+  choice_sets: ChoiceSetName[];
+  checks: boolean[];
+}
+/** What is wrong with one field of a request. */
+export interface FieldProblem {
+  field: string;
+  message: string;
+  /** The rule that was broken, such as `max_len`. They are listed in node_modules/vard-format/spec/4-http.md. */
+  rule: string;
+  /** The limit, when the rule has one. */
+  limit?: number | string;
+  /** Which value of a list it is, from 1. */
+  item?: number;
 }
 /** One handler per command. See src/handlers. */
 export interface Handlers {
@@ -443,6 +663,7 @@ export interface Handlers {
   "case.close": CaseCloseHandler;
   "case.addNote": CaseAddNoteHandler;
   "case.delete": CaseDeleteHandler;
+  "user.delete": UserDeleteHandler;
   "case.flag": CaseFlagHandler;
 }
 export type ChoiceSetName = "case_category";
@@ -481,10 +702,10 @@ export interface FileFields {
 }
 /** The stored rows of every entity, without policies, for reading. */
 export interface StoredRows {
-  User: Reads<UserRow, "version">;
-  Case: Reads<CaseRow, "version" | "priority">;
-  CasePhoto: Reads<CasePhotoRow, "version">;
-  CaseNote: Reads<CaseNoteRow, "version">;
+  User: Reads<UserRow, "version", UserMatch>;
+  Case: Reads<CaseRow, "version" | "priority", CaseMatch>;
+  CasePhoto: Reads<CasePhotoRow, "version", CasePhotoMatch>;
+  CaseNote: Reads<CaseNoteRow, "version", CaseNoteMatch>;
 }
 /** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
 export type SystemRows = {
@@ -527,7 +748,8 @@ export type ErrorCode =
   | "UnsupportedMediaType"
   | "ValidationError"
   | "VersionConflict"
-  | "PayloadTooLarge";
+  | "PayloadTooLarge"
+  | "DatabaseChanged";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -89,7 +89,9 @@ test("generated app includes Hono server, browser-safe meta and React runtime", 
 
 test("gen/meta.ts holds names and types, and no rule", () => {
   const casework = loadApp("casework", "app");
-  for (const doc of [staff, casework]) {
+  // It has errors with a condition, totals, and a service with a time zone.
+  const planner = loadApp("planner", "app");
+  for (const doc of [staff, casework, planner]) {
     const text = generate(doc).gen["gen/meta.ts"]!;
     const meta = JSON.parse(text.slice(text.indexOf("= {") + 2, text.lastIndexOf(";")));
     const keys = new Set<string>();
@@ -110,6 +112,7 @@ test("gen/meta.ts holds names and types, and no rule", () => {
       "permit",
       "forbid",
       "where",
+      "when",
       "invariants",
       "writes",
       "reads",
@@ -187,6 +190,97 @@ test("a handler that no longer fits its command is told, and one that does is no
     assert.deepEqual(testsWithoutCommand(out, fewer), ["test/task.create.test.ts"]);
   } finally {
     rmSync(out, { recursive: true });
+  }
+});
+
+test("what a handler raises through a file it imports is used, and what no file names is not", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    writeApp(out, generate(taskhub, { scaffold: true }));
+    const write = (path: string, text: string) => {
+      mkdirSync(join(out, path, ".."), { recursive: true });
+      writeFileSync(join(out, path), text);
+    };
+    const notes = () => handlerNotes(out, taskhub).filter((n) => n.startsWith("task.create "));
+    // The error is raised two files away, and the event in the second of them. The files import
+    // each other, which must not go on for ever.
+    write(
+      "src/handlers/task/create.ts",
+      `import type { TaskCreateHandler } from "../../../gen/types.ts";
+import {
+  addTask,
+} from "../../lib/tasks.ts";
+export const handler: TaskCreateHandler = (ctx) => addTask(ctx);
+`,
+    );
+    write(
+      "src/lib/tasks.ts",
+      `export * from './people.ts';
+export const addTask = (ctx: any) => ctx.emit("TaskCreated", {});
+`,
+    );
+    write(
+      "src/lib/people.ts",
+      `import "./tasks.ts";
+export const assignee = (ctx: any) => ctx.fail("AssigneeNotFound", "There is no such person.");
+`,
+    );
+    assert.deepEqual(notes(), []);
+
+    // A comment raises nothing, and neither does a type, or the types in gen/ that name them all.
+    write("src/lib/people.ts", `// ctx.fail("AssigneeNotFound")\nexport const nobody = 1;\n`);
+    assert.equal(notes().length, 1);
+    assert.match(notes()[0]!, /declares the error AssigneeNotFound, and .* never uses it/);
+    write("src/lib/codes.ts", `export type Code = "AssigneeNotFound";\n`);
+    write(
+      "src/lib/people.ts",
+      `import type { Code } from "./codes.ts";\nimport { handlers } from "../../gen/types.ts";\n`,
+    );
+    assert.equal(notes().length, 1);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
+test("a service that gets its first port says what src/main.ts must be given, until it is", async () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  const { log, error } = console;
+  let said = "";
+  const gen = async (doc: object) => {
+    writeFileSync(join(out, "vard.json"), JSON.stringify(doc));
+    said = "";
+    console.log = console.error = (line: string) => {
+      said += `${line}\n`;
+    };
+    try {
+      assert.equal(await main(["generate", join(out, "vard.json")]), 0);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+    return said;
+  };
+  try {
+    assert.doesNotMatch(await gen(taskhub), /src\/main\.ts does not/);
+    const withPort = structuredClone(taskhub);
+    withPort.ports = { Mail: { methods: { send: { input: {}, output: {} } } } };
+    withPort.commands["task.create"].uses_ports = ["Mail"];
+    const first = await gen(withPort);
+    assert.match(first, /new: src\/ports\.ts/);
+    assert.match(
+      first,
+      /the service has the port Mail, and src\/main\.ts does not give the app any/,
+    );
+    const [, line] = /top: (import .*?;)/.exec(first)!;
+    assert.match(await gen(withPort), /src\/main\.ts does not/);
+
+    // What it says to do is what the first version of the file has when there is a port.
+    const path = join(out, "src/main.ts");
+    const own = readFileSync(path, "utf8").replace('prefix: "/api",', 'prefix: "/api",\n  ports,');
+    writeFileSync(path, `${line}\n${own}`);
+    assert.doesNotMatch(await gen(withPort), /src\/main\.ts does not/);
+    assert.ok(generate(withPort, { scaffold: true }).once["src/main.ts"]!.includes(line!));
+  } finally {
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -284,6 +378,23 @@ test("a valid service whose names become one name in the generated types is refu
   );
 });
 
+test("every name that is taken in the generated types is refused, and not only Role", () => {
+  // A type that is not exported, one of TypeScript itself, one of every app, one of an entity.
+  for (const name of ["Creates", "Promise", "Actor", "TaskRow"]) {
+    const doc = structuredClone(taskhub);
+    doc.types[name] = { values: ["a"] };
+    assert.throws(
+      () => generate(doc),
+      (err: Error) =>
+        err instanceof NamesTaken &&
+        err.message.includes(
+          `Give the enum ${name} another name in the service, such as "Taskhub${name}"`,
+        ),
+      name,
+    );
+  }
+});
+
 test("a first test is written with a new handler, and is not missed later", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
@@ -329,7 +440,9 @@ test("the drafts of a new app compile, and its first tests do not fail the run",
       { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
     );
     assert.equal(run.status, 0, run.stdout);
-    assert.match(run.stdout, new RegExp(`^# todo ${Object.keys(taskhub.commands).length}$`, "m"));
+    // Two are of signing in: nothing in this service says which role a user has.
+    const todo = Object.keys(taskhub.commands).length + 2;
+    assert.match(run.stdout, new RegExp(`^# todo ${todo}$`, "m"));
     // A command that only stores its input is done: the draft of its test passes as it is.
     assert.match(run.stdout, /^ok \d+ - task\.create # TODO/m);
   } finally {
@@ -408,6 +521,74 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
   }
 });
 
+test("the server goes on when a handler forgets an await", async () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-"));
+  const { log, error } = console;
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out]), 0);
+    assert.equal(await main(["gen", out]), 0);
+  } finally {
+    Object.assign(console, { log, error });
+  }
+  writeFileSync(
+    join(out, handlerPath("note.create")),
+    `export const handler = (ctx) => {
+      const later = async () => {
+        await new Promise((done) => setTimeout(done, 20));
+        ctx.tx.Note.create({ title: "late" });
+      };
+      later();
+      return { note_id: ctx.tx.Note.create({ title: ctx.input.title }).id };
+    };`,
+  );
+  const server = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", join(out, "src/main.ts")],
+    { cwd: out, env: { ...process.env, PORT: "0", HOST: "127.0.0.1", VARD_DEV_AUTH: "1" } },
+  );
+  const ended = new Promise((done) => server.once("close", done));
+  let said = "";
+  for (const stream of [server.stdout, server.stderr]) {
+    stream.on("data", (data) => {
+      said += data;
+    });
+  }
+  /** Waits until the server has said it, and fails when it has ended or takes too long. */
+  const hears = async (text: RegExp) => {
+    for (const end = Date.now() + 20_000; !text.test(said); ) {
+      if (server.exitCode !== null || Date.now() > end) assert.fail(`${text} is not in:\n${said}`);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    return text.exec(said)!;
+  };
+  try {
+    const [, port] = await hears(/running at http:\/\/localhost:(\d+)/);
+    const at = `http://127.0.0.1:${port}`;
+    const { users } = (await (await fetch(`${at}/auth/development`)).json()) as any;
+    const actor = JSON.stringify({ id: users[0].id });
+    const headers = { "content-type": "application/json", "vard-dev-actor": actor };
+    const create = await fetch(`${at}/api/commands/note.create`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ title: "first" }),
+    });
+    assert.equal(create.status, 200, await create.text());
+    await hears(/uncaught[\s\S]*Error: note\.create has ended/);
+    const list = await fetch(`${at}/api/views/note.list`, { method: "POST", headers, body: "{}" });
+    const { items } = (await list.json()) as any;
+    assert.deepEqual(
+      items.map((note: any) => note.title),
+      ["first"],
+    );
+  } finally {
+    server.kill();
+    await ended;
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("vard-app new starts a small app that is whole: generated, typed and tested, with nothing left to do", async () => {
   // Inside the repository, so that the app finds the packages it imports.
   const out = mkdtempSync(join(root, "test/.new-app-My Shop "));
@@ -440,13 +621,19 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     // The handlers came with the app, so no draft of a test was written, and none is todo.
     assert.match(run.stdout, /^# todo 0$/m);
     assert.match(run.stdout, /^# fail 0$/m);
-    assert.deepEqual(readdirSync(join(out, "test")).sort(), ["app.test.ts", "note.test.ts"]);
+    assert.deepEqual(readdirSync(join(out, "test")).sort(), [
+      "app.test.ts",
+      "note.test.ts",
+      "sign-in.test.ts",
+      "user.test.ts",
+    ]);
 
     // Every command of an app is a script, and each names something that is there.
     const scripts = JSON.parse(readFileSync(join(out, "package.json"), "utf8")).scripts;
     assert.deepEqual(Object.keys(scripts), [
       "gen",
       "check",
+      "approve",
       "test",
       "test:watch",
       "typecheck",
@@ -456,6 +643,15 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
       "build",
       "start",
       "db:reset",
+      "user",
+      "production",
+      "db:create",
+      "backup",
+      "restore",
+      "release",
+      "migration",
+      "db:migrate",
+      "db:try",
     ]);
     const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
     for (const name of Object.keys(scripts)) {
@@ -482,8 +678,11 @@ test("vard-app new starts a small app that is whole: generated, typed and tested
     const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;
     writeFileSync(join(out, "data", `${id}.db`), "");
     writeFileSync(join(out, "data", "other.db"), "");
+    // A backup is left: the file can have been the database in use.
+    const backup = `${id}.db.before-2-20270102T100000Z.db`;
+    writeFileSync(join(out, "data", backup), "");
     assert.equal(await main(["reset", out]), 0);
-    assert.deepEqual(readdirSync(join(out, "data")), ["other.db"]);
+    assert.deepEqual(readdirSync(join(out, "data")).sort(), [backup, "other.db"].sort());
     assert.equal(await main(["reset", out]), 0);
   } finally {
     Object.assign(console, { log, error });
