@@ -63,7 +63,8 @@ my-app/
     handlers/<group>/     4  what each command does: task.create is in handlers/task/create.ts
     lib/                     code that several handlers share, when there is any
     auth.ts                  who may sign in, and who may invite others
-    main.ts                  the server: the port, the database, users to try with, events
+    main.ts                  what the server is given: users to try with, events, own addresses
+    config.ts                what the app needs from outside, such as the key of a mail service
     ports.ts                 what the commands call outside the service, when it has ports
   test/                   4  tests of the commands, and of who sees what
   interface.vard-ui.ts    5  the screens
@@ -91,6 +92,9 @@ The numbers are the steps that are written. Everything in the upper part is the 
 | `build` | `vite build` | The screens in `dist/web`, which the server serves |
 | `start` | `node src/main.ts` | The server as it runs for real |
 | `db:reset` | `vard-app reset` | An empty database for development |
+| `production` | `vard-app production` | Whether the app is ready for others to use, and what is not: see [production.md](production.md) |
+| `db:create` | `node gen/ops.ts create` | The database where the app runs, the first time |
+| `backup`, `restore` | `node gen/ops.ts backup`, `restore` | A backup while the server runs, and putting one back |
 | `release` | `vard-app release` | Says that the service as it is now is the one in use |
 | `migration` | `vard-app migration` | A draft of what the stored rows become, after a change that could lose something |
 | `db:try` | `node gen/migrate.ts --try` | The migration on a copy of the database |
@@ -151,7 +155,7 @@ So the loop is short:
 | By | Written every time | Written once, then yours |
 |---|---|---|
 | `vard-app new` | | `package.json`, `tsconfig.json`, `.gitignore` and `AGENTS.md`, and the small app: `service.vard.ts`, `interface.vard-ui.ts`, `src/handlers/note/` and `test/note.test.ts` |
-| `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
+| `vard-app gen` | `vard.json`, `service.ts`, and `gen/`: `vard.json`, `schema.sql`, `types.ts`, `handlers.ts`, `app.ts`, `auth.ts`, `user.ts`, `server.ts`, `ops.ts`, `client.ts`, `meta.ts`, `react.tsx`, `testing.ts`, `migration.ts`, `migrate.ts` and `runtime/` | A draft of each handler with a first test, and the start files of the server: `src/main.ts`, `src/config.ts`, `src/auth.ts`, `test/app.test.ts`, `test/sign-in.test.ts` |
 | `vard-app gen`, with an interface | Also `vard-ui.json`, and `gen/ui/`: `app.tsx`, `sign-in.tsx`, one file in `screens/` for each screen, and the components in `lib/` | The start files of the browser: `vite.config.ts` and `web/`, with `web/App.tsx` that shows the screens behind the sign-in, and `web/styles.css` for step 8 |
 | `vard-app release` | `migrations/released.json`, and the `.json` of the migration that it releases | |
 | `vard-app migration` | | `migrations/<number>-<name>.ts` with its `.json`, and `test/migration.<number>-<name>.test.ts` |

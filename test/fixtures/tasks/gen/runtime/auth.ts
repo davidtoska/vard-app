@@ -190,6 +190,18 @@ function isPrivate(given: string): boolean {
 
 const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 
+/** Whether the address a request was made for is one of this machine. */
+export const isLoopbackHost = (host: string | undefined): boolean =>
+  LOOPBACK_HOST.test((host ?? "").toLowerCase());
+
+/** The address in one part of `X-Forwarded-For`, which can have a port. Null: it is none. */
+export function addressIn(part: string): string | null {
+  const text = part.trim();
+  const plain =
+    /^\[([^\]]+)\](?::\d+)?$/.exec(text)?.[1] ?? /^([\d.]+):\d+$/.exec(text)?.[1] ?? text;
+  return plainAddress(plain);
+}
+
 export interface PublicAddress {
   origin: string;
   /** http on this machine: then the address is found from each request, with any port. */
@@ -386,6 +398,8 @@ class Limited extends Problem {
 export interface OpenSignIn {
   /** Who a request under the prefix comes from. */
   authenticate(req: Request): Promise<Credentials | null>;
+  /** What there is under /auth, for the log: an address that is not one of them has no name. */
+  addresses: string[];
   /** Answers a request under /auth. Its path is the whole one. */
   answer(req: Request): Promise<Response>;
   auth: Auth;
@@ -1036,6 +1050,7 @@ export function openSignIn(
 
   return {
     authenticate,
+    addresses: [...Object.keys(READS), ...Object.keys(WRITES)],
     answer,
     auth: {
       hasAccounts: () =>

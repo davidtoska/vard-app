@@ -28,7 +28,13 @@ import {
   readRecord,
   shownPath,
 } from "./migrate.ts";
-import { addFunctions, unknownValues, useWal } from "./schema.ts";
+import {
+  addFunctions,
+  refuseInProduction,
+  refuseRestoring,
+  unknownValues,
+  useWal,
+} from "./schema.ts";
 import type { Doc } from "./util.ts";
 
 const USAGE = `node gen/migrate.ts: makes a database fit the service, with what migrations/ says
@@ -263,6 +269,7 @@ export async function migrateCommand({ doc, root, made_by, args }: Command): Pro
   };
   try {
     if (values.status) return status(file, doc, options);
+    refuseRestoring(file);
     if (problems.length) throw new DatabaseRefused(problems.join("\n"), problems);
     if (values.try) {
       const out = values.out === undefined ? undefined : resolve(values.out);
@@ -286,6 +293,8 @@ export async function migrateCommand({ doc, root, made_by, args }: Command): Pro
     if (!there) mkdirSync(dirname(file), { recursive: true });
     const db = new DatabaseSync(file, { timeout: 5000 });
     try {
+      // One that is not released can still be changed, and the database would be left behind.
+      if (values.unreleased) refuseInProduction(db, "--unreleased");
       if (values.adopt && readRecord(db)) {
         throw new DatabaseRefused(
           `${shownPath(file)} has a record of its service, so there is nothing to adopt. Nothing was changed.`,

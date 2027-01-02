@@ -151,7 +151,7 @@ A new role on a `User` that people have needs a value for the rows that are ther
 
 A backup is made before a change is stored, beside the database: `data/tasks.db.before-3-20270102T100000Z.db`. It is a whole database, with everyone's data and files in it, and the same rules for who may read the file. Nothing removes it, and `npm run db:reset` leaves it. Decide how long they are kept: what is removed from the service is still in them.
 
-To go back to one: stop the server, remove the database with the files beside it that end in `-wal` and `-shm`, and put the backup in its place with its name. Start the version of the app that fits it.
+To go back to one: stop the server, and `node gen/ops.ts restore <backup>` with the version of the app that fits it. It says what would happen, and how to go on. Never copy the file into place by hand: what lies beside the old database would be read into the new one. The backups of every day, and more about this, are in [production.md](production.md).
 
 A large database needs about three times its size on the disk while this runs.
 
@@ -163,7 +163,7 @@ An app made with vard-app 0.1.2 or older has a database without a record.
 2. While the old server runs, with `DATABASE` set to its file: `node gen/migrate.ts --status`. It says whether the new server will start, and names rows that break a rule.
 3. **Stop the old server**, deploy, and start the new one. It compares the tables with the service, writes a record, and goes on. Never let an old server run beside a new one: it does not notice that the database has changed.
 
-Nothing in `src/main.ts` has to change. One thing is worth adding there: let `/health` answer `503` when `vard.databaseFits()` is false, as in a new app, so that what watches the server starts it again. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
+Nothing in `src/main.ts` has to change for this. "An app from before" in [production.md](production.md) says what a new one gives. If the scripts `release`, `migration`, `db:migrate` and `db:try` are not in `package.json`, `npx vard-app release`, `npx vard-app migration <name>`, `node gen/migrate.ts` and `node gen/migrate.ts --try` do the same.
 
 If the service has changed since it was last deployed, say what is in use first:
 
@@ -203,7 +203,7 @@ npx vard diff old.json vard.json
 npm run db:reset
 ```
 
-It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. With `npm run dev`, `src/main.ts` then makes the users to try with again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names.
+It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. With `npm run dev`, `src/main.ts` then makes the users to try with again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names, and never one that has been used with `NODE_ENV=production`.
 
 To keep the rows there instead, apply the migration you are writing with `node gen/migrate.ts --unreleased`. If you then change the file, that database must be made again.
 

@@ -50,10 +50,12 @@ Every command of an app is a script in its `package.json`:
 | `npm run build` | Builds the screens to `dist/web`, where the server serves them |
 | `npm start` | The server as it runs for real |
 | `npm run db:reset` | Removes the database for development |
+| `npm run production` | Whether the app is ready for others to use, and what is not |
+| `npm run db:create`, `npm run backup`, `npm run restore` | The database where the app runs: made the first time, backed up while the server runs, and put back |
 | `npm run release`, `npm run migration <name>` | For a service that is in use: what is released, and what the stored rows become when it changes |
 | `npm run db:try`, `npm run db:migrate` | Applies that, on a copy and for real |
 
-The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md).
+The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md). How an app is run where others use it, with its log, limits, backups and Docker image, is in [running an app for real](docs/production.md).
 
 ## The command
 
@@ -67,6 +69,9 @@ vard-app check [folder]   Writes nothing, and fails if a generated file is not u
 vard-app dev [folder]     Runs the server and the screens for development: a request says
                           itself who it is from. --api: only the server.
 vard-app reset [folder]   Removes the database for development, data/<service id>.db.
+vard-app production [folder]
+                          Whether the app is ready for others. --url <address>: also a server
+                          that runs. --files: the Dockerfile, the CI and the scripts it lacks.
 vard-app release          Says that the service as it is now is the one in use. --check, --from <vard.json>.
 vard-app migration <name> Drafts what the stored rows become after a change that could lose something.
 ```
@@ -88,16 +93,16 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 
 | Files | Written | Content |
 |---|---|---|
-| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` (Hono), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
+| `gen/` | every time | `schema.sql`, `types.ts`, `app.ts` and `server.ts` (Hono), `ops.ts` (the database where the app runs), `meta.ts` (browser-safe metadata), `client.ts`, `react.tsx`, `testing.ts`, and the runtime in `gen/runtime` |
 | `gen/ui/` | every time, with `--ui` | The screens of a [vard-ui/1](https://github.com/davidtoska/vard-ui-format) document in React: `app.tsx`, one file in `screens/` for each screen, and the components in `lib/`. `web/App.tsx` shows them |
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
-| `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
+| `src/auth.ts`, `src/main.ts`, `src/config.ts`, `test/app.test.ts`, `test/sign-in.test.ts`, `package.json`, `tsconfig.json` | once | What the server in `gen/server.ts` is given. Left out with `--no-scaffold` |
 | `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, behind the sign-in. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
-A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; the Hono router lives in `gen/app.ts`.
+A generated backend runs on Node.js 22.18 or newer without a build step, using `node:sqlite`, `hono` and `@hono/node-server`. `gen/runtime` only imports from `vard-format` and `node:*`; Hono is only in `gen/app.ts` and `gen/server.ts`.
 
 ## Handlers
 

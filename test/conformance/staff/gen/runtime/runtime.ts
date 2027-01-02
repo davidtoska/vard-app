@@ -4,35 +4,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { entityFields, parseValue } from "vard-format";
 import { type Migrations, NO_MIGRATIONS } from "./changes.ts";
 import { brokenRules, type Caller } from "./conditions.ts";
+import { type LogEntry, outsideRequest, requestContext } from "./log.ts";
 import { generationOf, migrateDatabase, migratedText } from "./migrate.ts";
 import { databaseFile, fromDb, q, toDb } from "./schema.ts";
-import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
+import { type Doc, type FieldDef, Problem, shown, uuidv7 } from "./util.ts";
 
-export interface LogEntry {
-  level: "info" | "error";
-  /**
-   * `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`, and `unknown_caller`
-   * when what `authenticate` gave names no client, role or user of the service.
-   * `database_migrated` when the server changed the tables as it started, and `database_changed`
-   * when somebody else changed them under a server that is running: it must be started again.
-   *
-   * From sign-in, with `user_id` and `address`: `signed_in`, `sign_in_failed`, `sign_in_limited`,
-   * `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`.
-   * `unknown_address` and `wrong_public_url` are mistakes in how the app is set up. An entry
-   * never has a password, a session or a link.
-   */
-  event: string;
-  operation?: string;
-  /** Why, for the developer. Never sent to the caller. */
-  reason?: string;
-  error?: unknown;
-  /** The user that the entry is about. */
-  user_id?: string;
-  /** The manager who did it, when it is about another user. */
-  by?: string;
-  /** The address of the caller, when it is known. */
-  address?: string | null;
-}
+export type { LogEntry } from "./log.ts";
 
 export interface StoredEvent {
   seq: number;
@@ -90,7 +67,10 @@ export interface Runtime extends RuntimeOptions {
     info(id: string | null): FileInfo | null;
   };
   options: { get(id: string): Row | undefined };
+  /** Sends the events that wait, in order. Done when they are sent, or when one of them failed. */
   deliverEvents(): Promise<void>;
+  /** No more events are sent from here. Done when the one that is being sent is. */
+  endDelivery(): Promise<void>;
 }
 
 /** Only the values that the SQL names, since SQLite rejects the ones it does not know. */
@@ -113,27 +93,37 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       }
     }
   }
+  if (process.env.NODE_ENV === "production" && databaseFile(db)) {
+    db.prepare(`INSERT OR IGNORE INTO "_vard_meta" VALUES ('production_since', ?)`).run(
+      new Date().toISOString(),
+    );
+  }
+  const log =
+    options.log ??
+    ((entry: LogEntry) => {
+      if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
+      else if (entry.event === "database_migrated") console.log(entry.reason);
+    });
   const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
-  let delivering = false;
+  let delivery: Promise<void> | null = null;
+  let ended = false;
   let deliverAgain = false;
   let changeSaid = false;
   const rt: Runtime = {
     ...options,
     ports: options.ports ?? {},
-    log:
-      options.log ??
-      ((entry) => {
-        if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
-        else if (entry.event === "database_migrated") console.log(entry.reason);
-      }),
+    log(entry) {
+      const request = requestContext()?.id;
+      log(request === undefined ? entry : { ...entry, request });
+    },
     // Times are compared as texts, so a clock that gives another form would answer wrong.
     now: () => {
       const given = clock();
       const time = parseValue({ type: "timestamp" }, given);
       if (!time.ok) {
         throw new Error(
-          `The clock "now" gave ${JSON.stringify(given)}. It must give a time with a zone, such as "2027-03-01T09:00:00.000Z".`,
+          `The clock "now" gave ${shown(given)}. It must give a time with a zone, such as "2027-03-01T09:00:00.000Z".`,
         );
       }
       return time.value as string;
@@ -180,40 +170,48 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         return option && { ...option, set: option.set_name, active: Boolean(option.active) };
       },
     },
-    async deliverEvents() {
-      if (!rt.onEvent) return;
+    deliverEvents() {
+      if (!rt.onEvent || ended) return Promise.resolve();
       // One that is stored while the last one is sent is not left behind.
       deliverAgain = true;
-      if (delivering) return;
-      delivering = true;
-      const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
-      const next = () => rt.exclusive(() => rt.transaction("read", () => rt.get(sql)));
-      try {
-        while (deliverAgain) {
-          deliverAgain = false;
-          for (let e = await next(); e; e = await next()) {
-            const { seq, name, created_at } = e;
-            await rt.onEvent({ seq, name, payload: JSON.parse(e.payload), created_at });
-            // A command may be waiting for a port with its transaction open on this connection.
-            // The mark must not become a part of it, and be lost when that command fails.
-            await rt.exclusive(() =>
-              rt.transaction("write", () =>
-                rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-                  at: new Date().toISOString(),
-                  seq,
-                }),
-              ),
-            );
-          }
-        }
-      } catch (error) {
-        const known = error instanceof Problem && error.code === "DatabaseChanged";
-        if (!known) rt.log({ level: "error", event: "event_delivery_failed", error });
-      } finally {
-        delivering = false;
-      }
+      // An event is nobody's request, also when one happened to start this.
+      delivery ??= outsideRequest(deliver).finally(() => {
+        delivery = null;
+      });
+      return delivery;
+    },
+    endDelivery() {
+      ended = true;
+      return delivery ?? Promise.resolve();
     },
   };
+  async function deliver(): Promise<void> {
+    const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
+    const next = () =>
+      ended ? undefined : rt.exclusive(() => rt.transaction("read", () => rt.get(sql)));
+    try {
+      while (deliverAgain) {
+        deliverAgain = false;
+        for (let e = await next(); e; e = await next()) {
+          const { seq, name, created_at } = e;
+          await rt.onEvent?.({ seq, name, payload: JSON.parse(e.payload), created_at });
+          // A command may be waiting for a port with its transaction open on this connection.
+          // The mark must not become a part of it, and be lost when that command fails.
+          await rt.exclusive(() =>
+            rt.transaction("write", () =>
+              rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
+                at: new Date().toISOString(),
+                seq,
+              }),
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      const known = error instanceof Problem && error.code === "DatabaseChanged";
+      if (!known) rt.log({ level: "error", event: "event_delivery_failed", error });
+    }
+  }
   function databaseChanged(): Problem {
     if (!changeSaid) {
       changeSaid = true;
@@ -360,7 +358,7 @@ export function insertRow(rt: Runtime, caller: Caller, entity: string, values: R
         level: "error",
         event: "unknown_actor",
         operation: `create ${entity}`,
-        reason: `The caller ${creator} is not a row in User, so created_by_id cannot be stored. authenticate must return the id of a stored User.`,
+        reason: `The caller, with the id ${shown(creator)}, is not a row in User, so created_by_id cannot be stored. authenticate must return the id of a stored User.`,
       });
       throw new Problem(422, "ReferenceViolation", "The caller is not a stored user.");
     }

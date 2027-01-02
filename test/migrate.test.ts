@@ -1579,7 +1579,8 @@ test("a database made by vard-app 0.1.2 starts as it is, and is left alone when 
     before.close();
     const { rows, logged } = start();
     // What the runtime has for itself is added, and is empty.
-    const added = (name: unknown) => /^(sqlite_autoindex_)?_vard_(schema|auth_)/.test(String(name));
+    const added = (name: unknown) =>
+      /^(sqlite_autoindex_)?_vard_(schema|meta|auth_)/.test(String(name));
     const own = ([name]: unknown[]) => !added(name);
     assert.deepEqual(rows.rows.filter(own), was.rows);
     assert.deepEqual(

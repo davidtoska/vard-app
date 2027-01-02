@@ -19,8 +19,14 @@ export class ApiError extends Error {
   status: number;
   code: string;
   errors: { field: string; message: string }[];
-  constructor(problem: { status: number; code: string; detail?: string; errors?: [] }) {
+  /** What the log of the server calls the request. Show it to the one who asks for help. */
+  requestId: string | null;
+  constructor(
+    problem: { status: number; code: string; detail?: string; errors?: [] },
+    requestId: string | null = null,
+  ) {
     super(problem.detail ?? problem.code);
+    this.requestId = requestId;
     this.status = problem.status;
     this.code = problem.code;
     this.errors = problem.errors ?? [];
@@ -62,7 +68,7 @@ export function createClient(options: ClientOptions) {
       signal,
     });
     const json = await reply.json();
-    if (!reply.ok) throw new ApiError(json);
+    if (!reply.ok) throw new ApiError(json, reply.headers.get("x-request-id"));
     return json as T;
   }
   return {
@@ -121,7 +127,7 @@ export function createClient(options: ClientOptions) {
           body,
         });
         const json = await reply.json();
-        if (!reply.ok) throw new ApiError(json);
+        if (!reply.ok) throw new ApiError(json, reply.headers.get("x-request-id"));
         return json as UploadedFile;
       },
       url: <E extends keyof FileFields>(entity: E, id: string, field: FileFields[E]) =>
@@ -131,7 +137,7 @@ export function createClient(options: ClientOptions) {
           `/files/${String(entity)}/${encodeURIComponent(id)}/${String(field)}`,
           { method: "GET" },
         );
-        if (!reply.ok) throw new ApiError(await reply.json());
+        if (!reply.ok) throw new ApiError(await reply.json(), reply.headers.get("x-request-id"));
         return reply;
       },
     },

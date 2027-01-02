@@ -168,7 +168,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
     publicUrl: "http://localhost:3000",
     ...options,
     log: (entry) => {
-      if (entry.event === "internal_error") {
+      if (entry.event === "internal_error" || entry.event === "command_timeout") {
         const err = entry.error;
         causes.push(err instanceof Error ? (err.stack ?? err.message) : String(err));
       }

@@ -7,13 +7,15 @@ import { handlers } from "./handlers.ts";
 import {
   type App as RuntimeApp,
   type AppOptions,
+  bodyReader,
   createApp as createRuntimeApp,
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import { AUTH_LIMIT, type Auth, type SignIn } from "./runtime/auth.ts";
+import type { Auth, SignIn } from "./runtime/auth.ts";
 import { readMigrations } from "./runtime/changes.ts";
-import { useWal } from "./runtime/schema.ts";
+import { requestContext } from "./runtime/log.ts";
+import { refuseRestoring, useWal } from "./runtime/schema.ts";
 import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
@@ -52,12 +54,13 @@ export const migrations = readMigrations(new URL("../", import.meta.url), "0.1.2
 
 /** Opens a database file, and makes it if it is not there. `:memory:` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path === ":memory:") return new DatabaseSync(path);
+  refuseRestoring(path);
+  mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
-  if (path !== ":memory:") {
-    useWal(db);
-    db.exec("PRAGMA synchronous = NORMAL;");
-  }
+  useWal(db);
+  // What a command has answered is on the disk, also when the power goes the moment after.
+  db.exec("PRAGMA synchronous = FULL;");
   return db;
 }
 
@@ -91,6 +94,11 @@ export interface Options
 /** What @hono/node-server gives with a request: the connection it came on. */
 interface NodeEnv {
   incoming?: { socket?: { remoteAddress?: string } };
+  /**
+   * The address that startServer has found for the caller, from a proxy that it knows, or null
+   * when it is not known. What the request itself says about it is then not looked at.
+   */
+  caller?: string | null;
 }
 
 function problemResponse(status: number, code: string, detail: string): globalThis.Response {
@@ -119,37 +127,6 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
-async function readBounded(
-  stream: ReadableStream<Uint8Array> | null,
-  limit: number,
-): Promise<{ body: Uint8Array; truncated: boolean }> {
-  if (!stream) return { body: new Uint8Array(), truncated: false };
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (truncated) continue;
-    size += value.byteLength;
-    if (size > limit) {
-      truncated = true;
-      await reader.cancel().catch(() => {});
-      break;
-    }
-    chunks.push(value);
-  }
-  if (truncated) return { body: new Uint8Array(), truncated: true };
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body, truncated: false };
-}
-
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
@@ -174,22 +151,27 @@ export function createApp(options: Options): App {
     raw.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    const limit = answerAuth ? AUTH_LIMIT : core.bodyLimit(method, path);
-    const hasBody = method !== "GET" && method !== "HEAD" && limit !== null;
-    const payload = hasBody
-      ? await readBounded(raw.body, limit)
-      : { body: new Uint8Array(), truncated: false };
+    const { incoming, caller } = (env ?? {}) as NodeEnv;
+    if (caller !== undefined) {
+      delete headers["x-forwarded-for"];
+      delete headers.forwarded;
+    }
+    const reader = bodyReader(raw.body as unknown as AsyncIterable<Uint8Array> | null);
+    let cut = false;
     const reply = await (answerAuth ?? core.call)({
       method,
       path,
       headers,
-      body: payload.body,
-      truncated: payload.truncated,
-      remote: (env as NodeEnv | undefined)?.incoming?.socket?.remoteAddress,
+      read: async (limit) => {
+        const payload = await reader(limit);
+        cut = payload.truncated;
+        return payload;
+      },
+      remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
-    if (payload.truncated) response.headers.set("Connection", "close");
+    if (cut) response.headers.set("Connection", "close");
     return response;
   };
 
@@ -214,7 +196,7 @@ export function createApp(options: Options): App {
     core.runtime.log({
       level: "error",
       event: "internal_error",
-      operation: `${c.req.method} ${new URL(c.req.url).pathname}`,
+      operation: requestContext()?.route ?? "unknown",
       error: err,
     });
     return problemResponse(500, "InternalError", "Something went wrong.");

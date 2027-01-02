@@ -13,7 +13,7 @@ import {
   updateRow,
 } from "./runtime.ts";
 import { q, toDb } from "./schema.ts";
-import { canonicalJson, isObject, Problem, parseFields } from "./util.ts";
+import { canonicalJson, isObject, Problem, parseFields, shown } from "./util.ts";
 
 const NOT_FOUND = () => new Problem(404, "NotFound", "There is no such row.");
 
@@ -34,6 +34,34 @@ export interface Reply {
   replayed: boolean;
 }
 
+/** A handler that took longer than it may. Its command did nothing. */
+export class CommandTimeout extends Error {
+  constructor(name: string, ms: number) {
+    super(
+      `${name} did not end in ${ms / 1000} seconds, so it was stopped, and nothing it did was stored. What it did through a port is done. Is a port waiting for something that does not answer?`,
+    );
+    this.name = "CommandTimeout";
+  }
+}
+
+/**
+ * Runs a handler, and not for longer than it may take. Commands wait for each other, so one that
+ * never ends would stop all of them. What the handler does afterwards is stopped by its context.
+ */
+async function withLimit<T>(name: string, ms: number | undefined, work: () => T | Promise<T>) {
+  const result = work();
+  if (!(result instanceof Promise) || ms === undefined) return result;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CommandTimeout(name, ms)), ms);
+  });
+  try {
+    return await Promise.race([result, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Steps 4 to 10. The caller, the key and the input are already checked. */
 export async function runCommand(
   rt: Runtime,
@@ -41,6 +69,7 @@ export async function runCommand(
   name: string,
   key: string | undefined,
   input: Record<string, any>,
+  timeout?: number,
 ): Promise<Reply> {
   const { doc } = rt;
   const command = doc.commands[name];
@@ -68,8 +97,14 @@ export async function runCommand(
 
     const handler = rt.handlers[name];
     if (!handler) throw new Error(`There is no handler for ${name}.`);
-    const result = ((await handler(handlerContext(rt, caller, name, input, target))) ??
-      {}) as Record<string, any>;
+    const { context, end } = handlerContext(rt, caller, name, input, target);
+    let result: Record<string, any>;
+    try {
+      result = ((await withLimit(name, timeout, () => handler(context))) ?? {}) as typeof result;
+    } finally {
+      // The transaction ends here. What the handler left running must not write in the next one.
+      end();
+    }
 
     const data: Record<string, any> = {};
     for (const [field, def] of Object.entries<any>(command.output ?? {})) {
@@ -186,9 +221,7 @@ function matchSql(rt: Runtime, entity: string, fields: Record<string, any>, matc
       const plain = { ...def, nullable: false, constraints: undefined };
       const parsed = parseValue(plain, value, rt.doc.types);
       if (!parsed.ok) {
-        throw new Error(
-          `A find on ${entity} got ${JSON.stringify(value)} for ${field}. ${parsed.message}`,
-        );
+        throw new Error(`A find on ${entity} got ${shown(value)} for ${field}. ${parsed.message}`);
       }
       stored = parsed.value;
     }
@@ -332,7 +365,10 @@ export function storedRows(
   return tx;
 }
 
-/** Step 9. The handler reads stored rows without policies, but can only do what is declared. */
+/**
+ * Step 9. The handler reads stored rows without policies, but can only do what is declared. After
+ * `end` it can do nothing: the steps from 5 to 10 are one transaction, and it is over.
+ */
 function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, target: any) {
   const { doc } = rt;
   const command = doc.commands[name];
@@ -346,12 +382,35 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
     update: writes[entity]?.update,
     delete: Boolean(writes[entity]?.delete),
   }));
+  let live = true;
+  const guard =
+    <A extends any[], R>(what: string, work: (...args: A) => R) =>
+    (...args: A): R => {
+      if (!live) {
+        throw new Error(
+          `${name} has ended, and its handler called ${what} afterwards. Is an await missing?`,
+        );
+      }
+      return work(...args);
+    };
+  for (const [entity, methods] of Object.entries<Record<string, any>>(tx)) {
+    for (const [method, work] of Object.entries(methods)) {
+      methods[method] = guard(`tx.${entity}.${method}`, work);
+    }
+  }
   const ports: Record<string, any> = {};
   for (const port of command.uses_ports ?? []) {
-    if (!rt.ports[port]) throw new Error(`The port ${port} is not set up.`);
-    ports[port] = rt.ports[port];
+    const given = rt.ports[port];
+    if (!given) throw new Error(`The port ${port} is not set up.`);
+    // Called on the port itself, which can be an object that needs its `this`.
+    ports[port] = Object.fromEntries(
+      Object.keys(doc.ports[port].methods ?? {}).map((method) => [
+        method,
+        guard(`ports.${port}.${method}`, (input: any) => given[method]!(input)),
+      ]),
+    );
   }
-  return {
+  const context = {
     actor: caller.actor,
     client: caller.client,
     now: caller.now,
@@ -359,7 +418,7 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
     target,
     tx,
     ports,
-    emit(event: string, payload: Record<string, any>) {
+    emit: guard("emit", (event: string, payload: Record<string, any>) => {
       if (!(command.emits ?? []).includes(event)) throw new Error(`${name} cannot emit ${event}.`);
       let checked: Record<string, any>;
       try {
@@ -372,11 +431,15 @@ function handlerContext(rt: Runtime, caller: Caller, name: string, input: any, t
         `INSERT INTO "_vard_events" ("name", "payload", "created_at") VALUES (:name, :payload, :now)`,
         { name: event, payload: JSON.stringify(checked), now: caller.now },
       );
-    },
+    }),
     fail(code: string, detail?: string): never {
       const status = command.errors?.[code];
       if (status === undefined) throw new Error(`${name} has no error ${code}.`);
       throw new Problem(status, code, detail ?? "The command stopped.");
     },
   };
+  const end = () => {
+    live = false;
+  };
+  return { context, end };
 }

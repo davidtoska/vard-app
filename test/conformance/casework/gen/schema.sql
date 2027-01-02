@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS "_vard_schema" (
   "applied_at" TEXT NOT NULL
 ) STRICT;
 
+-- What is known about the database file itself, such as that it has been used in production.
+CREATE TABLE IF NOT EXISTS "_vard_meta" (
+  "key" TEXT PRIMARY KEY,
+  "value" TEXT NOT NULL
+) STRICT;
+
 -- Signing in: see docs/signing-in.md of vard-app. No view, command or handler can reach these.
 -- A password, a session and a link are only here as hashes.
 CREATE TABLE IF NOT EXISTS "_vard_auth_accounts" (

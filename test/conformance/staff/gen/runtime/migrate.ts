@@ -1717,3 +1717,14 @@ export function oldProblems(db: DatabaseSync, doc: Doc): string[] {
   }
   return out;
 }
+
+/** Makes the database of a service at a path where there is none. */
+export function createDatabase(file: string, doc: Doc, migrations: Migrations): void {
+  const db = new DatabaseSync(file, { timeout: 5000 });
+  try {
+    useWal(db);
+    migrateDatabase(db, doc, { migrations });
+  } finally {
+    db.close();
+  }
+}

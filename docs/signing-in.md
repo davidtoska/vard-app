@@ -4,7 +4,7 @@ An app made by `vard-app` has a real sign-in from its first day: accounts with a
 
 ## The first administrator
 
-Nobody can sign in to a new app. There is no default password, and no open page for the first user. Start the server once, so that the database is there, and then, where it runs:
+Nobody can sign in to a new app. There is no default password, and no open page for the first user. Start the server once, or run `node gen/ops.ts create`, so that the database is there, and then, where it runs:
 
 ```
 npm run user add ada@example.com role=admin "name=Ada Strand"
@@ -77,23 +77,13 @@ Whoever can write `User.role` can become anything. Let only the highest role run
 | `PUBLIC_URL` | The address people use, such as `https://app.example.com`, and nothing after it |
 | `NODE_ENV` | `production`. The server then refuses to start without `PUBLIC_URL`, and with the sign-in for development |
 
+Everything else about it is in [production.md](production.md).
+
 - It must be https, since a password and a session would otherwise be sent in the open. `http` is accepted for `localhost` only. When something in front of the server handles https, give the address that people see.
 - With a wrong `PUBLIC_URL` every sign-in is refused with `OtherSite`, and the log says which address it should have been.
-- The page should be sent with `Referrer-Policy: same-origin`, and **not** `no-referrer`: a browser then sends `Origin: null` on some requests from the page itself, and they are refused.
-- **Your proxy must send `X-Forwarded-For`.** Many do not by themselves: in nginx it is `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The server sees the address of the proxy, and not of the caller. Without the header it cannot tell them apart, and counts everybody as one address: 100 wrong passwords from anyone then stop everybody from signing in for 15 minutes. The log says `unknown_address` at the first attempt.
-- With the header, attempts are only limited for each login, and the log says `unknown_address` too. To count them for each address, give `vard.fetch` the address that your own proxy added last, and take the header away. Only do it for a proxy that you know sets it:
-
-```ts
-// The app is only reached through our own proxy, which adds the caller last.
-server.all("/auth/*", (c) => {
-  const headers = new Headers(c.req.raw.headers);
-  const remoteAddress = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
-  headers.delete("x-forwarded-for");
-  return vard.fetch(new Request(c.req.raw, { headers }), { incoming: { socket: { remoteAddress } } });
-});
-```
-
-- A backup has the hashes of the passwords in it: keep it as secret as the database. A backup that is put back also brings back accounts that were closed after it was made, and sessions that were ended. Close them again with `npm run user close`, and end the sessions with `npm run user sign-out`.
+- The server sends the page with `Referrer-Policy: same-origin`. A proxy must not change it to `no-referrer`: a browser then sends `Origin: null` on some requests from the page itself, and they are refused.
+- **Behind a proxy, set `TRUST_PROXY`** to how many there are, and let each send `X-Forwarded-For`: see "Behind a proxy" in [production.md](production.md). Otherwise the server sees the address of the proxy, and counts everybody as one: 100 wrong passwords from anyone then stop everybody from signing in for 15 minutes. The log says `proxy_not_counted`.
+- A backup has the hashes of the passwords in it: keep it as secret as the database. `node gen/ops.ts restore` ends every session and every link, and names the accounts that are closed now, since they can be open in the backup. Close them again with `npm run user close`.
 
 ## Trying the app
 
@@ -152,7 +142,7 @@ An app where no people sign in has a function in `src/auth.ts` instead, which do
 
 ## An identity provider
 
-`vard.auth.signInExternal({ provider, userId })` opens a session for somebody that another service has signed in, such as Entra ID or Google. It is the place for it, and the rest is yours to write in `src/main.ts`, with a library that knows the protocol:
+`vard.auth.signInExternal({ provider, userId })` opens a session for somebody that another service has signed in, such as Entra ID or Google. It is the place for it, and the rest is yours to write in `routes` of `src/main.ts`, with a library that knows the protocol:
 
 1. Your own address sends the browser to the provider, with a `state` that you can check.
 2. Your own address for the answer checks the answer and the `state`, and finds the stored `User`.
@@ -176,7 +166,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 - **Attempts.** 10 in 15 minutes for a login from one address, 50 for a login from all addresses, and 100 for an address. They are counted before the password is checked. Changing a password counts in the same way. Otherwise those who are signed in notice nothing.
 - **What an answer tells.** A user name that nobody has, a wrong password and a closed account give the same answer, after the same work.
 - **When a session ends**, the sign-in is shown over the screens, and what the user had typed is there afterwards. When somebody signs out, or another user signs in, the screens are gone at once.
-- **The log** gets `signed_in`, `sign_in_failed`, `sign_in_limited`, `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`, with `user_id` and `address`. Never a password, a link or a session. Only entries with the level `error` are printed by default: give `createApp` a `log` to keep the others.
+- **The log** gets `signed_in`, `sign_in_failed`, `sign_in_limited`, `signed_out`, `password_changed`, `link_made`, `link_used`, `account_closed` and `no_role`, with `user_id` and `address`. Never a password, a link or a session. They are in the log of the server with everything else, and are the only lines there that say who somebody is.
 
 ### The addresses
 
@@ -198,8 +188,7 @@ They are beside the service, and not under `/api`. All but the two first are `PO
 
 - No second factor, and no email. Use an identity provider when you need the first.
 - Somebody who knows a login can use up its 50 attempts, and keep that user from signing in for 15 minutes at a time. An open session goes on, but its user cannot change the password in that time: the current password is counted as an attempt. `npm run user link` makes a link that changes it all the same.
-- Behind a proxy that does not send `X-Forwarded-For`, anyone can stop everybody from signing in: see "Where others use the app".
-- Behind a proxy that sends it and is not set up further, guessing one password for many users is held back only by how many passwords the server checks at once.
+- Behind a proxy that `TRUST_PROXY` does not count, anyone can stop everybody from signing in: see "Where others use the app".
 - When more than 20 passwords wait to be checked, the next one is answered `Busy`. A small server is slower than the one this was measured on.
 - While the sign-in waits over the screens of a session that ended, those screens are still in the memory of the browser.
 
@@ -209,7 +198,7 @@ An app made before vard-app had this keeps its own `src/auth.ts`, and works as i
 
 1. **The role.** Give `User` a field `role`, as above. In a service that is in use the rows need a value: `npm run migration user-role`, and give them the role that may do the least. A person decides who gets more.
 2. **`src/auth.ts`**: replace it with the one at the top of this page. Where it read API keys, they go in `otherwise`.
-3. **`src/main.ts`**: give `createApp` `publicUrl: process.env.PUBLIC_URL` and `developmentSignIn: process.env.VARD_DEV_AUTH === "1"`. Remove `/dev/users`. Add `server.all("/auth/*", (c) => vard.fetch(c.req.raw, c.env));`, and give `vard.fetch` `c.env` under `/api` too. The first user gets a `role`, and is only made with `VARD_DEV_AUTH`.
+3. **`src/main.ts`**: replace it, as "An app from before" in [production.md](production.md) says. Remove `/dev/users`. The first user gets a `role`, and is only made in `developmentData`.
 4. **The screens**: in `web/App.tsx`, put `SignIn` from `gen/ui/sign-in.tsx` around them, as below, and remove `web/dev-sign-in.tsx`. In `vite.config.ts`, change the proxy, and add the `cssTarget` that `npm run gen` names.
 5. **`package.json`**: add the script `"user": "node gen/user.ts"`. Then `npm run user list`, and `npm run user invite` for each user who is there.
 

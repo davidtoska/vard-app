@@ -9,6 +9,7 @@ import { handlerDraft, handlerPath, sample, testDraft, testPath } from "./drafts
 import { metaFile } from "./meta.ts";
 import { REACT_RUNTIME, webScaffold } from "./react.ts";
 import { LIBRARIES, PACKAGE, ROOT } from "./self.ts";
+import { CONFIG_DRAFT, mainDraft, opsFile, serverFile } from "./server.ts";
 import {
   authDraft,
   authFile,
@@ -92,6 +93,14 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
     ),
     "gen/auth.ts": authFile(doc, HEADER),
     "gen/user.ts": USER,
+    "gen/server.ts": serverFile(HEADER, {
+      firstAdministrator: peopleClients(doc).length ? firstAdministrator(doc) : [],
+      developer: {
+        client: Object.keys(doc.clients).find((c) => doc.clients[c].auth !== "none") ?? "...",
+        role: doc.roles[0] ?? "...",
+      },
+    }),
+    "gen/ops.ts": opsFile(HEADER, MADE_BY),
     "gen/migration.ts": MIGRATION,
     "gen/migrate.ts": MIGRATE,
     "gen/meta.ts": metaFile(doc, HEADER),
@@ -115,6 +124,8 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
     const shown = (options.ui as Doc | undefined)?.client;
     const { [APP_TEST]: appTest, [SIGN_IN_TEST]: signInTest, ...start } = scaffold(doc, shown);
     Object.assign(once, start);
+    // An app with a main.ts from before has its configuration there.
+    alongside["src/config.ts"] = { of: "src/main.ts", text: CONFIG_DRAFT };
     alongside[APP_TEST] = { of: "src/main.ts", text: appTest! };
     if (signInTest) alongside[SIGN_IN_TEST] = { of: "src/auth.ts", text: signInTest };
   }
@@ -218,13 +229,15 @@ import { handlers } from "./handlers.ts";
 import {
   type App as RuntimeApp,
   type AppOptions,
+  bodyReader,
   createApp as createRuntimeApp,
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import { AUTH_LIMIT, type Auth, type SignIn } from "./runtime/auth.ts";
+import type { Auth, SignIn } from "./runtime/auth.ts";
 import { readMigrations } from "./runtime/changes.ts";
-import { useWal } from "./runtime/schema.ts";
+import { requestContext } from "./runtime/log.ts";
+import { refuseRestoring, useWal } from "./runtime/schema.ts";
 import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
 export type { AppOptions, Request, Response } from "./runtime/app.ts";
@@ -263,12 +276,13 @@ export const migrations = readMigrations(new URL("../", import.meta.url), ${MADE
 
 /** Opens a database file, and makes it if it is not there. \`:memory:\` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path === ":memory:") return new DatabaseSync(path);
+  refuseRestoring(path);
+  mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
-  if (path !== ":memory:") {
-    useWal(db);
-    db.exec("PRAGMA synchronous = NORMAL;");
-  }
+  useWal(db);
+  // What a command has answered is on the disk, also when the power goes the moment after.
+  db.exec("PRAGMA synchronous = FULL;");
   return db;
 }
 
@@ -302,6 +316,11 @@ export interface Options
 /** What @hono/node-server gives with a request: the connection it came on. */
 interface NodeEnv {
   incoming?: { socket?: { remoteAddress?: string } };
+  /**
+   * The address that startServer has found for the caller, from a proxy that it knows, or null
+   * when it is not known. What the request itself says about it is then not looked at.
+   */
+  caller?: string | null;
 }
 
 function problemResponse(status: number, code: string, detail: string): globalThis.Response {
@@ -330,37 +349,6 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
-async function readBounded(
-  stream: ReadableStream<Uint8Array> | null,
-  limit: number,
-): Promise<{ body: Uint8Array; truncated: boolean }> {
-  if (!stream) return { body: new Uint8Array(), truncated: false };
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (truncated) continue;
-    size += value.byteLength;
-    if (size > limit) {
-      truncated = true;
-      await reader.cancel().catch(() => {});
-      break;
-    }
-    chunks.push(value);
-  }
-  if (truncated) return { body: new Uint8Array(), truncated: true };
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body, truncated: false };
-}
-
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
@@ -385,22 +373,27 @@ export function createApp(options: Options): App {
     raw.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
-    const limit = answerAuth ? AUTH_LIMIT : core.bodyLimit(method, path);
-    const hasBody = method !== "GET" && method !== "HEAD" && limit !== null;
-    const payload = hasBody
-      ? await readBounded(raw.body, limit)
-      : { body: new Uint8Array(), truncated: false };
+    const { incoming, caller } = (env ?? {}) as NodeEnv;
+    if (caller !== undefined) {
+      delete headers["x-forwarded-for"];
+      delete headers.forwarded;
+    }
+    const reader = bodyReader(raw.body as unknown as AsyncIterable<Uint8Array> | null);
+    let cut = false;
     const reply = await (answerAuth ?? core.call)({
       method,
       path,
       headers,
-      body: payload.body,
-      truncated: payload.truncated,
-      remote: (env as NodeEnv | undefined)?.incoming?.socket?.remoteAddress,
+      read: async (limit) => {
+        const payload = await reader(limit);
+        cut = payload.truncated;
+        return payload;
+      },
+      remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
-    if (payload.truncated) response.headers.set("Connection", "close");
+    if (cut) response.headers.set("Connection", "close");
     return response;
   };
 
@@ -425,7 +418,7 @@ export function createApp(options: Options): App {
     core.runtime.log({
       level: "error",
       event: "internal_error",
-      operation: \`\${c.req.method} \${new URL(c.req.url).pathname}\`,
+      operation: requestContext()?.route ?? "unknown",
       error: err,
     });
     return problemResponse(500, "InternalError", "Something went wrong.");
@@ -645,7 +638,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
     publicUrl: "http://localhost:3000",
     ...options,
     log: (entry) => {
-      if (entry.event === "internal_error") {
+      if (entry.event === "internal_error" || entry.event === "command_timeout") {
         const err = entry.error;
         causes.push(err instanceof Error ? (err.stack ?? err.message) : String(err));
       }
@@ -970,8 +963,14 @@ export class ApiError extends Error {
   status: number;
   code: string;
   errors: { field: string; message: string }[];
-  constructor(problem: { status: number; code: string; detail?: string; errors?: [] }) {
+  /** What the log of the server calls the request. Show it to the one who asks for help. */
+  requestId: string | null;
+  constructor(
+    problem: { status: number; code: string; detail?: string; errors?: [] },
+    requestId: string | null = null,
+  ) {
     super(problem.detail ?? problem.code);
+    this.requestId = requestId;
     this.status = problem.status;
     this.code = problem.code;
     this.errors = problem.errors ?? [];
@@ -1013,7 +1012,7 @@ export function createClient(options: ClientOptions) {
       signal,
     });
     const json = await reply.json();
-    if (!reply.ok) throw new ApiError(json);
+    if (!reply.ok) throw new ApiError(json, reply.headers.get("x-request-id"));
     return json as T;
   }
   return {
@@ -1072,7 +1071,7 @@ export function createClient(options: ClientOptions) {
           body,
         });
         const json = await reply.json();
-        if (!reply.ok) throw new ApiError(json);
+        if (!reply.ok) throw new ApiError(json, reply.headers.get("x-request-id"));
         return json as UploadedFile;
       },
       url: <E extends keyof FileFields>(entity: E, id: string, field: FileFields[E]) =>
@@ -1082,7 +1081,7 @@ export function createClient(options: ClientOptions) {
           \`/files/\${String(entity)}/\${encodeURIComponent(id)}/\${String(field)}\`,
           { method: "GET" },
         );
-        if (!reply.ok) throw new ApiError(await reply.json());
+        if (!reply.ok) throw new ApiError(await reply.json(), reply.headers.get("x-request-id"));
         return reply;
       },
     },
@@ -1120,6 +1119,11 @@ export function startFiles(name: string, version: string): Record<string, string
           "db:reset": "vard-app reset",
           // Who can sign in. It is in gen/, since vard-app is not there where the app runs.
           user: "node gen/user.ts",
+          // Where others use the app: docs/production.md of vard-app.
+          production: "vard-app production",
+          "db:create": "node gen/ops.ts create",
+          backup: "node gen/ops.ts backup",
+          restore: "node gen/ops.ts restore",
           // For a service that is in use: what becomes of the rows when it changes.
           release: "vard-app release",
           migration: "vard-app migration",
@@ -1170,7 +1174,7 @@ export function startFiles(name: string, version: string): Record<string, string
       null,
       2,
     )}\n`,
-    ".gitignore": "node_modules/\ndata/\ndist/\n",
+    ".gitignore": "node_modules/\ndata/\ndist/\n.env*\n!.env.example\n*.db\n*.db-*\n*.db.*\n",
   };
 }
 
@@ -1299,20 +1303,20 @@ ${ports.join("\n")}
 `;
 }
 
-/** The part of src/main.ts that makes users to try the app with, in development only. */
+/** The part of src/main.ts that makes users to try the app with. */
 function developmentUsers(doc: Doc): string {
   // A role is stored, and cannot be chosen: there is one user for each.
   const roles: (string | null)[] = roleSource(doc)?.from === "field" ? doc.roles : [null];
   const users = roles.map((role, i) => madeUpUser(doc, role, i + 1));
   const makes = users.every((values) => values !== null)
-    ? users.map((values) => `    tx.User.create({ ${values!.join(", ")} });`).join("\n")
-    : "    // Make them here: tx.User.create({ ... });";
-  return `  // Users that are made up, when there are none${roles.length > 1 ? ": one for each role" : ""}.
-  // vard.system reads and writes stored rows as the application itself, without policies.
-  await vard.system((tx) => {
-    if (tx.User.count() > 0) return;
+    ? users.map((values) => `      tx.User.create({ ${values!.join(", ")} });`).join("\n")
+    : "      // Make them here: tx.User.create({ ... });";
+  return `    // Users that are made up, when there are none${roles.length > 1 ? ": one for each role" : ""}.
+    // vard.system reads and writes stored rows as the application itself, without policies.
+    await vard.system((tx) => {
+      if (tx.User.count() > 0) return;
 ${makes}
-  });`;
+    });`;
 }
 
 /** The files around gen/. `shown` is the client of the interface, when there is one. */
@@ -1325,37 +1329,6 @@ function scaffold(doc: Doc, shown?: string): Record<string, string> {
   const people = peopleClients(doc);
   const signInClient = [shown, "web", ...people].find((c) => c && people.includes(c));
   const devClient = signedIn[0];
-  const development =
-    signInClient !== undefined
-      ? `
-if (development) {
-${developmentUsers(doc)}
-  const [first] = await vard.system((tx) => tx.User.find({}, { limit: 1 }));
-  console.log("Sign-in for development is on: choose who to be at the top of the page, without a password.");
-  if (first) {
-    console.log("A request without the screens says who it is from in a header:");
-    console.log(\`  Vard-Dev-Actor: \${JSON.stringify({ id: first.id })}\`);
-  }
-} else if (!vard.auth?.hasAccounts()) {
-  console.log("Nobody can sign in yet. Make the first administrator:");
-${firstAdministrator(doc)
-  .map((line) => `  console.log(${JSON.stringify(line)});`)
-  .join("\n")}
-}
-`
-      : `
-// FOR DEVELOPMENT ONLY, as in src/auth.ts: with "npm run dev" a request says itself who it is
-// from, and there is a user to be.
-if (development) {
-${developmentUsers(doc)}
-  const [first] = await vard.system((tx) => tx.User.find({}, { limit: 1 }));
-  if (first) {
-    const actor = { client: ${JSON.stringify(devClient ?? "...")}, id: first.id, role: ${JSON.stringify(doc.roles[0] ?? "...")} };
-    console.log("A request says who it is from in a header. Never run like this for others:");
-    console.log(\`  Vard-Dev-Actor: \${JSON.stringify(actor)}\`);
-  }
-}
-`;
   return {
     ...startFiles(id, doc.service.version),
     ...(hasPorts ? { "src/ports.ts": portsDraft(doc) } : {}),
@@ -1402,100 +1375,7 @@ export const authenticate: Authenticate = (request, _read) => {
   return null;
 };
 `,
-    "src/main.ts": `import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
-import { Hono } from "hono";
-import { createApp, openDatabase } from "../gen/app.ts";
-import { authenticate } from "./auth.ts";
-${hasPorts ? 'import { ports } from "./ports.ts";\n' : ""}
-// The server. This file is yours: vard-app wrote it once.
-//   PORT      where it listens. Default: 3000.
-//   HOST      the address it listens on. Default: every address of the machine, and only
-//             127.0.0.1 with "npm run dev".
-//   DATABASE  the file of the database. Default: data/${id}.db. It is made when it is missing.
-${
-  signInClient !== undefined
-    ? `//   PUBLIC_URL  the address people use, such as https://app.example.com. Sign-in needs it
-//             everywhere but on this machine. Default: http://localhost:3000.
-`
-    : ""
-}
-// VARD_DEV_AUTH=1, which "npm run dev" sets, is FOR DEVELOPMENT ONLY: a request from this machine
-// then says itself who it is from, without a password.
-const development = process.env.VARD_DEV_AUTH === "1";
-const vard = createApp({
-  db: openDatabase(process.env.DATABASE ?? "data/${id}.db"),
-  authenticate,${signInClient !== undefined ? "\n  publicUrl: process.env.PUBLIC_URL,\n  developmentSignIn: development," : ""}
-  prefix: "/api",${hasPorts ? "\n  ports," : ""}
-  // Events are stored with the changes. Send them on from here: throw to get one again.
-  onEvent: (event) => console.log("event", event.name, event.payload),
-});
-
-${development.trimStart()}
-const server = new Hono();
-// Not healthy when the tables were changed under a server that is running: it must start again.
-server.get("/health", (c) => {
-  const ok = vard.databaseFits();
-  return c.json({ ok, service: "${id}" }, ok ? 200 : 503);
-});
-
-// Everything under /api is answered by the service, an address it does not have too.
-// The screens are served from here and by Vite in development, which both are the same origin
-// as /api. So no other origin is let in: add cors from "hono/cors", with the origins you trust,
-// only when a page on another origin must call the service.
-server.all("/api", (c) => vard.fetch(c.req.raw, c.env));
-server.all("/api/*", (c) => vard.fetch(c.req.raw, c.env));${
-      signInClient !== undefined
-        ? `
-// Signing in. c.env is the connection: attempts to sign in are counted by where they come from.
-server.all("/auth/*", (c) => vard.fetch(c.req.raw, c.env));`
-        : ""
-    }
-
-// The screens, when "npm run build" has built them.
-const distWeb = fileURLToPath(new URL("../dist/web", import.meta.url));
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-};
-const file = (path: string, type: string) =>
-  new Response(Uint8Array.from(readFileSync(path)), {
-    headers: { "Content-Type": type, "X-Content-Type-Options": "nosniff" },
-  });
-server.get("*", (c) => {
-  const path = new URL(c.req.url).pathname;
-  const target = resolve(distWeb, path === "/" ? "index.html" : path.slice(1));
-  if (target.startsWith(distWeb + sep) && existsSync(target) && statSync(target).isFile()) {
-    return file(target, MIME[extname(target)] ?? "application/octet-stream");
-  }
-  // The address of a screen gets the page, which shows the screen. A file that is not there is
-  // not there.
-  const index = join(distWeb, "index.html");
-  if (extname(path) === "" && existsSync(index)) return file(index, MIME[".html"]!);
-  return c.notFound();
-});
-
-const port = Number(process.env.PORT ?? 3000);
-// With the sign-in for development on, a request says itself who it is from: then only this
-// machine may reach the server. HOST names another address to listen on.
-const hostname = process.env.HOST ?? (development ? "127.0.0.1" : undefined);
-serve({ fetch: server.fetch, port, hostname }, (info) => {
-  console.log(\`${doc.service.name} is running at http://localhost:\${info.port}\`);
-  if (!existsSync(join(distWeb, "index.html"))) {
-    console.log(
-      'The screens are not built, so only /api answers here. "npm run dev" shows them on http://localhost:5173, and "npm run build" builds them for this server.',
-    );
-  }
-});
-`,
+    "src/main.ts": mainDraft(doc, developmentUsers(doc)),
     ...(signInClient !== undefined ? { [SIGN_IN_TEST]: signInTest(doc) } : {}),
     [APP_TEST]: `import assert from "node:assert/strict";
 import { test } from "node:test";

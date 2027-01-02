@@ -1,4 +1,5 @@
 // How a vard/1 document is stored in SQLite: the tables, and values on their way in and out.
+import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { compareDecimals, entityFields } from "vard-format";
 import { type Doc, decimalSortKey, type FieldDef } from "./util.ts";
@@ -59,6 +60,12 @@ CREATE TABLE IF NOT EXISTS "_vard_schema" (
   "backup" TEXT,
   "made_by" TEXT NOT NULL,
   "applied_at" TEXT NOT NULL
+) STRICT;
+
+-- What is known about the database file itself, such as that it has been used in production.
+CREATE TABLE IF NOT EXISTS "_vard_meta" (
+  "key" TEXT PRIMARY KEY,
+  "value" TEXT NOT NULL
 ) STRICT;
 
 -- Signing in: see docs/signing-in.md of vard-app. No view, command or handler can reach these.
@@ -190,6 +197,50 @@ export function useWal(db: DatabaseSync, patience = 5000): void {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
+}
+
+/** When the database was first used in production, or null when it never was. */
+export function productionSince(db: DatabaseSync): string | null {
+  const there = db
+    .prepare(`SELECT 1 FROM main.sqlite_master WHERE "type" = 'table' AND "name" = '_vard_meta'`)
+    .get();
+  if (!there) return null;
+  const sql = `SELECT "value" FROM "_vard_meta" WHERE "key" = 'production_since'`;
+  return ((db.prepare(sql).get() as { value: string } | undefined)?.value ?? null) as string | null;
+}
+
+/** For what must never be done to a database that people use. Throws, and says what it was. */
+export function refuseInProduction(db: DatabaseSync, what: string): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `NODE_ENV is production, and ${what} is only for development. Nothing was done.`,
+    );
+  }
+  const since = productionSince(db);
+  if (since === null) return;
+  throw new Error(
+    `The database has been used in production since ${since.slice(0, 10)}, and ${what} is only for development. Nothing was done.`,
+  );
+}
+
+/** While this file is there, a restore is running or was stopped halfway. */
+export const restoringFile = (database: string) => `${database}.restoring`;
+
+/** The database is being put back. The one who starts a server reads only what to do. */
+export class Restoring extends Error {
+  constructor(message: string) {
+    super(message);
+    this.stack = message;
+  }
+}
+
+/** Refuses a database that is being put back: what is at its path now is not what it will be. */
+export function refuseRestoring(database: string): void {
+  const file = restoringFile(database);
+  if (!existsSync(file)) return;
+  throw new Restoring(
+    `${file} is there: a restore is running, or was stopped halfway. Run the restore again: node gen/ops.ts restore <backup>`,
+  );
 }
 
 /** Functions that the generated SQL uses for what SQLite cannot do the way the standard says. */

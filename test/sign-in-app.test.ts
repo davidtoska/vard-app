@@ -156,24 +156,25 @@ test("gen warns about a command that lets more roles than one write a role", () 
 
 test("the first administrator gets the role that makes the others, and it is never guessed", () => {
   const roles = ["employee", "owner"];
-  const printed = (parts: Parts) =>
-    generate(service(parts), { scaffold: true })
-      .once["src/main.ts"]!.split("Make the first administrator:")[1]!
-      .split("\n}")[0]!;
+  const printed = (parts: Parts): string => {
+    const { gen } = generate(service(parts), { scaffold: true });
+    const text = /^const NOBODY = (".*");$/m.exec(gen["gen/server.ts"]!)![1]!;
+    return JSON.parse(text).split("Make the first administrator:")[1];
+  };
   assert.match(printed({}), / role=admin/);
   // Only one of them may write a role.
-  assert.match(printed({ roles }), / role=owner"/);
+  assert.match(printed({ roles }), / role=owner$/);
   assert.doesNotMatch(printed({ roles }), /The role is one of/);
   // Both perhaps may, so a person chooses.
   const access = allow.authenticated();
   assert.equal(highestRole(service({ roles, access })), null);
   const open = printed({ roles, access });
-  assert.match(open, / role=\.\.\."/);
+  assert.match(open, / role=\.\.\.$/m);
   assert.match(
     open,
     /The role is one of employee, owner: choose the one that may make the others\./,
   );
-  assert.match(printed({ roles: ["employee"] }), / role=employee"/);
+  assert.match(printed({ roles: ["employee"] }), / role=employee$/);
 });
 
 test("an app that does not say which role a user has does not compile, and its draft lets nobody in", () => {
@@ -248,13 +249,11 @@ test("an app from before goes on as it was: its own sign-in, its rows, and no ne
       const main = a.read("src/main.ts");
       a.write(
         "src/main.ts",
-        main
-          .replace(/import \{ \w+( as authenticate)? \} from "\.\/auth\.ts"/, () =>
-            name === "authenticate"
-              ? 'import { authenticate } from "./auth.ts"'
-              : 'import { whoIsCalling as authenticate } from "./auth.ts"',
-          )
-          .replace("  developmentSignIn: development,\n", ""),
+        main.replace(/import \{ \w+( as authenticate)? \} from "\.\/auth\.ts"/, () =>
+          name === "authenticate"
+            ? 'import { authenticate } from "./auth.ts"'
+            : 'import { whoIsCalling as authenticate } from "./auth.ts"',
+        ),
       );
       assert.equal(tsc(a.dir).stdout, "");
     }

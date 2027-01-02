@@ -1,11 +1,20 @@
 #!/usr/bin/env node
 // The vard-app command: from a service and its screens to an application.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { DEPLOY_FILES } from "./deploy.ts";
 import { declared } from "./drafts.ts";
 import {
   type Generated,
@@ -26,6 +35,7 @@ import {
   releaseFrom,
   waitingFor,
 } from "./migration.ts";
+import { production, usesServer, writeDeployFiles } from "./production.ts";
 import { ROLE_DRAFT } from "./sign-in.ts";
 import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
@@ -43,7 +53,13 @@ const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite w
   vard-app reset [folder]   Removes the database for development, data/<service id>.db. It is
                             made again, empty, when the server starts.
 
-  In an app these are scripts of package.json: npm run gen, check, dev and db:reset.
+  vard-app production [folder]
+                            Whether the app is fit for others to use: looks at the code, and
+                            starts the app in production mode on an empty database.
+                            --url <address>: also looks at a server that runs there.
+                            --files: writes the Dockerfile, the CI and the scripts it lacks.
+
+  In an app these are scripts of package.json: npm run gen, check, dev, db:reset and production.
 
   For a service that is in use, in the folder of the app:
 
@@ -201,6 +217,15 @@ export function viteNotes(out: string): string[] {
   return notes;
 }
 
+/** A server of its own in src/main.ts, as an older vard-app wrote it. It belongs to the app. */
+export function serverNotes(out: string): string[] {
+  const path = join(out, "src/main.ts");
+  if (!existsSync(path) || usesServer(readFileSync(path, "utf8"))) return [];
+  return [
+    'src/main.ts starts a server of its own, without a request log, limits, safe headers or graceful stop. See "An app from before" in node_modules/vard-app/docs/production.md.',
+  ];
+}
+
 /** Test files that are named after a command the document does not have. */
 export function testsWithoutCommand(out: string, commands: string[]): string[] {
   const used = new Set(commands.map(testPath));
@@ -271,7 +296,9 @@ function generateFrom(run: Run): number {
       );
     }
     for (const note of handlerNotes(out, doc)) console.error(`warning: ${note}`);
-    for (const note of [...signInNotes(out), ...viteNotes(out)]) console.error(`warning: ${note}`);
+    for (const note of [...signInNotes(out), ...viteNotes(out), ...serverNotes(out)]) {
+      console.error(`warning: ${note}`);
+    }
   }
   // Screens that were written from an interface are there, and this run did not get one.
   const screensLeft =
@@ -600,6 +627,7 @@ function newApp(args: string[]): number {
   }
   const files: Record<string, string> = {
     ...startFiles(name, "0.1.0"),
+    ...DEPLOY_FILES,
     "AGENTS.md": appGuide(name),
     ...(empty ? {} : templateFiles(basename(dir))),
   };
@@ -705,8 +733,67 @@ function dev(args: string[]): number | Promise<number> {
   });
 }
 
+/** Why a database must not be removed by a command, or null. */
+async function keepsDatabase(file: string): Promise<string | null> {
+  const name = `data/${basename(file)}`;
+  const byHand = `To remove it anyway, take a backup, and delete the file by hand.`;
+  if (process.env.NODE_ENV === "production") {
+    return 'NODE_ENV is production, and "db:reset" is only for development.';
+  }
+  if (!existsSync(file) || statSync(file).size === 0) return null;
+  // node:sqlite says that it is experimental, which is nothing to the one who runs this.
+  const emit = process.emitWarning;
+  process.emitWarning = () => {};
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const { productionSince } = await import("../runtime/schema.ts");
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const since = productionSince(db);
+      if (since === null) return null;
+      return `${name} has been used in production since ${since.slice(0, 10)}. "db:reset" never removes such a database. ${byHand}`;
+    } finally {
+      db.close();
+    }
+  } catch (err: any) {
+    return `${name} cannot be read as a database (${err.message}), so it is not known what it is. ${byHand}`;
+  } finally {
+    process.emitWarning = emit;
+  }
+}
+
+/** Whether the app is ready for others to use. */
+async function productionOf(args: string[]): Promise<number> {
+  let values: { files?: boolean; url?: string };
+  let positionals: string[];
+  try {
+    const options = { files: { type: "boolean" }, url: { type: "string" } } as const;
+    ({ values, positionals } = parseArgs({ args, options, allowPositionals: true }));
+  } catch {
+    console.error(USAGE);
+    return 2;
+  }
+  if (positionals.length > 1 || (values.files && values.url !== undefined)) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(positionals[0] ?? ".");
+  const doc = readJson(join(dir, "gen/vard.json"));
+  if (!doc || !existsSync(join(dir, "gen/ops.ts"))) {
+    console.error(
+      `What is generated in ${dir} is not of this version. Run "npm run gen" there first.`,
+    );
+    return 2;
+  }
+  if (!values.files) return production(dir, doc, values.url);
+  const done = writeDeployFiles(dir);
+  for (const line of done) console.log(`  ${line}`);
+  if (!done.length) console.log("The app has all of them. Nothing was written.");
+  return 0;
+}
+
 /** Removes the database for development, and only that one: never one that DATABASE names. */
-function reset(args: string[]): number {
+async function reset(args: string[]): Promise<number> {
   if (args.length > 1 || args[0]?.startsWith("-")) {
     console.error(USAGE);
     return 2;
@@ -720,6 +807,11 @@ function reset(args: string[]): number {
     return 2;
   }
   const file = join(dir, "data", `${id}.db`);
+  const why = await keepsDatabase(file);
+  if (why !== null) {
+    console.error(`${why} Nothing was removed.`);
+    return 1;
+  }
   const found = [file, `${file}-wal`, `${file}-shm`].filter((path) => existsSync(path));
   try {
     for (const path of found) rmSync(path);
@@ -751,6 +843,7 @@ export async function main(args: string[]): Promise<number> {
   if (command === "check") return flow(rest, true);
   if (command === "dev") return dev(rest);
   if (command === "reset") return reset(rest);
+  if (command === "production") return productionOf(rest);
   if (command === "release") return releaseApp(rest);
   if (command === "migration") return migrationOf(rest);
   if (command === "generate") return generateApp(rest);

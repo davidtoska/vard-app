@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { commandInput, entityFields, entityRelations, parseValue } from "vard-format";
 import { AUTH_LIMIT, type Auth, type OpenSignIn, openSignIn, SignIn } from "./auth.ts";
-import { checkKey, runCommand, storedRows } from "./commands.ts";
+import { CommandTimeout, checkKey, runCommand, storedRows } from "./commands.ts";
 import {
   type Caller,
   canEverAllow,
@@ -11,9 +11,10 @@ import {
   outSql,
   policySql,
 } from "./conditions.ts";
+import { requestContext } from "./log.ts";
 import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
-import { compareText, invalid, isObject, Problem, parseFields, uuidv7 } from "./util.ts";
+import { compareText, invalid, isObject, Problem, parseFields, shown, uuidv7 } from "./util.ts";
 import { runView } from "./views.ts";
 
 export interface Request {
@@ -25,6 +26,12 @@ export interface Request {
   body?: Uint8Array;
   /** True when the body was cut off because it was larger than the operation accepts. */
   truncated?: boolean;
+  /**
+   * Reads the body, and not more of it than this. Given instead of `body` by a server: a file is
+   * then read only when it is known who sends it. An `authenticate` that needs the body of an
+   * upload, to check a signature of it, calls this. It can be called more than once.
+   */
+  read?(limit: number): Promise<{ body: Uint8Array; truncated: boolean }>;
   /**
    * The address of the caller, as the connection has it. Sign-in counts attempts for it. A server
    * that finds the address in `X-Forwarded-For`, because it knows its proxy, gives that one here
@@ -77,6 +84,13 @@ export interface AppOptions extends RuntimeOptions {
   /** Comes before every address, for example `/api`. */
   prefix?: string;
   /**
+   * How many milliseconds a command may take. One that takes longer is rolled back and answered
+   * `InternalError`, and the next one runs. Default: as long as it wants. `startServer` gives 30 s.
+   */
+  commandTimeout?: number;
+  /** How many files may be held in memory at once, while they arrive. Default: any number. */
+  maxUploads?: number;
+  /**
    * Adds the test hooks of the conformance tests. They open the whole database, and let any
    * request say who it comes from. Never use this in production.
    */
@@ -93,7 +107,7 @@ export interface App {
   call(request: Request): Promise<Response>;
   /** For `http.createServer`. */
   handle(req: IncomingMessage, res: ServerResponse): void;
-  /** Maximum accepted request body size in bytes for a route, or `null` if unknown. */
+  /** How many bytes of a body an address takes, or `null` when there is no such address. */
   bodyLimit(method: string, path: string): number | null;
   /**
    * Reads and writes stored rows as the application itself: without a caller, without policies
@@ -135,6 +149,18 @@ const mediaType = (req: Request) =>
   (req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
 
 export function createApp(options: AppOptions): App {
+  if (process.env.NODE_ENV === "production") {
+    if (process.env.VARD_DEV_AUTH === "1") {
+      throw new Error(
+        "VARD_DEV_AUTH=1 lets every request say itself who it is from, and NODE_ENV is production. Remove VARD_DEV_AUTH.",
+      );
+    }
+    if (options.conformance) {
+      throw new Error(
+        "conformance: true opens the whole database to every request, and NODE_ENV is production. It is only for the tests of the standard.",
+      );
+    }
+  }
   const rt = createRuntime(options);
   const { doc } = rt;
   const prefix = (options.prefix ?? "").replace(/\/$/, "");
@@ -212,36 +238,37 @@ export function createApp(options: AppOptions): App {
     if (credentials === null) {
       const anonymous = clients.find((c) => doc.clients[c]?.auth === "none");
       if (!anonymous) throw new Problem(401, "Unauthorized", "Sign in first.");
+      const context = requestContext();
+      if (context) context.client = anonymous;
       return { actor: { id: null, role: null, kind: "anonymous" }, client: anonymous, now };
     }
     const client = Object.hasOwn(doc.clients, credentials.client)
       ? doc.clients[credentials.client]
       : undefined;
     const id = parseValue({ type: "uuid" }, credentials.id);
-    const said = (value: unknown) => JSON.stringify(value) ?? "nothing";
     if (!client) {
       const names = Object.keys(doc.clients).join(", ");
       throw unknownCaller(
         "error",
-        `authenticate returned the client ${said(credentials.client)}. The service has: ${names}.`,
+        `authenticate returned the client ${shown(credentials.client)}. The service has: ${names}.`,
       );
     }
     if (client.auth === "none") {
       throw unknownCaller(
         "error",
-        `authenticate returned the client ${said(credentials.client)}, which is for callers who are not signed in. Return null for them.`,
+        `authenticate returned the client ${shown(credentials.client)}, which is for callers who are not signed in. Return null for them.`,
       );
     }
     if (!doc.roles.includes(credentials.role)) {
       throw unknownCaller(
         "error",
-        `authenticate returned the role ${said(credentials.role)}. The service has: ${doc.roles.join(", ")}.`,
+        `authenticate returned the role ${shown(credentials.role)}. The service has: ${doc.roles.join(", ")}.`,
       );
     }
     if (!id.ok) {
       throw unknownCaller(
         "error",
-        `authenticate returned the id ${said(credentials.id)}. It must be the id of a User row.`,
+        `authenticate returned the id ${shown(credentials.id)}. It must be the id of a User row.`,
       );
     }
     if (!clients.includes(credentials.client)) {
@@ -256,9 +283,11 @@ export function createApp(options: AppOptions): App {
     if (!stored) {
       throw unknownCaller(
         "info",
-        `The caller ${id.value} is not a row in User. authenticate must return the id of a stored User.`,
+        `The caller, with the id ${shown(id.value)}, is not a row in User. authenticate must return the id of a stored User.`,
       );
     }
+    const context = requestContext();
+    if (context) Object.assign(context, { client: credentials.client, role: credentials.role });
     const actor = { id: id.value as string, role: credentials.role, kind: client.actor_kind };
     return { actor, client: credentials.client, now };
   }
@@ -294,7 +323,9 @@ export function createApp(options: AppOptions): App {
     const key = req.headers["idempotency-key"];
     checkKey(def, key);
     const input = parseFields(doc, commandInput(doc, name) as any, parse());
-    const reply = await rt.exclusive(() => runCommand(rt, caller, name, key, input));
+    const reply = await rt.exclusive(() =>
+      runCommand(rt, caller, name, key, input, options.commandTimeout),
+    );
     void rt.deliverEvents();
     return ok(reply.json, reply.replayed ? { "Idempotent-Replayed": "true" } : {});
   }
@@ -383,6 +414,8 @@ export function createApp(options: AppOptions): App {
 
   // --- Files ------------------------------------------------------------------------------------
 
+  let uploads = 0;
+
   async function upload(req: Request, commandName: string, inputName: string): Promise<Response> {
     const def = doc.commands[commandName];
     const rule = def.input[inputName].file;
@@ -391,7 +424,26 @@ export function createApp(options: AppOptions): App {
     if (!canEverAllow(createCtx(doc, caller), def.access)) {
       throw new Problem(403, "Forbidden", "You cannot do this.");
     }
-    const bytes = Buffer.from(req.body ?? []);
+    // The file is read first now: nobody fills the memory without being let in.
+    if (uploads >= (options.maxUploads ?? Number.POSITIVE_INFINITY)) throw overloaded();
+    uploads += 1;
+    try {
+      const whole = req.read ? { ...req, ...(await req.read(rule.max_bytes)) } : req;
+      return await storeUpload(whole, caller, commandName, inputName, rule);
+    } finally {
+      uploads -= 1;
+    }
+  }
+
+  async function storeUpload(
+    req: Request,
+    caller: Caller,
+    commandName: string,
+    inputName: string,
+    rule: any,
+  ): Promise<Response> {
+    const body = req.body ?? new Uint8Array();
+    const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
     if (req.truncated || bytes.length > rule.max_bytes) {
       throw new Problem(413, "FileTooLarge", `At most ${rule.max_bytes} bytes.`);
     }
@@ -553,11 +605,17 @@ export function createApp(options: AppOptions): App {
 
   // --- Addresses --------------------------------------------------------------------------------
 
+  interface Operation {
+    /** What the log calls it. It has no id and no file name in it. */
+    name: string;
+    limit: number;
+    /** It reads the body itself, when it knows who sends it. */
+    reads?: true;
+    run: (req: Request) => Promise<Response>;
+  }
+
   /** The operation behind an address, and how large a body it accepts. */
-  function route(
-    method: string,
-    path: string,
-  ): { limit: number; run: (req: Request) => Promise<Response> } {
+  function route(method: string, path: string): Operation {
     let parts: string[];
     try {
       parts = path.split("/").slice(1).map(decodeURIComponent);
@@ -566,22 +624,32 @@ export function createApp(options: AppOptions): App {
     }
     const [area, ...rest] = parts as [string, ...string[]];
     const one = rest.length === 1;
-    const only = (wanted: string, run: (req: Request) => Promise<Response>, limit = JSON_LIMIT) => {
+    const only = (
+      wanted: string,
+      name: string,
+      run: (req: Request) => Promise<Response>,
+      more: { limit?: number; reads?: true } = {},
+    ): Operation => {
+      const context = requestContext();
+      if (context) context.route = name;
       if (method !== wanted) throw new Problem(405, "MethodNotAllowed", `Use ${wanted}.`);
-      return { limit, run };
+      return { name, limit: JSON_LIMIT, run, ...more };
     };
     if (options.conformance && area === "_conformance" && one) {
-      return { limit: 64 * JSON_LIMIT, run: (req) => conformance(req, rest[0]!) };
+      const run = (req: Request) => conformance(req, rest[0]!);
+      return { name: "conformance", limit: 64 * JSON_LIMIT, run };
     }
     if (area === "views" && one && Object.hasOwn(doc.views, rest[0]!)) {
-      return only("POST", (req) => view(req, rest[0]!));
+      return only("POST", `view ${rest[0]}`, (req) => view(req, rest[0]!));
     }
     if (area === "commands" && one && Object.hasOwn(doc.commands, rest[0]!)) {
-      return only("POST", (req) => command(req, rest[0]!));
+      return only("POST", `command ${rest[0]}`, (req) => command(req, rest[0]!));
     }
     if (area === "options" && Object.hasOwn(doc.choice_sets ?? {}, rest[0] ?? "")) {
       if (one || (rest.length === 2 && ["create", "update"].includes(rest[1]!))) {
-        return only("POST", (req) => optionsEndpoint(req, rest[0]!, rest[1]));
+        return only("POST", `options ${rest.join(" ")}`, (req) =>
+          optionsEndpoint(req, rest[0]!, rest[1]),
+        );
       }
     }
     if (area === "files" && rest.length === 2) {
@@ -589,13 +657,19 @@ export function createApp(options: AppOptions): App {
         ? doc.commands[rest[0]!].input?.[rest[1]!]
         : undefined;
       if (input?.type === "file") {
-        return only("POST", (req) => upload(req, rest[0]!, rest[1]!), input.file.max_bytes);
+        const context = requestContext();
+        if (context) context.slowBody = true;
+        const run = (req: Request) => upload(req, rest[0]!, rest[1]!);
+        const limit = input.file.max_bytes;
+        return only("POST", `upload ${rest[0]} ${rest[1]}`, run, { limit, reads: true });
       }
     }
     if (area === "files" && rest.length === 3) {
       const entity = Object.hasOwn(doc.entities, rest[0]!) ? doc.entities[rest[0]!] : undefined;
       if (entity?.fields[rest[2]!]?.type === "file") {
-        return only("GET", (req) => download(req, rest[0]!, rest[1]!, rest[2]!));
+        return only("GET", `download ${rest[0]}.${rest[2]}`, (req) =>
+          download(req, rest[0]!, rest[1]!, rest[2]!),
+        );
       }
     }
     throw new Problem(404, "UnknownOperation", "There is nothing at this address.");
@@ -605,10 +679,13 @@ export function createApp(options: AppOptions): App {
     let problem = err;
     if (!(problem instanceof Problem)) {
       // The answer must not reveal what happened. The log is for the developer.
-      rt.log({ level: "error", event: "internal_error", operation, error: err });
+      const event = err instanceof CommandTimeout ? "command_timeout" : "internal_error";
+      rt.log({ level: "error", event, operation, error: err });
       problem = new Problem(500, "InternalError", "Something went wrong.");
     }
     const { status, code, detail, errors, headers } = problem as Problem;
+    const context = requestContext();
+    if (context) context.code = code;
     return {
       status,
       headers: {
@@ -620,21 +697,34 @@ export function createApp(options: AppOptions): App {
     };
   }
 
+  /** The request with its body, which is read here unless the operation does it itself. */
+  async function withBody(req: Request, limit: number): Promise<Request> {
+    if (!req.read || req.method === "GET" || req.method === "HEAD") return req;
+    return { ...req, ...(await req.read(limit)) };
+  }
+
   async function call(req: Request): Promise<Response> {
+    let name = "unknown";
     try {
-      return await route(req.method, req.path).run(req);
+      const operation = route(req.method, req.path);
+      name = operation.name;
+      return await operation.run(operation.reads ? req : await withBody(req, operation.limit));
     } catch (err) {
-      return failure(err, `${req.method} ${req.path}`);
+      return failure(err, name);
     }
   }
 
   const answerAuth =
     opened &&
     (async (req: Request): Promise<Response> => {
+      const part = req.path.slice("/auth/".length);
+      const name = `auth ${opened.addresses.includes(part) ? part : "unknown"}`;
+      const context = requestContext();
+      if (context) context.route = name;
       try {
-        return await opened.answer(req);
+        return await opened.answer(await withBody(req, AUTH_LIMIT));
       } catch (err) {
-        return failure(err, `${req.method} ${req.path}`);
+        return failure(err, name);
       }
     });
 
@@ -646,37 +736,22 @@ export function createApp(options: AppOptions): App {
       for (const [name, value] of Object.entries(req.headers)) {
         headers[name] = Array.isArray(value) ? value.join(", ") : value;
       }
-      let reply: Response;
-      try {
-        const auth = answerAuth && url.startsWith("/auth/") ? answerAuth : null;
-        if (!auth && prefix && !url.startsWith(`${prefix}/`)) {
-          throw new Problem(404, "UnknownOperation", "There is nothing at this address.");
-        }
-        const path = auth ? url : url.slice(prefix.length);
-        const operation = auth ? { limit: AUTH_LIMIT, run: auth } : route(method, path);
-        // Read at most one byte more than the operation accepts, to know that there was more.
-        const chunks: Buffer[] = [];
-        let size = 0;
-        let truncated = false;
-        for await (const chunk of req) {
-          if (truncated) continue;
-          size += chunk.length;
-          if (size > operation.limit + 1) truncated = true;
-          else chunks.push(chunk);
-        }
-        truncated ||= size > operation.limit;
-        reply = await operation.run({
-          method,
-          path,
-          headers,
-          body: Buffer.concat(chunks),
-          truncated,
-          remote: req.socket.remoteAddress,
-        });
-      } catch (err) {
-        req.resume();
-        reply = failure(err, `${method} ${url}`);
-      }
+      const auth = answerAuth && url.startsWith("/auth/") ? answerAuth : null;
+      const reply =
+        !auth && prefix && !url.startsWith(`${prefix}/`)
+          ? failure(
+              new Problem(404, "UnknownOperation", "There is nothing at this address."),
+              "unknown",
+            )
+          : await (auth ?? call)({
+              method,
+              path: auth ? url : url.slice(prefix.length),
+              headers,
+              // The connection is kept when the reading stops, so that there is one to answer on.
+              read: bodyReader(req.iterator({ destroyOnReturn: false })),
+              remote: req.socket.remoteAddress,
+            });
+      req.resume();
       const body =
         reply.bytes ?? (reply.json === undefined ? undefined : JSON.stringify(reply.json));
       res.writeHead(reply.status, reply.headers).end(body);
@@ -700,6 +775,38 @@ export function createApp(options: AppOptions): App {
     answerAuth,
     auth: opened?.auth ?? null,
     runtime: rt,
+  };
+}
+
+/** For a server that has too much to do. The caller can try again. */
+export const overloaded = () =>
+  new Problem(503, "Overloaded", "The service has too much to do now. Try again soon.", undefined, {
+    "Retry-After": "1",
+  });
+
+/**
+ * Reads a body a piece at a time, and keeps at most one byte more than the limit, to know that
+ * there was more. A body that did not arrive whole is the caller's mistake, or their network.
+ */
+export function bodyReader(source: AsyncIterable<Uint8Array> | null): NonNullable<Request["read"]> {
+  let done: Promise<{ body: Uint8Array; truncated: boolean }> | undefined;
+  const read = async (limit: number) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of source ?? []) {
+        size += chunk.byteLength;
+        if (size > limit) return { body: new Uint8Array(), truncated: true };
+        chunks.push(chunk);
+      }
+    } catch {
+      throw new Problem(400, "BadRequest", "The body did not arrive whole.");
+    }
+    return { body: Buffer.concat(chunks), truncated: false };
+  };
+  return (limit) => {
+    done ??= read(limit);
+    return done;
   };
 }
 

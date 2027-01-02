@@ -185,6 +185,17 @@ What was found while the sign-in was made:
 - **npm takes `--role=admin` for itself**, and says nothing. So `npm run user` has no options: `role=admin` always arrives.
 - **SQLite deletes every account without a word** when the table of the users is made again with `foreign_keys` on. A migration turns it off before it begins, and a test holds it there.
 
+## Running for real
+
+What was found while the server and the backups were made:
+
+- **A backup put in the place of a database gives back the old rows** when the old `-wal` is still beside it, and `integrity_check` says `ok`. So `restore` moves everything away first, and no server starts meanwhile.
+- **A query does not show that the database is there.** SQLite answered from memory after its file was written over. The server compares the file with the one it opened.
+- **A handler that forgot an `await` wrote into the command of somebody else**, and the row was gone when that one was rolled back. What a handler was given now ends with its command.
+- **A refused upload and the next request on the same connection**: what nobody read of a body is taken for a request, or the connection is closed under it. An answer before the whole body has come says `Connection: close`.
+- **A folder in an image hides that nothing is mounted there**, and every backup is gone with the container. The image has none, and the server asks.
+- **`process.exit` right after a `fetch` ends Node with an assertion on Windows**, and another exit code. Set `process.exitCode`.
+
 ## The releases of 1 January 2027
 
 What the sessions up to then had found was put into the four libraries, and released the same day.

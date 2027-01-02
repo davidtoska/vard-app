@@ -19,6 +19,7 @@ import {
 import { readMigrations } from "./changes.ts";
 import { isCurrent, shownPath } from "./migrate.ts";
 import { createRuntime, insertRow, loadRow, presentRow, type Runtime } from "./runtime.ts";
+import { refuseRestoring } from "./schema.ts";
 import { type Doc, Problem } from "./util.ts";
 
 const USAGE = `npm run user: who can sign in
@@ -141,6 +142,7 @@ export async function userCommand({ doc, root, made_by, args }: Command): Promis
         `There is no database at ${shownPath(file)}. Start the server once to make it, or set DATABASE to the file it uses.`,
       );
     }
+    refuseRestoring(file);
     const db = new DatabaseSync(file, { timeout: 5000 });
     try {
       const migrations = readMigrations(root, made_by);
