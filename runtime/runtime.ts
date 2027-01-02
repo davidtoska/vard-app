@@ -15,7 +15,7 @@ import {
   TAKEN,
   TAKEN_FIELD,
 } from "./messages.ts";
-import { fromDb, prepareDatabase, q, toDb } from "./schema.ts";
+import { busyTimeout, fromDb, prepareDatabase, q, toDb } from "./schema.ts";
 import {
   type Doc,
   defaultOf,
@@ -101,6 +101,12 @@ export interface Runtime extends RuntimeOptions {
   run(sql: string, params?: Params): void;
   /** Runs one request at a time, so that nobody reads what a running command has not saved. */
   exclusive<T>(work: () => T | Promise<T>): Promise<T>;
+  /**
+   * Does work inside `exclusive` that begins with a write, and tries it again while another process
+   * is writing. The wait is as long as a handler may take there, and does not stop this process.
+   * Nothing may be stored before the write that has to wait: the work is done from its start again.
+   */
+  whenFree<T>(work: () => T, waitMs?: number): Promise<T>;
   /** Throws inside the work of `exclusive`, where waiting for more of it would never end. */
   refuseInside(): void;
   files: {
@@ -111,6 +117,12 @@ export interface Runtime extends RuntimeOptions {
   /** Delivers what is waiting, without waiting for it. Called when no command has unsaved changes. */
   deliverEvents(): void;
 }
+
+/** Another process is writing. The digits above the last byte say why. */
+export const isBusy = (err: any) => typeof err?.errcode === "number" && (err.errcode & 0xff) === 5;
+/** How much longer than one handler a write waits, in milliseconds: others may be before it. */
+const EXTRA_WAIT = 10_000;
+const BETWEEN_TRIES = 5;
 
 /** How many statements are kept ready. The SQL of an operation is the same each time it runs. */
 const KEPT = 500;
@@ -157,6 +169,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     }
   }
   prepareDatabase(db, doc);
+  const timeout = busyTimeout(db);
   const prepared = preparer(db);
   // A port that is missing is found now, and not by the first caller of a command that uses it.
   for (const [port, def] of Object.entries<any>(doc.ports ?? {})) {
@@ -228,6 +241,20 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       queue = result.catch(() => {});
       return result;
     },
+    async whenFree(work, waitMs = handlerTimeoutMs + EXTRA_WAIT) {
+      for (const end = Date.now() + waitMs; ; ) {
+        // SQLite would wait by stopping the whole process.
+        db.exec("PRAGMA busy_timeout = 0;");
+        try {
+          return work();
+        } catch (err) {
+          if (!isBusy(err) || Date.now() >= end) throw err;
+        } finally {
+          db.exec(`PRAGMA busy_timeout = ${timeout};`);
+        }
+        await new Promise((done) => setTimeout(done, BETWEEN_TRIES));
+      }
+    },
     refuseInside() {
       if (!turns.getStore()?.running) return;
       throw new Error(
@@ -284,11 +311,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         clearTimeout(retry);
         retry = undefined;
         wait = FIRST_WAIT;
-        e = await rt.exclusive(() => {
-          rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-            at: new Date().toISOString(),
-            seq,
-          });
+        e = await rt.exclusive(async () => {
+          const sql = `UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`;
+          await rt.whenFree(() => rt.run(sql, { at: new Date().toISOString(), seq }));
           return undelivered();
         });
       }

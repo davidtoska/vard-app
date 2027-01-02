@@ -71,20 +71,20 @@ export async function runCommand(
   const remember = key !== undefined && command.idempotency !== "none";
   const slot = JSON.stringify([caller.client, caller.actor.id, name, key]);
   const hash = createHash("sha256").update(canonicalJson(given.same)).digest("hex");
-  if (remember) {
+  // IMMEDIATE takes the write lock now, so the target cannot change before the end.
+  await rt.whenFree(() => rt.db.exec("BEGIN IMMEDIATE"));
+  try {
+    // Asked when the lock is taken: another process may have been running the same request.
     const sql = `SELECT "hash", "reply" FROM "_vard_replies" WHERE "slot" = :slot`;
-    const earlier = rt.get(sql, { slot });
+    const earlier = remember ? rt.get(sql, { slot }) : undefined;
     if (earlier) {
       if (earlier.hash !== hash) {
         throw new Problem(422, "IdempotencyKeyReused", "This key was used with other input.");
       }
+      rt.db.exec("COMMIT");
       return { json: JSON.parse(earlier.reply), replayed: true };
     }
-  }
 
-  // IMMEDIATE takes the write lock now, so the target cannot change before the end.
-  rt.db.exec("BEGIN IMMEDIATE");
-  try {
     const target = loadTarget(rt, caller, name, input);
     checkAccess(rt, caller, name, input, target);
     if (command.target?.check_version && target!.version !== input.expected_version) {

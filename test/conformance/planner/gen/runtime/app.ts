@@ -146,10 +146,10 @@ export function createApp(options: AppOptions): App {
     });
 
   function system<T>(work: (tx: any, files: any) => T): Promise<T> {
-    return rt.exclusive(() => {
+    return rt.exclusive(async () => {
       const caller = { actor: SYSTEM, client: "system", now: fixedNow ?? rt.now() };
       const life = startLife("The application", true);
-      rt.db.exec("BEGIN IMMEDIATE");
+      await rt.whenFree(() => rt.db.exec("BEGIN IMMEDIATE"));
       try {
         const result = work(
           storedRows(rt, caller, "The application", everything, life),
@@ -229,7 +229,9 @@ export function createApp(options: AppOptions): App {
       );
     }
     // "For every caller that is not anonymous, actor.id is the id of a User row."
-    if (!rt.get(`SELECT 1 AS "found" FROM "User" WHERE "id" = :id`, { id: id.value })) {
+    // In the queue, so that it is not read from what a running command has not saved.
+    const sql = `SELECT 1 AS "found" FROM "User" WHERE "id" = :id`;
+    if (!(await rt.exclusive(() => rt.get(sql, { id: id.value })))) {
       throw unknownCaller(
         "info",
         `The caller ${id.value} is not a row in User. authenticate must return the id of a stored User.`,
@@ -310,7 +312,7 @@ export function createApp(options: AppOptions): App {
     const caller = await authenticate(req, set.clients);
     const manages = set.managed_by_roles.includes(caller.actor.role);
     const body = parse();
-    return rt.exclusive(() => {
+    const work = () => {
       if (action === undefined) {
         const fields = { include_archived: { type: "bool", default: false } };
         const { include_archived } = parseFields(doc, fields, body, caller.now);
@@ -378,7 +380,8 @@ export function createApp(options: AppOptions): App {
         );
       }
       return ok({ data: presentOption(find(id)!) });
-    });
+    };
+    return rt.exclusive(() => rt.whenFree(work));
   }
 
   // --- Files ------------------------------------------------------------------------------------
@@ -420,7 +423,7 @@ export function createApp(options: AppOptions): App {
       throw invalid([{ field: "Vard-Filename", message: "Must be a file name.", rule }]);
     }
     const id = uuidv7();
-    return rt.exclusive(() => {
+    const store = () => {
       rt.run(
         `INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "owner_id", "client", "command", "input", "created_at") VALUES (:id, :content, :filename, :type, :size, :owner, :client, :command, :input, :now)`,
         {
@@ -438,7 +441,8 @@ export function createApp(options: AppOptions): App {
       );
       const json = { file: id, filename, content_type: declared, size: bytes.length };
       return { status: 201, headers: JSON_HEADERS, json };
-    });
+    };
+    return rt.exclusive(() => rt.whenFree(store));
   }
 
   /** Whether a view returns the field, also through an include. */

@@ -5,7 +5,7 @@ import { commandInput } from "vard-format";
 import { checkKey, runCommand } from "./commands.ts";
 import type { Caller } from "./conditions.ts";
 import { dates } from "./dates.ts";
-import type { Runtime } from "./runtime.ts";
+import { isBusy, type Runtime } from "./runtime.ts";
 import { type Input, Problem, parseInput } from "./util.ts";
 
 /**
@@ -116,9 +116,6 @@ interface Planned {
   again: number;
 }
 
-/** Another process is writing. What was to be done is tried again in a moment. */
-const isBusy = (err: any) => typeof err?.errcode === "number" && (err.errcode & 0xff) === 5;
-
 function planned(rt: Runtime, job: Job, now: string): Planned {
   const name = job.name ?? job.command;
   const wrong = (why: string) => new Error(`The job ${name} cannot be planned: ${why}`);
@@ -193,8 +190,8 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
   let running: Promise<unknown> = Promise.resolve();
   const time = () => Date.parse(now());
 
-  const register = () =>
-    rt.exclusive(() => {
+  const register = () => {
+    const work = () => {
       rt.db.exec(TABLE);
       for (const { name, plan, last } of all) {
         rt.run(
@@ -204,7 +201,9 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
         );
       }
       registered = true;
-    });
+    };
+    return rt.exclusive(() => rt.whenFree(work, 0));
+  };
 
   /** Whether the time is still to be done. */
   const isOpen = (name: string, slot: string) => {
@@ -219,7 +218,8 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
     const slot = new Date(job.last(time())).toISOString();
     const waits = job.slot === slot && job.again > time();
     if (waits || !(await rt.exclusive(() => isOpen(name, slot)))) return false;
-    // The time is taken inside the transaction of the command: both are stored, or neither.
+    // The time is taken inside the transaction of the command: both are stored, or neither. That
+    // is what makes it run once, so it has no key, also when callers of the command need one.
     const handler = rt.handlers[command];
     if (!handler) throw new Error(`There is no handler for ${command}.`);
     const claim = (ctx: unknown) => {
@@ -227,13 +227,16 @@ export function schedule(rt: Runtime, now: () => string, jobs: Job[]): Schedule 
       close(name, slot);
       return handler(ctx);
     };
-    const claiming: Runtime = { ...rt, handlers: { ...rt.handlers, [command]: claim } };
-    const needsKey = rt.doc.commands[command].idempotency === "required";
-    const key = needsKey ? `schedule:${name}:${slot}` : undefined;
+    const claiming: Runtime = {
+      ...rt,
+      handlers: { ...rt.handlers, [command]: claim },
+      // While another process is writing, the job is left for the next pass.
+      whenFree: (work) => rt.whenFree(work, 0),
+    };
     try {
       const caller = systemCaller(now());
       const input = systemInput(rt, command, job.input, caller.now);
-      await rt.exclusive(() => runCommand(claiming, caller, command, key, input));
+      await rt.exclusive(() => runCommand(claiming, caller, command, undefined, input));
       Object.assign(job, { failed: 0, again: 0 });
       return true;
     } catch (error) {

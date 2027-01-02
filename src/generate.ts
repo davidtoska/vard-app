@@ -235,7 +235,9 @@ export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.ur
 /** Opens a database file, and makes it if it is not there. \`:memory:\` gives one that is not saved. */
 export function openDatabase(path = ":memory:"): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
+  // How long SQLite waits for another process, in milliseconds. It answers with an error at once
+  // when nothing is said. The runtime waits longer, and without stopping this process.
+  const db = new DatabaseSync(path, { timeout: 5000 });
   if (path === ":memory:") return db;
   // Several processes can start at once, and only one can change the file to this way of writing.
   // SQLite does not wait for that by itself, so the others try again.

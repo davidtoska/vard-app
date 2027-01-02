@@ -278,10 +278,14 @@ function makeReady(db: DatabaseSync, doc: Doc): void {
 /** How long a start waits, in milliseconds, for another process that is writing. */
 const START_WAIT = 10_000;
 
+/** How long SQLite itself waits for a lock on this connection, in milliseconds. */
+export const busyTimeout = (db: DatabaseSync): number =>
+  Number(Object.values(db.prepare("PRAGMA busy_timeout").get() ?? {})[0] ?? 0);
+
 /** Makes the database ready for the document, and adds the functions that the SQL uses. */
 export function prepareDatabase(db: DatabaseSync, doc: Doc): void {
   db.exec("PRAGMA foreign_keys = ON;");
-  const before = Number(Object.values(db.prepare("PRAGMA busy_timeout").get() ?? {})[0] ?? 0);
+  const before = busyTimeout(db);
   db.exec(`PRAGMA busy_timeout = ${Math.max(before, START_WAIT)};`);
   try {
     // A table that exists is never changed, so one from an earlier document must be found here.

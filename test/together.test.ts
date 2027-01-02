@@ -233,3 +233,20 @@ test("the time limit names the port that did not answer, and keeps the file it w
   // The file was stored before the command, so it is still there.
   assert.equal(count(s, "_vard_files"), 1);
 });
+
+test("who is calling is not read from what a running command has not saved", async () => {
+  const s = start({
+    handlers: {
+      "booking.probe": async () => {
+        // As a command does that deletes the caller, and is then stopped.
+        s.app.runtime.run(`DELETE FROM "User"`);
+        await sleep(30);
+        throw new Error("stopped");
+      },
+    },
+  });
+  const running = s.post("/commands/booking.probe");
+  while (!s.db.isTransaction) await sleep(1);
+  assert.equal((await soon(s.post("/caller"))).status, 200);
+  assert.equal((await running).status, 500);
+});
