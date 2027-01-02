@@ -24,8 +24,9 @@ const USAGE = `node gen/ops.ts: the database of the app, where it runs
   create                      Makes the database, the first time. It refuses when there is one.
   backup                      A backup that is read again and checked, while the server runs, in
                               BACKUP_DIR. --to <folder>: there instead. --keep <n>: how many
-                              backups are left in the folder. Without it BACKUP_KEEP says it, for
-                              the backup that the server makes every day too, and otherwise 14.
+                              backups are left in the folder. Without it BACKUP_KEEP says it for
+                              BACKUP_DIR, also when the server makes the backup of every day, and
+                              otherwise 14. In another folder nothing is removed without --keep.
   restore <backup>            Says what would happen if the backup became the database.
     --try                     Puts it in a temporary folder, reads it, and removes it again.
     --confirm <service id>    Does it. The server must be stopped. The database there is now is
@@ -157,14 +158,18 @@ function backup(
   }
   const setting = backupsKept();
   if (setting.problem) throw new Refused(`${setting.problem} No backup was made.`);
-  const keep = asked === undefined ? setting.keep : Number(asked);
-  const given = to ?? (process.env.BACKUP_DIR === "off" ? undefined : process.env.BACKUP_DIR);
+  const daily = process.env.BACKUP_DIR === "off" ? undefined : process.env.BACKUP_DIR;
+  const given = to ?? daily;
   if (!given) {
     throw new Refused(
       "There is no folder for the backup. Set BACKUP_DIR, or say where with --to <folder>.",
     );
   }
   const folder = resolve(given);
+  const isDaily = Boolean(daily) && resolve(daily!) === folder;
+  // BACKUP_KEEP is about BACKUP_DIR. Another folder can be an archive, and is left as it is.
+  const keep =
+    asked !== undefined ? Number(asked) : isDaily ? setting.keep : Number.POSITIVE_INFINITY;
   if (!there(database)) {
     throw new Refused(
       `There is no database at ${shownPath(database)}. DATABASE names another file.`,
@@ -187,8 +192,7 @@ function backup(
     const why = asked === undefined ? "BACKUP_KEEP" : "--keep";
     console.log(`Removed ${made.removed.length} older: ${keep} are kept. ${why} changes it.`);
   }
-  const { BACKUP_DIR: daily } = process.env;
-  if (keep > setting.keep && daily && daily !== "off" && resolve(daily) === folder) {
+  if (isDaily && keep > setting.keep) {
     console.log(
       `Note: the backup that the server makes every day leaves only ${setting.keep} in this folder. To keep ${keep}, set BACKUP_KEEP=${keep} for the server, and start it again.`,
     );

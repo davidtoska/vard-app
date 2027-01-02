@@ -28,7 +28,7 @@ npm run user add you@example.com role=admin "name=Your name"
 | `DATABASE` | must be set: the full path of the file | `data/<service id>.db` |
 | `PUBLIC_URL` | must be set: the address people use, with `https://` and nothing after it | `http://localhost:<PORT>` |
 | `BACKUP_DIR` | must be set: a folder on **another disk** than the database, or `off` when something else takes backups | none are made |
-| `BACKUP_KEEP` | how many backups are left in `BACKUP_DIR`. Default 14 | 14 |
+| `BACKUP_KEEP` | how many backups are left in `BACKUP_DIR`, and in no other folder. Default 14 | 14 |
 | `PORT` | 3000 | 3000 |
 | `HOST` | `0.0.0.0` | `127.0.0.1`, and nothing that others can reach |
 | `TRUST_PROXY` | how many proxies of your own are in front: see below. Default 0 | 0 |
@@ -141,7 +141,7 @@ node gen/ops.ts restore <backup>             # says what would happen
 node gen/ops.ts restore <backup> --confirm <service id>
 ```
 
-The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `BACKUP_KEEP=30` keeps more: the server and the command both read it. `backup --keep 30` is for that one run only, and the next backup of the day removes what is above `BACKUP_KEEP` in the same folder.
+The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `BACKUP_KEEP=30` keeps more: the server and the command both read it. `backup --keep 30` is for that one run only, and the next backup of the day removes what is above `BACKUP_KEEP` in the same folder. In another folder, given with `backup --to <folder>`, nothing is removed unless `--keep` is given too: see to it yourself that the disk does not get full.
 
 **Write the options after `node gen/ops.ts`, and not after `npm run`.** npm keeps `--try`, `--confirm`, `--keep` and `--to` for itself. The command sees it, does nothing, and says how to write it. The same holds for `node gen/migrate.ts`.
 
@@ -199,7 +199,7 @@ One JSON object on each line, on standard output:
 | `backup_failed` | There is no backup from today | At once. It is tried again each hour |
 | `not_ready`, `database_changed` | The database is not the one the server opened | Start the server again |
 | `overloaded` | More than 200 requests at once | Look for what is slow, or who sends them |
-| `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY`. When it is set: each proxy must add to `X-Forwarded-For`, and nothing may reach the server around them. A question about `/health` is not counted |
+| `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY`. When it is set: each proxy must add to `X-Forwarded-For`, and nothing may reach the server around them. A question to one of the three addresses of `/health` is not counted |
 | `stop_forced` | Something did not end before the server had to stop: a request, `onEvent` or `background`. It says which | Look at what it waited for |
 
 ## What the server stands for
@@ -216,6 +216,7 @@ One JSON object on each line, on standard output:
 | A command | 30 seconds. `commandTimeout` in `src/main.ts` changes it | 500, and it is undone |
 | `onEvent`, for one event | 30 seconds. `eventTimeout` in `src/main.ts` changes it | It is logged, and the event is sent again. One that ends later after all is not |
 | A body that has not arrived when the server is told to stop, and is no file | 5 seconds more | The connection is closed, and the stop goes on |
+| A connection with no whole request when the server is told to stop | A moment | It is closed |
 | A stop | 25 seconds for what runs | It is cut off, with exit code 1 |
 
 Every answer has headers that keep the browser from doing what the app does not need: no script, style or connection from anywhere but the app, never in a frame of another page, always https. There is no option to loosen them. A font, a picture or a script from elsewhere is copied into `web/`.

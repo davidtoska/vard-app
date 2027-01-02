@@ -436,6 +436,37 @@ test("BACKUP_KEEP says how many backups are left, for the command and for the se
   }
 });
 
+test("in another folder than BACKUP_DIR nothing is removed, unless --keep says how many", () => {
+  const archive = a.path("run/archive");
+  const daily = a.path("run/not-the-archive");
+  for (const folder of [archive, daily]) mkdirSync(folder);
+  for (let day = 10; day < 30; day++) {
+    writeFileSync(join(archive, `shelf-202601${day}T030405Z.db`), "x");
+  }
+  const left = () => readdirSync(archive).filter((name) => name.endsWith(".db")).length;
+  const backup = (env: Record<string, string>, ...args: string[]) => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    const done = a.run(["gen/ops.ts", "backup", "--to", archive, ...args], {
+      ...a.production,
+      ...env,
+    });
+    assert.equal(done.code, 0, done.err);
+    return done.out;
+  };
+  assert.doesNotMatch(backup({ BACKUP_DIR: daily, BACKUP_KEEP: "3" }), /Removed/);
+  assert.equal(left(), 21);
+  assert.doesNotMatch(backup({ BACKUP_DIR: "off" }), /Removed/);
+  assert.equal(left(), 22);
+  assert.match(
+    backup({ BACKUP_DIR: daily, BACKUP_KEEP: "3" }, "--keep", "5"),
+    /Removed 18 older: 5 are kept\. --keep changes it\./,
+  );
+  assert.equal(left(), 5);
+  // The same folder is the same, whatever it is named with.
+  const out = backup({ BACKUP_DIR: join(archive, "..", "archive"), BACKUP_KEEP: "3" });
+  assert.match(out, /Removed 3 older: 3 are kept\. BACKUP_KEEP changes it\./);
+});
+
 test("an option that npm keeps for itself stops the command, which says how to write it", () => {
   const file = a.path("run/npm.db");
   const env = {
@@ -514,4 +545,25 @@ test("the server makes the backup of the day itself, and stops one that runs whe
   assert.equal(next.entries("backup_made").length, 0);
   assert.equal(await next.stop(), 0);
   assert.equal(readdirSync(folder).filter((name) => name.endsWith(".db")).length, 1);
+});
+
+test("a backup with a time that has not come does not stop the one of the day", async () => {
+  const folder = a.path("run/ahead");
+  mkdirSync(folder);
+  const ahead = "shelf-20990101T000000Z.db";
+  writeFileSync(join(folder, ahead), "x");
+  const env = { ...a.production, BACKUP_DIR: folder };
+  const server = await a.start(env);
+  try {
+    await server.until("backup_made");
+  } finally {
+    await server.stop();
+  }
+  assert.ok(existsSync(join(folder, ahead)));
+  // The one that was made counts, also behind the one that is ahead.
+  const next = await a.start(env);
+  await new Promise((done) => setTimeout(done, 6000));
+  assert.equal(next.entries("backup_made").length, 0);
+  await next.stop();
+  assert.equal(readdirSync(folder).filter((name) => name.endsWith(".db")).length, 2);
 });

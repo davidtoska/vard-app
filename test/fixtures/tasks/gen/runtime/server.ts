@@ -165,8 +165,16 @@ function endInPieces(res: ServerResponse): void {
   }) as typeof res.end;
 }
 
+/**
+ * The addresses that only say how the server is, as they are written. Anything else, also one that
+ * begins like them, can lead to another place when its dots are resolved: /health/../auth/sign-in.
+ */
+const HEALTH = new Set(["/health", "/health/live", "/health/ready"]);
+
 /** What is known about a connection. */
 interface Connection {
+  /** Requests whose first lines have come, and that are not answered yet. */
+  requests: number;
   /** Requests that came before the one ahead of them was answered. */
   waiting: { res: ServerResponse; begin: () => void }[];
   /** How much of its answers the system has taken, and when that was last seen to change. */
@@ -275,7 +283,7 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
 
   function onConnection(socket: Socket): void {
     const at = performance.now();
-    connections.set(socket, { waiting: [], taken: 0, at, stalled: false });
+    connections.set(socket, { requests: 0, waiting: [], taken: 0, at, stalled: false });
     socket.once("close", () => connections.delete(socket));
   }
 
@@ -302,6 +310,10 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     const connection = connections.get(req.socket);
     if (!connection) return void req.socket.destroy();
+    connection.requests += 1;
+    res.once("close", () => {
+      connection.requests -= 1;
+    });
     const begin = () => {
       answer(req, res, connection);
       // After what `answer` does then, so that the one that is done no longer counts as running.
@@ -319,7 +331,7 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   function answer(req: IncomingMessage, res: ServerResponse, connection: Connection): void {
     const began = performance.now();
     const path = (req.url ?? "/").split("?")[0]!;
-    const health = path === "/health" || path.startsWith("/health/");
+    const health = HEALTH.has(path);
     const context: RequestContext = { id: uuidv7() };
     for (const [name, value] of Object.entries(securityHeaders(path, https))) {
       res.setHeader(name, value);
@@ -431,8 +443,13 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   function backupWhenOld(): void {
     if (!backupDir || !ops || backup || stopping) return;
     try {
-      const [newest] = automaticBackups(backupDir, runtime.doc.service.id);
-      if (newest && Date.now() - newest.time < 24 * 3_600_000) return;
+      const now = Date.now();
+      // One with a time that has not come was made while the clock was wrong. It says nothing of
+      // today, and would otherwise stop the backups until that day.
+      const fromToday = automaticBackups(backupDir, runtime.doc.service.id).some(
+        ({ time }) => time <= now && now - time < 24 * 3_600_000,
+      );
+      if (fromToday) return;
     } catch (error) {
       log({ level: "error", event: "backup_failed", error });
       return;
@@ -477,7 +494,11 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     const closed = new Promise<void>((done) => server.close(() => done()));
     // A connection that waits for its next request would keep the server open for a minute.
     server.closeIdleConnections();
-    const idle = setInterval(() => server.closeIdleConnections(), 100);
+    // Node does not count one that has sent nothing yet, or half of its first lines, as idle.
+    const idle = setInterval(() => {
+      server.closeIdleConnections();
+      for (const [socket, { requests }] of connections) if (requests === 0) socket.destroy();
+    }, 100);
     // One who sends the beginning of a body and no more must not hold the stop to its end.
     const bodies = setTimeout(() => {
       for (const tooLate of arriving) tooLate();

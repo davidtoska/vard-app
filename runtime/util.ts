@@ -75,7 +75,8 @@ export function parseFields(
   const errors: FieldError[] = Object.keys(given)
     .filter((k) => !Object.hasOwn(fields, k))
     .map((k) => ({ field: prefix + k, message: "Is not known." }));
-  const values: Record<string, any> = {};
+  // A handler asks it for a field that was left out, and must not find what every object has.
+  const values: Record<string, any> = onlyOwn({});
   const sent = onlyOwn(given);
   for (const [name, def] of Object.entries(fields)) {
     let v = sent[name];

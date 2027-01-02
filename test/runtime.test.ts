@@ -790,6 +790,30 @@ test("a reference that points at nothing is named by its field", async () => {
   );
 });
 
+test("an input named constructor that is left out is not there for the handler", async () => {
+  const given = structuredClone(doc) as any;
+  given.commands["team.add"].input.constructor = { type: "string", optional: true };
+  const seen: unknown[] = [];
+  let id = "";
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: { "team.add": (ctx: any) => void seen.push(ctx.input.constructor) } as any,
+    authenticate: () => ({ client: "web", id, role: "member" }),
+  });
+  ({ id } = await app.system((tx: any) => tx.User.create({ name: "a", email: "a@example.com" })));
+  for (const more of [{ constructor: "Ada & Co" }, {}]) {
+    const reply = await app.call({
+      method: "POST",
+      path: "/commands/team.add",
+      headers: { "content-type": "application/json", "idempotency-key": uuidv7() },
+      body: Buffer.from(JSON.stringify({ name: "t", ...more })),
+    });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  }
+  assert.deepEqual(seen, ["Ada & Co", undefined]);
+});
+
 test("a field named constructor is stored, and left out when it is left out", async () => {
   const given = structuredClone(doc) as any;
   given.entities.Note.fields.constructor = { type: "string", nullable: true };
@@ -807,4 +831,5 @@ test("a field named constructor is stored, and left out when it is left out", as
   assert.deepEqual(read, ["Ada & Co", null]);
   const fields = { constructor: { type: "string", optional: true } } as any;
   assert.deepEqual(Object.keys(parseFields(given, fields, {})), []);
+  assert.equal(parseFields(given, fields, {}).constructor, undefined);
 });

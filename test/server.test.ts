@@ -323,6 +323,19 @@ test("outside production the server answers only its own machine", async () => {
   });
 });
 
+/** Sends a text as it is, where fetch would resolve the address first, and gives the answer. */
+const raw = (server: Running, text: string) =>
+  new Promise<string>((done, failed) => {
+    const { port, hostname } = new URL(server.url);
+    let answer = "";
+    const socket = connect(Number(port), hostname, () => socket.write(text));
+    socket.on("data", (data) => {
+      answer += data.toString();
+    });
+    socket.on("error", failed);
+    socket.on("close", () => done(answer));
+  });
+
 test("who is calling is what our own proxies say, and nothing a caller says", async () => {
   const from = async (server: Running, passed?: string) => {
     const headers: Record<string, string> = passed ? { "x-forwarded-for": passed } : {};
@@ -340,6 +353,31 @@ test("who is calling is what our own proxies say, and nothing a caller says", as
     assert.equal(await from(server, "192.0.2.1, 192.0.2.9"), "192.0.2.9");
     assert.equal(await from(server, "192.0.2.1:4711"), "192.0.2.1");
     assert.equal(await from(server), undefined);
+    assert.equal(server.entries("proxy_not_counted").length, 1);
+  });
+  await serving({ TRUST_PROXY: "1" }, async (server) => {
+    // An address that only begins as health is answered by what it leads to, and is counted there.
+    const body = "{}";
+    for (const path of [
+      "/health/../hooks/x",
+      "/health/live/../../hooks/x",
+      "/health/./../hooks/x",
+      `${server.url}/health/../hooks/x`,
+    ]) {
+      const answer = await raw(
+        server,
+        `POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Forwarded-For: 192.0.2.9\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`,
+      );
+      assert.match(answer, /^HTTP\/1\.1 200 [\s\S]*"address":"192\.0\.2\.9"/, path);
+    }
+    const own = await raw(
+      server,
+      "GET /health/../own/a HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    );
+    assert.match(own, /^HTTP\/1\.1 200 /);
+    await wait(100);
+    // It is in the log as every other request, and gives the warning as they do.
+    assert.equal(server.entries("request").filter((e) => e.route === "/own/:name").length, 1);
     assert.equal(server.entries("proxy_not_counted").length, 1);
   });
   await serving({ TRUST_PROXY: "2" }, async (server) => {
@@ -734,6 +772,31 @@ test("a body that has only begun does not hold a stop, and what runs is finished
     (req, res) => {
       if (req.url === "/slow") setTimeout(() => res.end("done"), 1000);
       else req.on("error", () => {}).resume();
+    },
+  ));
+
+test("a connection without a whole request does not hold a stop, and what runs is finished", () =>
+  small(
+    { stop: 8000, stopBody: 300 },
+    async ({ url, log, server }) => {
+      const open = [
+        "",
+        "GET / HT",
+        "GET /quick HTTP/1.1\r\nHost: x\r\n\r\nGET /quick HTTP/1.1\r\nHo",
+      ].map((text) => closedAfter(url, text));
+      const slow = fetch(new URL("/slow", url));
+      await wait(200);
+      const began = performance.now();
+      const stopped = server.stop("a test");
+      assert.equal(await (await slow).text(), "done");
+      assert.equal(await stopped, true);
+      assert.ok(performance.now() - began < 4000);
+      for (const ms of await Promise.all(open)) assert.ok(ms < 1000, `closed after ${ms}`);
+      assert.equal(log.filter((e) => e.event === "stop_forced").length, 0);
+    },
+    (req, res) => {
+      if (req.url === "/slow") setTimeout(() => res.end("done"), 1500);
+      else res.end("quick");
     },
   ));
 
