@@ -19,7 +19,7 @@ It makes the `User` and an account, and prints a link. Ada opens the link, choos
 | `npm run user add <login> [<field>=<value>]...` | A new `User` with an account. `email` is set from the login. A field that the service needs and that you left out is named |
 | `npm run user invite <login> id=<User id>` | An account for a `User` that is there |
 | `npm run user link <login>` | A new link: for a forgotten password. The old password works until the link is used |
-| `npm run user close <login>` | Nobody gets in with it any more: no password, no session, no link. `link` opens it again |
+| `npm run user close <login>` | Nobody gets in with it any more: no password, no session, no link. `link` opens it again. An API key that acts for the user is not stopped: see "API keys" |
 | `npm run user sign-out <login>` | Ends every session of the user |
 | `npm run user list` | Who there is, and who can sign in |
 
@@ -46,7 +46,7 @@ A `User` is a row of the service, and an account is the right to sign in as it. 
 
 The link is a secret as long as it works. It is shown once, and only its hash is stored. Send it in a way that only the user reads.
 
-A forgotten password is the same: **New link**. Somebody who leaves: **Close the account**.
+A forgotten password is the same: **New link**. Somebody who leaves: **Close the account**. If the app has API keys, remove theirs too: closing an account does not stop a key.
 
 ## src/auth.ts
 
@@ -148,6 +148,7 @@ export const authenticate = defineSignIn({
 ```
 
 - Make a key with `randomBytes(32).toString("base64url")`, show it once, and store only its hash. Let no view return the hash.
+- **A key goes on working when the account of its user is closed**, and `otherwise` cannot see that it is. Closing stops the password, the sessions and the link, and a key is a row of your service that the sign-in knows nothing of. So when somebody leaves, remove their keys as well: give the service a command for it, such as `api_key.remove`, and let a manager run it. `otherwise` finds no row from the next request on.
 - Never decide from a cookie here. Only the session is protected against requests that another site makes the browser send.
 
 An app where no people sign in has a function in `src/auth.ts` instead, which does the same.
@@ -170,7 +171,7 @@ For data that is sensitive this is the better way in, since the provider can ask
 
 ## How it works
 
-- **Tables.** Four tables beside those of the service: `_vard_auth_accounts`, `_vard_auth_sessions`, `_vard_auth_links` and `_vard_auth_attempts`. No view, command, handler or file reaches them. When a `User` is deleted, its account, sessions and link go with it.
+- **Tables.** Four tables beside those of the service: `_vard_auth_accounts`, `_vard_auth_sessions`, `_vard_auth_links` and `_vard_auth_attempts`. No view, command, handler or file reaches them. When a `User` is deleted, its account, sessions and link go with it, also when a migration deletes it.
 - **Passwords** are hashed with scrypt (N 32768, r 8, p 3), with a salt for each, and the parameters are stored with the hash. When they are raised in a later version, a password is hashed again the next time it is used. At least 12 characters, and not one of the common ones. There are no rules about digits and signs.
 - **Sessions.** The cookie has 32 random bytes, and only their hash is stored. It is `HttpOnly`, `SameSite=Strict`, and `Secure` with the prefix `__Host-` when the app is on https. A new sign-in and a new password give a new one. A new password ends every session of the user.
 - **Requests from other sites.** A request that is let in by the cookie, and every `POST` under `/auth`, must come from the page of the app itself: `Origin` and `Sec-Fetch-Site` are checked.

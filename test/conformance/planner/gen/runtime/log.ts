@@ -72,17 +72,64 @@ export const outsideRequest = <T>(work: () => T): T => current.exit(work);
 
 // --- Secrets ------------------------------------------------------------------------------------
 
-const secrets = new Map<string, string>();
+interface Secret {
+  value: string;
+  name: string;
+  /** The same value as `inspect` and JSON write it, when that is another text. */
+  written: RegExp | null;
+}
+const secrets = new Map<string, Secret>();
+
+/**
+ * A secret of several lines, or with a quote or a backslash in it, is another text once an object
+ * has been written out: with \\n for a line break, one line for each part, and a backslash before
+ * what needs one. An error inside an object has its lines moved to the right.
+ */
+function writtenAs(value: string): RegExp | null {
+  if (!/[\\'"`\p{Cc}]/u.test(value)) return null;
+  const quote = "['\"`]";
+  const named: Record<string, string> = {
+    "\n": "n",
+    "\r": "r",
+    "\t": "t",
+    "\b": "b",
+    "\f": "f",
+    "\v": "v",
+  };
+  const parts = value.match(/\\+|[\s\S]/g)!.map((part) => {
+    if (part.startsWith("\\")) return `\\\\{${part.length},}`;
+    if (/['"`]/.test(part)) return `\\\\*${part}`;
+    if (!/\p{Cc}/u.test(part)) return part.replace(/[$()*+.?[\]^{|}/-]/g, "\\$&");
+    const code = part.charCodeAt(0).toString(16).padStart(2, "0");
+    const forms = [
+      `\\x${code}`,
+      `\\\\+(?:x${code.toUpperCase()}|u00${code}${named[part] ? `|${named[part]}` : ""})`,
+    ];
+    if (part !== "\n") return `(?:${forms.join("|")})`;
+    return `(?:\\n[ \\t]*|${forms[1]}(?:${quote} \\+\\n\\s*${quote})?)`;
+  });
+  return new RegExp(parts.join(""), "g");
+}
 
 /** From now on the log has `[NAME]` where it would have had this value. */
 export function hideSecret(name: string, value: string): void {
   // Something very short would be found everywhere, and is no secret.
-  if (value.length >= 6) secrets.set(value, name);
+  if (value.length >= 6 && secrets.get(value)?.name !== name) {
+    secrets.set(value, { value, name, written: writtenAs(value) });
+  }
 }
 
 function clean(text: string): string {
   const found: { from: number; to: number; name: string }[] = [];
-  for (const [value, name] of secrets) {
+  for (const { value, name, written } of secrets.values()) {
+    if (written) {
+      written.lastIndex = 0;
+      for (let hit = written.exec(text); hit; hit = written.exec(text)) {
+        found.push({ from: hit.index, to: hit.index + hit[0].length, name });
+        written.lastIndex = hit.index + 1;
+      }
+      continue;
+    }
     for (let from = text.indexOf(value); from >= 0; from = text.indexOf(value, from + 1)) {
       found.push({ from, to: from + value.length, name });
     }
@@ -104,11 +151,14 @@ function clean(text: string): string {
 
 const MOST = 20_000;
 
+/** Anything as text. It is cut after the secrets are taken out, so that none is left in half. */
+const written = (value: unknown) => inspect(value, { depth: 3, maxStringLength: null });
+
 /** An error with everything it knows: its name, message, stack and causes, five deep. */
 export function describeError(error: unknown, depth = 5): Record<string, unknown> {
   const text = (value: unknown) => clean(String(value)).slice(0, MOST);
   if (!(error instanceof Error)) {
-    return { message: text(typeof error === "string" ? error : inspect(error, { depth: 3 })) };
+    return { message: text(typeof error === "string" ? error : written(error)) };
   }
   const { code, errcode } = error as { code?: unknown; errcode?: unknown };
   const errors = (error as { errors?: unknown }).errors;
@@ -165,7 +215,7 @@ function asLine(entry: LogEntry, now: Date): string {
   const lines = [reason === undefined ? head : `${head}: ${reason}`];
   for (let e = error as Error | undefined; e !== undefined && lines.length < 6; ) {
     lines.push(
-      `${lines.length > 1 ? "Caused by: " : ""}${e instanceof Error ? (e.stack ?? e.message) : inspect(e, { depth: 3 })}`,
+      `${lines.length > 1 ? "Caused by: " : ""}${e instanceof Error ? (e.stack ?? e.message) : written(e)}`,
     );
     e = e instanceof Error ? (e.cause as Error | undefined) : undefined;
   }

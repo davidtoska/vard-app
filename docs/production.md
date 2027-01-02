@@ -19,7 +19,7 @@ npm start
 npm run user add you@example.com role=admin "name=Your name"
 ```
 
-`npm run production` looks at the code, at who has approved the service and at what is released, and then starts the app in production mode on an empty database in a temporary folder. It sees that the app starts without what is only there for development, refuses whoever is not signed in, can be backed up and put back, and stops in order. No variable of yours reaches it, so no real key is used. At the end it has a short list for a person. With `npx vard-app production --url https://app.example.com` it also looks at the server that runs there, and changes nothing in it.
+`npm run production` looks at the code, at who has approved the service and at what is released, and then starts the app in production mode on an empty database in a temporary folder. It sees that the app starts without what is only there for development, refuses whoever is not signed in, can be backed up and put back, and stops in order. No variable of yours reaches the app that is started, so no real key is used. At the end it has a short list for a person. With `npx vard-app production --url https://app.example.com` it also looks at the server that runs there, and changes nothing in it.
 
 ## What the server reads
 
@@ -29,6 +29,7 @@ npm run user add you@example.com role=admin "name=Your name"
 | `DATABASE` | must be set: the full path of the file | `data/<service id>.db` |
 | `PUBLIC_URL` | must be set: the address people use, with `https://` and nothing after it | `http://localhost:<PORT>` |
 | `BACKUP_DIR` | must be set: a folder on **another disk** than the database, or `off` when something else takes backups | none are made |
+| `BACKUP_KEEP` | how many backups are left in `BACKUP_DIR`, and in no other folder. Default 14 | 14 |
 | `PORT` | 3000 | 3000 |
 | `HOST` | `0.0.0.0` | `127.0.0.1`, and nothing that others can reach |
 | `TRUST_PROXY` | how many proxies of your own are in front: see below. Default 0 | 0 |
@@ -44,7 +45,8 @@ export const config = defineConfig({
 
 - Use it as `config.MAIL_KEY`, and never read `process.env` for it. The type follows from `kind`: `text`, `secret`, `url`, `int` or `bool`.
 - `MAIL_KEY_FILE` can name a file that holds the value, as with the secrets of Docker.
-- A `secret` is never in a message, and is taken out of the log wherever it is written as it is, also when one secret is a part of another.
+- A `secret` is never in a message, and is taken out of the log wherever it is written as it is, also when one secret is a part of another, and when it has several lines and is inside an object that was thrown.
+- **A `secret` must have 16 characters or more in production**, or the server does not start. Elsewhere a shorter one is taken, so a value to try with can be anything. `npm run production` names the secrets, and looks at those that are set where it runs. When somebody else gives you a shorter key, ask them for a longer one.
 - A test needs none of them: a value is read when it is used.
 
 **The server does not start when something is wrong**, and says everything that is, at once. The exit code is then 78, and starting it again does not help. `node src/main.ts --check` looks at the same things and at the database, and writes nothing.
@@ -141,7 +143,9 @@ node gen/ops.ts restore <backup>             # says what would happen
 node gen/ops.ts restore <backup> --confirm <service id>
 ```
 
-The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `backup --keep 30` keeps more, when you run it yourself.
+The server makes one every day in `BACKUP_DIR` while it runs, and the log says `backup_made` or `backup_failed`. Everything is in the one file, also the files that users have uploaded. Each backup is read again from end to end before it gets its name, and has a checksum beside it. 14 are kept; an older one is removed only after a new one is made. `BACKUP_KEEP=30` keeps more: the server and the command both read it. `backup --keep 30` is for that one run only, and the next backup of the day removes what is above `BACKUP_KEEP` in the same folder. A backup with a time that has not come, made while a clock was wrong, is neither counted nor removed until that day: the command and `backup_made` in the log name one, and you can remove it yourself. In another folder, given with `backup --to <folder>`, nothing is removed unless `--keep` is given too: see to it yourself that the disk does not get full.
+
+**Write the options after `node gen/ops.ts`, and not after `npm run`.** npm keeps `--try`, `--confirm`, `--keep` and `--to` for itself. The command sees it, does nothing, and says how to write it. The same holds for `node gen/migrate.ts`.
 
 **You must do the rest:**
 
@@ -194,14 +198,14 @@ One JSON object on each line, on standard output:
 | `internal_error` | The app has a mistake, or something it needs failed | Read the error |
 | `uncaught` | An error that nothing caught, often an `await` that is missing | Correct the handler it names |
 | `command_timeout` | A command took more than 30 seconds, and was undone | Look at the port it waited for |
-| `event_delivery_failed` | `onEvent` threw. It is tried again after a second, and then after longer and longer, up to five minutes, and those after it wait | Correct it: nothing more is sent before |
+| `event_delivery_failed` | `onEvent` threw, or did not end in 30 seconds. It is tried again after a second, and then after longer and longer, up to five minutes, and those after it wait. After five calls that never ended, no more are made until one ends | Correct it: nothing more is sent before. Give what it calls a limit, such as `fetch(url, { signal: AbortSignal.timeout(10_000) })` |
 | `scheduled_run_failed` | A job failed, and nothing of it is stored. It is tried again after a minute, and then after longer and longer, up to an hour, and always at its next time | Read the error |
 | `database_migrated` | The tables were changed when the server started, after a backup when a row could be touched | Nothing. It says what was done |
 | `backup_failed` | There is no backup from today | At once. It is tried again each hour |
 | `not_ready`, `database_changed` | The database is not the one the server opened | Start the server again |
 | `overloaded` | More than 200 requests at once | Look for what is slow, or who sends them |
-| `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY` |
-| `stop_forced` | A request did not end before the server had to stop | Look at what it waited for |
+| `proxy_not_counted`, `unknown_address` | It is not known who is calling | Set `TRUST_PROXY`. When it is set: each proxy must add to `X-Forwarded-For`, and nothing may reach the server around them. A question to one of the three addresses of `/health` is not counted |
+| `stop_forced` | Something did not end before the server had to stop: a request, `onEvent`, a job or `background`. It says which | Look at what it waited for |
 
 ## What the server stands for
 
@@ -211,8 +215,14 @@ One JSON object on each line, on standard output:
 | A file | `max_bytes` in the service, within 5 minutes | 413, or 408 |
 | The first lines of a request | 10 seconds | The connection is closed |
 | Requests at once | 200 | 503, and `Retry-After` |
+| An answer that the caller takes nothing of | 30 seconds. One that is read slowly goes on | The connection is closed. The log has the code `AnswerTimeout` |
+| Requests on one connection | One is answered at a time, and 10 can wait | The connection is closed |
 | Files that arrive at once | 10, and only from those who may send them | 503 |
 | A command | 30 seconds, with the ports it waits for. `handlerTimeoutMs` in `src/main.ts` changes it | 500, and it is undone |
+| `onEvent`, for one event | 30 seconds. `eventTimeout` in `src/main.ts` changes it | It is logged, and the event is sent again. One that ends later after all is not |
+| A body that has not arrived when the server is told to stop, and is no file | 5 seconds more | The connection is closed, and the stop goes on |
+| An answer that the caller takes nothing of when the server is told to stop | 10 seconds. One that is read slowly has the whole time of the stop | The connection is closed, and the stop goes on |
+| A connection with no whole request when the server is told to stop | A moment | It is closed |
 | A stop | 25 seconds for what runs: requests, the event that is being sent and the job that is being done. No other is begun | It is cut off, with exit code 1. What was not done is done when the server starts |
 
 Every answer has headers that keep the browser from doing what the app does not need: no script, style or connection from anywhere but the app, never in a frame of another page, always https. There is no option to loosen them. A font, a picture or a script from elsewhere is copied into `web/`.

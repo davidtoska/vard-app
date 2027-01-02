@@ -257,13 +257,14 @@ export const fileTime = (at = new Date()) => at.toISOString().replace(/[-:]|\.\d
 
 /**
  * Makes a backup in a folder while the server runs, reads all of it again, and only then removes
- * the oldest ones beyond `keep`.
+ * the oldest ones beyond `keep`. Those with a time that has not come were made while a clock was
+ * wrong. How old they are is not known, so they are not counted, and not removed: `ahead` is them.
  */
 export function makeBackup(
   database: string,
   folder: string,
   { services, keep }: { services: string[]; keep: number },
-): { file: string; size: number; contents: Contents; removed: string[] } {
+): { file: string; size: number; contents: Contents; removed: string[]; ahead: string[] } {
   const [id] = services as [string];
   // Left by one that was stopped. One that is written to now is younger than this.
   for (const name of readdirSync(folder)) {
@@ -280,7 +281,10 @@ export function makeBackup(
   writeFileSync(`${file}.sha256`, `${checksum(file)}  ${basename(file)}\n`);
   flush(`${file}.sha256`, "r+");
   flushFolder(folder);
-  const removed = automaticBackups(folder, id)
+  const all = automaticBackups(folder, id);
+  const now = Date.now();
+  const removed = all
+    .filter(({ time }) => time <= now)
     .slice(keep)
     .map((old) => old.file)
     // Never the one that was just made, also when the clock has gone backwards.
@@ -289,5 +293,6 @@ export function makeBackup(
     rmSync(old, { force: true });
     rmSync(`${old}.sha256`, { force: true });
   }
-  return { file, size: statSync(file).size, contents, removed };
+  const ahead = all.filter(({ time }) => time > now).map((one) => one.file);
+  return { file, size: statSync(file).size, contents, removed, ahead };
 }

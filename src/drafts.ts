@@ -3,6 +3,7 @@
 // Both are written once and then belong to the person who makes the app. A draft must compile as
 // it is. What cannot be worked out from the document is left as a line in a comment, never guessed.
 import { commandInput, entityFields, parseValue } from "vard-format";
+import { dates } from "../runtime/dates.ts";
 import { own } from "../runtime/util.ts";
 import { NOW, neededBySystem, neededFor, type Setting, TODAY } from "./rules.ts";
 import { pascal } from "./types.ts";
@@ -404,18 +405,32 @@ function sampleText(doc: Doc, def: Field, nth: number): string {
     parseValue({ ...def, type: def.type, array: false, nullable: false }, text, doc.types).ok;
   const candidates: string[] = [];
   const tail = nth > 1 ? String(nth) : "";
+  /** The text with another last letter or digit, for a pattern that leaves no room for more. */
+  const others = (text: string) => {
+    const out: string[] = [];
+    for (let i = text.length - 1; i >= 0 && nth > 1; i--) {
+      const next = String.fromCharCode(text.charCodeAt(i) + nth - 1);
+      if (/[A-Za-z0-9]/.test(next)) out.push(text.slice(0, i) + next + text.slice(i + 1));
+    }
+    return out;
+  };
   if (limits.pattern !== undefined) {
     const made = textFor(limits.pattern);
     if (made !== null) {
       let text = made;
       // Longer by repeating its last character, which a repeat in the pattern most often takes.
       while (text.length > 0 && text.length < (limits.min_len ?? 0)) text += text.at(-1);
-      candidates.push(text + tail, text);
+      candidates.push(text + tail, ...others(text), text);
     }
   }
   let text = `text${tail}`;
   while (text.length < (limits.min_len ?? 0)) text += "x";
-  if (limits.max_len !== undefined) text = text.slice(0, limits.max_len);
+  if (limits.max_len !== undefined && text.length > limits.max_len) {
+    // What makes it another one is at the end, and must not be what is cut off.
+    text = ("text".slice(0, Math.max(0, limits.max_len - tail.length)) + tail).slice(
+      -Math.max(1, limits.max_len),
+    );
+  }
   candidates.push(text);
   return candidates.find(fitsField) ?? text;
 }
@@ -429,8 +444,12 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
   const number = () => {
     let n = limits.min ?? 1;
     if (limits.max !== undefined && n > limits.max) n = limits.max;
-    return n;
+    if (nth === 1) return n;
+    const [up, down] = [Number(n) + nth - 1, Number(n) - nth + 1];
+    if (limits.max === undefined || up <= Number(limits.max)) return up;
+    return limits.min === undefined || down >= Number(limits.min) ? down : n;
   };
+  const day = dates.addDays(TODAY, nth - 1);
   let value: string;
   switch (def.type) {
     case "string":
@@ -440,13 +459,13 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
       value = JSON.stringify(`someone${nth > 1 ? nth : ""}@example.com`);
       break;
     case "uuid":
-      value = NO_ID;
+      value = nth === 1 ? NO_ID : NO_ID.replace(/0{12}/, String(nth).padStart(12, "0"));
       break;
     case "date":
-      value = JSON.stringify(TODAY);
+      value = JSON.stringify(day);
       break;
     case "timestamp":
-      value = JSON.stringify(NOW);
+      value = JSON.stringify(NOW.replace(TODAY, day));
       break;
     case "decimal":
       value = JSON.stringify(String(number()));
@@ -514,7 +533,9 @@ export function testDraft(doc: Doc, name: string): string {
     const kind = def.type === "email" ? "email" : place;
     const nth = (made.get(kind) ?? 0) + 1;
     made.set(kind, nth);
-    return sample(doc, def, nth);
+    // A rule may compare amounts and days, so they are others only where they must be.
+    const ordered = ["int", "float", "decimal", "date", "timestamp"].includes(def.type);
+    return sample(doc, def, ordered && !def.unique ? 1 : nth);
   };
 
   // The caller: a stored User, with a role and through a client that the command lets in, and the

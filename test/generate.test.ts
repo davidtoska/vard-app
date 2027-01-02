@@ -303,6 +303,34 @@ test("a service that gets its first port says what src/main.ts must be given, un
   }
 });
 
+test("what git wrote with the line endings of Windows is up to date, and a new app tells git not to", () => {
+  const files = generate(taskhub, { scaffold: true });
+  const dir = mkdtempSync(join(tmpdir(), "vard-crlf-"));
+  try {
+    writeApp(dir, files);
+    assert.deepEqual(outOfDate(dir, files), []);
+    for (const path of Object.keys(files.gen)) {
+      const text = readFileSync(join(dir, path), "utf8");
+      writeFileSync(join(dir, path), text.replaceAll("\n", "\r\n"));
+    }
+    assert.deepEqual(outOfDate(dir, files), []);
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "core.autocrlf=true", ...args], { cwd: dir });
+      assert.equal(done.status, 0, String(done.stderr));
+    };
+    git("init", "-q");
+    git("add", ".");
+    rmSync(join(dir, "gen/app.ts"));
+    git("checkout", "gen/app.ts");
+    assert.equal(readFileSync(join(dir, "gen/app.ts"), "utf8"), files.gen["gen/app.ts"]);
+    // A change is still seen.
+    writeFileSync(join(dir, "gen/app.ts"), `${files.gen["gen/app.ts"]}// mine\r\n`);
+    assert.deepEqual(outOfDate(dir, files), ["gen/app.ts"]);
+  } finally {
+    rmSync(dir, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("a handler that no command uses is found, and other files are left alone", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
@@ -484,7 +512,13 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
   };
   try {
     assert.equal(await quiet(() => main(["new", out, "--empty"])), 0);
-    for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore"]) {
+    for (const file of [
+      "package.json",
+      "tsconfig.json",
+      "AGENTS.md",
+      ".gitignore",
+      ".gitattributes",
+    ]) {
       assert.ok(existsSync(join(out, file)), file);
     }
     assert.equal(existsSync(join(out, "service.vard.ts")), false);

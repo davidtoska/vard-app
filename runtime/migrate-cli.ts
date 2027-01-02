@@ -34,7 +34,7 @@ import {
   unknownValues,
   useWal,
 } from "./schema.ts";
-import type { Doc } from "./util.ts";
+import { type Doc, lostToNpm } from "./util.ts";
 
 const USAGE = `node gen/migrate.ts: makes a database fit the service, with what migrations/ says
 
@@ -83,11 +83,48 @@ export async function loadMigrations(
   return { loaded, problems };
 }
 
-/** The code without its comments, and with its texts when `texts` is true. */
-function code(source: string, texts: boolean): string {
-  const part =
-    /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
-  return source.replace(part, (found) => (found.startsWith("/") ? " " : texts ? found : '""'));
+/**
+ * The code alone: spaces stand where its comments and the insides of its texts were, so that every
+ * place is the same in both. What `${...}` in a text holds is code.
+ */
+function code(source: string): string {
+  const out = source.split("");
+  const blank = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (source[i] !== "\n") out[i] = " ";
+  };
+  // For each text that the code is inside, how many braces are open in its `${...}`.
+  const inside: number[] = [];
+  /** From just after a `, or after the } that ends a ${...}, to where the code goes on. */
+  const text = (from: number): number => {
+    let i = from;
+    while (i < source.length && source[i] !== "`" && !source.startsWith("${", i)) {
+      i += source[i] === "\\" ? 2 : 1;
+    }
+    blank(from, Math.min(i, source.length));
+    if (source[i] !== "$") return i + 1;
+    inside.push(0);
+    return i + 2;
+  };
+  for (let i = 0; i < source.length; ) {
+    const rest = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+    rest.lastIndex = i;
+    const found = rest.exec(source)?.[0];
+    const at = source[i]!;
+    if (found) {
+      if (at === "/") blank(i, i + found.length);
+      else blank(i + 1, i + found.length - 1);
+      i += found.length;
+    } else if (at === "`") i = text(i + 1);
+    else if (at === "}" && inside.at(-1) === 0) {
+      inside.pop();
+      i = text(i + 1);
+    } else {
+      if (inside.length && at === "{") inside[inside.length - 1]! += 1;
+      if (inside.length && at === "}") inside[inside.length - 1]! -= 1;
+      i += 1;
+    }
+  }
+  return out.join("");
 }
 
 /** What is wrong in migrations/, as far as it can be known without the database in use. */
@@ -105,11 +142,12 @@ export async function checkMigrations(
       problems.push(`${other} and ${name} have the same number. Give the newest the next one.`);
     numbers.set(number, name);
     const source = readFileSync(join(root, "migrations", `${name}.ts`), "utf8");
-    const imports = code(source, true).matchAll(
-      /\b(?:from|import|require)\s*\(?\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/g,
+    const imports = code(source).matchAll(
+      /(?<![\w$.])(?:from\s*|import\s*\(?\s*|require\s*\(\s*)(["'`])( *)\1/g,
     );
     for (const found of imports) {
-      const from = found[1] ?? found[2] ?? found[3];
+      const end = found.index + found[0].length - 1;
+      const from = source.slice(end - found[2]!.length, end);
       if (from === "../gen/migration.ts") continue;
       problems.push(
         `migrations/${name}.ts imports ${from}. It may only import ../gen/migration.ts: other code can change after the migration is applied. Copy what it needs into it.`,
@@ -161,7 +199,7 @@ export async function checkMigrations(
     return { problems, waiting: waiting.name };
   }
   const source = readFileSync(join(root, path), "utf8");
-  const todos = code(source, false).match(/\btodo\s*\(/g)?.length ?? 0;
+  const todos = code(source).match(/\btodo\s*\(/g)?.length ?? 0;
   if (todos) problems.push(`${path} is not finished: it has ${todos} todo(...) left.`);
   const { loaded, problems: unloaded } = await loadMigrations(migrations, [waiting.name]);
   problems.push(...unloaded);
@@ -238,6 +276,15 @@ export async function migrateCommand({ doc, root, made_by, args }: Command): Pro
     return 0;
   }
   const modes = [values.status, values.try, values.check].filter(Boolean).length;
+  // "npm run db:migrate --status" must not become the migration itself.
+  const all = ["status", "try", "out", "unreleased", "create", "adopt", "check"];
+  const lost = lostToNpm(all, values);
+  if (lost) {
+    console.error(
+      `npm kept --${lost} for itself, so it did not get here. Nothing was done. Write it without npm: node gen/migrate.ts --${lost}`,
+    );
+    return 1;
+  }
   if (modes > 1 || (values.out !== undefined && !values.try)) {
     console.error(USAGE);
     return 2;

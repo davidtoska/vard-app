@@ -19,7 +19,7 @@ import {
 } from "vard-spec";
 import { createApp } from "../runtime/app.ts";
 import { decimal } from "../runtime/decimal.ts";
-import { uuidv7 } from "../runtime/util.ts";
+import { parseFields, uuidv7 } from "../runtime/util.ts";
 import { createApp as createStaffApp } from "./conformance/staff/gen/app.ts";
 
 const Team = entity("Team", {
@@ -790,4 +790,78 @@ test("a reference that points at nothing is named to the developer by its field"
     await told(() => app.system((tx) => tx.Note.update(made.id, { parent_id: uuidv7() }))),
     /Note\.parent_id: Points to nothing\./,
   );
+});
+
+test("the input of a handler is an object as any other, also when a field is left out", async () => {
+  const given = structuredClone(doc) as any;
+  given.commands["team.add"].input.note = { type: "string", optional: true };
+  const seen: unknown[] = [];
+  let id = "";
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: {
+      "team.add": (ctx: any) => {
+        // biome-ignore lint/suspicious/noPrototypeBuiltins: a handler may ask in this way.
+        seen.push(ctx.input, ctx.input.hasOwnProperty("note"));
+      },
+    } as any,
+    authenticate: () => ({ client: "web", id, role: "member" }),
+  });
+  ({ id } = await app.system((tx: any) => tx.User.create({ name: "a", email: "a@example.com" })));
+  for (const input of [{ name: "t", note: "x" }, { name: "t" }]) {
+    const reply = await app.call({
+      method: "POST",
+      path: "/commands/team.add",
+      headers: { "content-type": "application/json", "idempotency-key": uuidv7() },
+      body: Buffer.from(JSON.stringify(input)),
+    });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  }
+  assert.deepEqual(seen, [{ name: "t", note: "x" }, true, { name: "t" }, false]);
+});
+
+test("an input named constructor that is left out is not there for the handler", async () => {
+  const given = structuredClone(doc) as any;
+  given.commands["team.add"].input.constructor = { type: "string", optional: true };
+  const seen: unknown[] = [];
+  let id = "";
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: { "team.add": (ctx: any) => void seen.push(ctx.input.constructor) } as any,
+    authenticate: () => ({ client: "web", id, role: "member" }),
+  });
+  ({ id } = await app.system((tx: any) => tx.User.create({ name: "a", email: "a@example.com" })));
+  for (const more of [{ constructor: "Ada & Co" }, {}]) {
+    const reply = await app.call({
+      method: "POST",
+      path: "/commands/team.add",
+      headers: { "content-type": "application/json", "idempotency-key": uuidv7() },
+      body: Buffer.from(JSON.stringify({ name: "t", ...more })),
+    });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  }
+  assert.deepEqual(seen, ["Ada & Co", undefined]);
+});
+
+test("a field named constructor is stored, and left out when it is left out", async () => {
+  const given = structuredClone(doc) as any;
+  given.entities.Note.fields.constructor = { type: "string", nullable: true };
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: {} as any,
+    authenticate: () => null,
+  });
+  const read = await app.system((tx: any) =>
+    [{ constructor: "Ada & Co" }, {}].map(
+      (more) => tx.Note.create({ text: "loose", ...more }).constructor,
+    ),
+  );
+  assert.deepEqual(read, ["Ada & Co", null]);
+  const fields = { constructor: { type: "string", optional: true } } as any;
+  const now = "2027-03-01T09:00:00.000Z";
+  assert.deepEqual(Object.keys(parseFields(given, fields, {}, now)), []);
+  assert.equal(parseFields(given, fields, {}, now).constructor, undefined);
 });

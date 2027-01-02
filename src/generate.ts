@@ -17,6 +17,7 @@ import {
   peopleClients,
   roleSource,
   roleWarnings,
+  storedRoles,
 } from "./sign-in.ts";
 import { emitTypes, pascal } from "./types.ts";
 import { generateUi } from "./ui.ts";
@@ -403,6 +404,29 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
+/**
+ * Reads a body and throws it away. False when it was not read to its end: there was more than the
+ * limit, nothing came for a moment, or it took too long. A caller who sends slowly, or never ends,
+ * must not be able to hold the answer back.
+ */
+async function discard(body: ReadableStream<Uint8Array>, limit: number): Promise<boolean> {
+  const reader = body.getReader();
+  const end = Date.now() + 5000;
+  for (let size = 0; size <= limit; ) {
+    let timer: NodeJS.Timeout | undefined;
+    const quiet = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), Math.min(300, end - Date.now()));
+    });
+    // When it fails the caller has left, and reads no answer either.
+    const part = await Promise.race([reader.read().catch(() => ({ value: undefined })), quiet]);
+    clearTimeout(timer);
+    if (part === null) return false;
+    if (part.value === undefined) return true;
+    size += part.value.byteLength;
+  }
+  return false;
+}
+
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
@@ -445,6 +469,12 @@ export function createApp(options: Options): App {
       },
       remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
+    // startServer lets the caller read an answer that came before the whole body was sent. In a
+    // server of the app itself, the connection could close first and take the answer with it.
+    if (caller === undefined && raw.body && !raw.bodyUsed) {
+      const limit = answerAuth ? null : core.bodyLimit(method, path);
+      if (limit !== null) cut = !(await discard(raw.body, limit));
+    }
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
     if (cut) response.headers.set("Connection", "close");
@@ -574,6 +604,9 @@ import type {
   Views,
 } from "./types.ts";
 
+// Taken here, so that a test which has a clock of its own does not stop it.
+const turn = setImmediate;
+
 /** A caller who is signed in: the id of a stored User, a role, and a client that signs in. */
 export interface TestActor {
   id: string;
@@ -667,7 +700,8 @@ export interface RawRequest {
  * - \`now\`: the clock, as a function that gives a time with a zone: \`() => "2027-03-01T09:00:00.000Z"\`.
  * - \`ports\`: what a handler calls outside the service: \`{ Mail: { send(input) { ... } } }\`.
  * - \`handlers\`: a handler to use instead of the one in src/handlers: \`{ "task.create": (ctx) => ... }\`.
- * - \`onEvent\`: gets each event after its command: \`(event) => { event.name; event.payload }\`.
+ * - \`onEvent\`: gets each event after its command: \`(event) => { event.name; event.payload }\`. It
+ *   has had all of them when the command answers, unless it waits for something outside the app.
  * - \`authenticate\`: the one of src/auth.ts, when the test is of signing in: see \`visitor\`.
  * - \`log\`: gets what the application reports: \`(entry) => { entry.event; entry.reason }\`.
  */
@@ -719,6 +753,11 @@ function testApp(db: DatabaseSync, options: TestOptions) {
         : (request, read) => testActor(request) ?? given?.(request, read) ?? null,
   });
   const rt = app.runtime;
+  /**
+   * Waits for the events of a command, which are sent after its answer. Not for an onEvent, or
+   * another command, that the test itself holds back: what is left then goes on by itself.
+   */
+  const sent = () => Promise.race([rt.delivery(), new Promise<void>((done) => turn(done))]);
   const prefix = (options.prefix ?? "").replace(/\\/$/, "");
 
   type Reply = Awaited<ReturnType<typeof app.call>>;
@@ -736,6 +775,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
       body: bytes && Uint8Array.from(bytes),
     });
     const answer = await app.fetch(raw, { incoming: { socket: { remoteAddress: remote } } });
+    await sent();
     const reply: Reply = { status: answer.status, headers: Object.fromEntries(answer.headers) };
     const all = new Uint8Array(await answer.arrayBuffer());
     if (!/^application\\/(problem\\+)?json/.test(reply.headers["content-type"] ?? "")) {
@@ -761,6 +801,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
     ): Promise<Result<T>> {
       const logged = causes.length;
       const reply = await ask(method, path, headers, body);
+      await sent();
       if (reply.status >= 400) return failure(reply, logged);
       const answer = reply.bytes ? { bytes: reply.bytes } : (reply.json as object);
       return { ok: true, status: reply.status, headers: reply.headers, ...answer } as Result<T>;
@@ -1268,6 +1309,8 @@ export function startFiles(name: string, version: string): Record<string, string
       null,
       2,
     )}\n`,
+    // What is generated is compared as it is written, whatever git is set to on a machine.
+    ".gitattributes": "* text=auto eol=lf\n*.db binary\n",
     ".gitignore": "node_modules/\ndata/\ndist/\n.env*\n!.env.example\n*.db\n*.db-*\n*.db.*\n",
   };
 }
@@ -1279,19 +1322,36 @@ const TEST = 'node --disable-warning=ExperimentalWarning --test "test/*.test.ts"
  * The values of a User that is made up, when every field it must have is one a value can be made
  * up for. With a role, the user has it. `nth` makes values that must be unique others.
  */
-function madeUpUser(doc: Doc, role: string | null = null, nth = 1): string[] | null {
-  const values: string[] = [];
+function madeUpUser(doc: Doc, role: string | null = null, nth = 1): Map<string, string> | null {
+  const values = new Map<string, string>();
   for (const [name, def] of Object.entries<any>(doc.entities.User?.fields ?? {})) {
     const given = name === "role" && role !== null;
-    if (!given && (def.nullable || def.default !== undefined)) continue;
+    // The default is the same for every user, so one that must be unique is made up as well.
+    const has = def.default !== undefined && !def.unique;
+    if (!given && (def.nullable || has)) continue;
     if (def.references || def.choice_set || def.type === "file") return null;
     // A name that says what the row is, where the field takes it.
     const text = role === null ? "First user" : `${role[0]!.toUpperCase()}${role.slice(1)} user`;
     const named = name === "name" && parseValue(def, text, doc.types).ok && !def.array;
     const value = given || named ? JSON.stringify(given ? role : text) : sample(doc, def, nth);
-    values.push(`${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${value}`);
+    values.set(name, value);
   }
   return values;
+}
+const written = (values: Map<string, string> | null): string[] | null =>
+  values && [...values].map(([name, value]) => `${name}: ${value}`);
+
+/** Whether two users can be stored beside each other, as far as the unique rules go. */
+function canBoth(doc: Doc, a: Map<string, string>, b: Map<string, string>): boolean {
+  const { fields, indexes = [] } = doc.entities.User;
+  const rules: string[][] = [
+    ...Object.keys(fields).flatMap((name) => (fields[name].unique ? [[name]] : [])),
+    ...indexes.flatMap((index: Doc) => (index.unique ? [index.fields] : [])),
+  ];
+  // A field that is left out is empty, which is never the same, or has its default.
+  const same = (name: string) =>
+    a.get(name) === b.get(name) && (a.has(name) || fields[name]?.default !== undefined);
+  return !rules.some((names) => names.every(same));
 }
 
 /** What to run to make the first administrator, with the fields that the service needs: lines. */
@@ -1325,8 +1385,8 @@ const SIGN_IN_TEST = "test/sign-in.test.ts";
 /** The first test of signing in, through src/auth.ts of the app. */
 function signInTest(doc: Doc): string {
   const source = roleSource(doc);
-  const role = source?.from === "field" ? doc.roles[0] : null;
-  const values = madeUpUser(doc, role);
+  const role = storedRoles(doc)[0] ?? null;
+  const values = written(madeUpUser(doc, role));
   const todo = source !== null && values !== null ? "" : '{ todo: "a draft from vard-app" }, ';
   const user = `const user = t.seed("User", { ${values?.join(", ") ?? ""} }${values ? "" : " as never"});`;
   const note =
@@ -1408,11 +1468,26 @@ ${ports.join("\n")}
 /** The part of src/main.ts that makes users to try the app with. */
 function developmentUsers(doc: Doc): string {
   // A role is stored, and cannot be chosen: there is one user for each.
-  const roles: (string | null)[] = roleSource(doc)?.from === "field" ? doc.roles : [null];
-  const users = roles.map((role, i) => madeUpUser(doc, role, i + 1));
-  const makes = users.every((values) => values !== null)
-    ? users.map((values) => `      tx.User.create({ ${values!.join(", ")} });`).join("\n")
-    : "      // Make them here: tx.User.create({ ... });";
+  const stored = storedRoles(doc);
+  const roles: (string | null)[] = stored.length ? stored : [null];
+  const users: Map<string, string>[] = [];
+  const left: string[] = [];
+  for (const [i, role] of roles.entries()) {
+    const values = madeUpUser(doc, role, i + 1);
+    // One that the database would refuse must not stop the server.
+    if (values && users.every((other) => canBoth(doc, other, values))) users.push(values);
+    else if (values && role) left.push(role);
+  }
+  const makes = [
+    ...users.map((values) => `      tx.User.create({ ${written(values)!.join(", ")} });`),
+    ...(users.length ? [] : ["      // Make them here: tx.User.create({ ... });"]),
+    ...(left.length
+      ? [
+          `      // And one for ${left.join(", ")}. A value that must be unique could not be made up:`,
+          "      // tx.User.create({ ... });",
+        ]
+      : []),
+  ].join("\n");
   return `    // Users that are made up, when there are none${roles.length > 1 ? ": one for each role" : ""}.
     // vard.system reads and writes stored rows as the application itself, without policies.
     await vard.system((tx) => {

@@ -7,10 +7,11 @@
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { entityFields, parseValue } from "vard-format";
+import { parseValue } from "vard-format";
 import { backupDatabase } from "./backup.ts";
 import {
   dataPart,
+  fieldsOf,
   type Migration,
   type MigrationDb,
   type MigrationFile,
@@ -41,7 +42,7 @@ import {
   unknownValues,
   useWal,
 } from "./schema.ts";
-import { canonicalJson, type Doc, defaultOf, type FieldDef, uuidv7 } from "./util.ts";
+import { canonicalJson, type Doc, defaultOf, type FieldDef, onlyOwn, uuidv7 } from "./util.ts";
 
 type Row = Record<string, any>;
 
@@ -316,16 +317,21 @@ const count = (db: DatabaseSync, sql: string, params: Row = {}) =>
   Number((db.prepare(sql).get(params as never) as Row).n);
 const rows = (n: number) => `${n} ${n === 1 ? "row" : "rows"}`;
 const have = (n: number) => `${rows(n)} ${n === 1 ? "has" : "have"}`;
-const fieldsOf = (doc: Doc, entity: string) =>
-  (doc.entities[entity] ? entityFields(doc, entity) : {}) as Record<string, FieldDef>;
 const converted = (field: string) => `_new_${field}`;
 
 /**
  * Takes the database from one service to the next. What a migration does comes between two
  * halves: first everything is made as loose as both services need, and last as strict as the new
- * one is, when the rows are checked.
+ * one is, when the rows are checked. `late` are the fields that `fillIn` has added, which no rule
+ * has been checked with yet.
  */
-function step(c: Work, from: Doc, to: Doc, running?: Running): void {
+function step(
+  c: Work,
+  from: Doc,
+  to: Doc,
+  running?: Running,
+  late: (entity: string, field: string) => boolean = () => false,
+): void {
   const { db } = c;
   const want = wanted(to);
   const decides = running?.migration.decides ?? [];
@@ -356,7 +362,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
       );
       continue;
     }
-    const known = { ...fieldsOf(from, entity), ...fieldsOf(to, entity) };
+    const known = onlyOwn({ ...fieldsOf(from, entity), ...fieldsOf(to, entity) });
     for (const name of table.columns.keys()) {
       if (known[name]) continue;
       problems.push(
@@ -440,12 +446,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     );
     if (running && tooStrict) rebuild(c, entity, [...loose, ...added], own);
     else {
-      for (const x of added) {
-        const refers = x.refers ? ` REFERENCES ${q(x.refers)} ("id")` : "";
-        const empty = x.list ? ` DEFAULT ${EMPTY_LIST}` : "";
-        db.exec(`ALTER TABLE ${q(entity)} ADD COLUMN ${q(x.name)} ${x.type}${empty}${refers}`);
-        c.changed = true;
-      }
+      for (const x of added) addColumn(c, entity, x.name, x);
     }
   }
   c.have = shape(db);
@@ -480,6 +481,8 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
       `${running.file.name}: ${changes} ${changes === 1 ? "change" : "changes"} to rows`,
     );
     c.changed = true;
+    const gone = forgetAccounts(db);
+    if (gone) c.lines.push(gone);
   }
 
   // --- What the tool fills in itself ---
@@ -487,16 +490,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     const was = fieldsOf(from, entity);
     if (!from.entities[entity]) continue;
     for (const [name, def] of Object.entries(fieldsOf(to, entity))) {
-      const start = was[name] || def.nullable ? undefined : startOf(c, def);
-      if (start !== undefined) {
-        const sql = `UPDATE ${q(entity)} SET ${q(name)} = :value WHERE ${q(name)} IS NULL`;
-        const changes = Number(
-          db.prepare(sql).run({ value: toDb(def, canonical(to, def, start)) }).changes,
-        );
-        // The day or the time of the change is not what the old rows are from, so it is said.
-        const what = start === def.default ? "its default" : `its default, ${start},`;
-        if (changes) c.lines.push(`${entity}.${name} got ${what} in ${rows(changes)}`);
-      }
+      if (!was[name]) fillStart(c, to, entity, name, def);
       const old = was[name];
       if (def.array && converting.get(entity)?.has(name)) {
         // A row that had no value has no values.
@@ -522,8 +516,8 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
       // A value that is another one in the new type, or is gone, has changed too.
       if (other) {
         db.prepare(
-          `INSERT INTO temp."_vard_touched" SELECT :entity, "id", "version", 'converted' FROM main.${q(entity)} WHERE ${other}
-            ON CONFLICT ("entity", "id") DO UPDATE SET "kind" = excluded."kind", "version" = excluded."version" WHERE "kind" = 'seen'`,
+          `INSERT INTO temp."_vard_touched" SELECT :entity, "id", "version", "updated_at", 'converted' FROM main.${q(entity)} WHERE ${other}
+            ON CONFLICT ("entity", "id") DO UPDATE SET "kind" = excluded."kind" WHERE "kind" = 'seen'`,
         ).run({ entity });
       }
       // A change of a row is a change, also when a migration made it: a form that was opened
@@ -531,6 +525,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
       db.prepare(
         `UPDATE ${q(entity)} SET "updated_at" = :now, "version" = 1 + (SELECT "version" FROM temp."_vard_touched" AS t WHERE t."entity" = :entity AND t."id" = ${q(entity)}."id") WHERE "id" IN (SELECT "id" FROM temp."_vard_touched" WHERE "entity" = :entity AND "kind" IN ('changed', 'converted'))`,
       ).run({ now: c.now, entity });
+      putBack(c, to, entity);
     }
   }
 
@@ -638,7 +633,7 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
     for (const [rule, condition] of Object.entries(to.entities[entity].invariants ?? {})) {
       const says = JSON.stringify(condition);
       const about = Object.keys(fieldsOf(to, entity)).filter((f) => says.includes(`"row.${f}"`));
-      const other = (f: string) => !was[f] || kindsOf(entity, f).size > 0;
+      const other = (f: string) => !was[f] || late(entity, f) || kindsOf(entity, f).size > 0;
       if (!made.has(entity) && about.some(other)) names.add(rule);
     }
     const all = names.size ? brokenInvariants(db, to, entity, [...names], "") : [];
@@ -715,7 +710,61 @@ function step(c: Work, from: Doc, to: Doc, running?: Running): void {
   const left = new Set(filesNow.map((use) => use.id));
   const forget = db.prepare(`DELETE FROM "_vard_files" WHERE "id" = :id`);
   for (const { id } of filesBefore) if (!left.has(id)) forget.run({ id });
-  if (running) db.exec(`DROP TABLE temp."_vard_touched"`);
+  if (running) db.exec(`DROP TABLE temp."_vard_touched"; DROP TABLE temp."_vard_deleted"`);
+}
+
+/**
+ * Gives a database without a record what an earlier release added, and no migration was needed for:
+ * a migration is written for a database that has it, with its defaults. No rule is put in place and
+ * no row is checked, since a rule that the rows break may be what the migration is for. That is
+ * done after it. Gives the fields that were added.
+ */
+function fillIn(c: Work, to: Doc): (entity: string, field: string) => boolean {
+  const { db } = c;
+  const added = new Set<string>();
+  refuseSameTable([...c.have.keys()], to);
+  for (const [entity, goal] of wanted(to)) {
+    if (!to.entities[entity]) continue;
+    const table = c.have.get(entity);
+    if (!table) {
+      db.exec(goal.sql);
+      c.changed = true;
+      c.lines.push(`made the table ${entity}`);
+      continue;
+    }
+    for (const [name, column] of goal.columns) {
+      if (table.columns.has(name)) continue;
+      addColumn(c, entity, name, column);
+      added.add(`${entity}.${name}`);
+      c.lines.push(`${entity}.${name} added`);
+      const def = fieldsOf(to, entity)[name];
+      if (def) fillStart(c, to, entity, name, def);
+    }
+  }
+  const options = addStartOptions(db, to);
+  if (options.length) c.lines.push(`added the options ${options.join(", ")}`);
+  c.have = shape(db);
+  return (entity, field) => added.has(`${entity}.${field}`);
+}
+
+/** A new column, which may be empty until every row is looked at. */
+function addColumn(c: Work, entity: string, name: string, column: Column): void {
+  const refers = column.refers ? ` REFERENCES ${q(column.refers)} ("id")` : "";
+  const empty = column.list ? ` DEFAULT ${EMPTY_LIST}` : "";
+  c.db.exec(`ALTER TABLE ${q(entity)} ADD COLUMN ${q(name)} ${column.type}${empty}${refers}`);
+  c.changed = true;
+}
+
+/** Writes the default of a new field in the rows that were there before it. */
+function fillStart(c: Work, to: Doc, entity: string, name: string, def: FieldDef): void {
+  const start = def.nullable ? undefined : startOf(c, def);
+  if (start === undefined) return;
+  const sql = `UPDATE ${q(entity)} SET ${q(name)} = :value WHERE ${q(name)} IS NULL`;
+  const value = toDb(def, canonical(to, def, start));
+  const changes = Number(c.db.prepare(sql).run({ value }).changes);
+  // The day or the time of the change is not what the old rows are from, so it is said.
+  const what = start === def.default ? "its default" : `its default, ${start},`;
+  if (changes) c.lines.push(`${entity}.${name} got ${what} in ${rows(changes)}`);
 }
 
 /** What a field has in the rows that were there before it, when its author has said that. */
@@ -922,13 +971,15 @@ function wrongFiles(
   return out;
 }
 
-/** Options that a migration made or changed, and that no one could have made in the app. */
+/** Options that a migration made or changed in a way that no one could have in the app. */
 function wrongOptions(db: DatabaseSync, doc: Doc): string[] {
   const sets = Object.keys(doc.choice_sets ?? {});
   const touched = db
-    .prepare(`SELECT * FROM "_vard_options" WHERE ${touchedRows("_vard_options", "'new', 'seen'")}`)
+    .prepare(
+      `SELECT * FROM "_vard_options" WHERE ${touchedRows("_vard_options", "'new', 'seen', 'changed'")}`,
+    )
     .all() as Row[];
-  return touched.flatMap((option) => {
+  const wrong = touched.flatMap((option) => {
     const label = Array.from(option.label as string).length;
     if (!sets.includes(option.set_name)) {
       return [
@@ -940,6 +991,53 @@ function wrongOptions(db: DatabaseSync, doc: Doc): string[] {
     }
     return [];
   });
+  // A row still points to an option that went to another set, and no other rule sees it.
+  const moved = touchedRows("_vard_options", "'new', 'changed'");
+  for (const entity of Object.keys(doc.entities)) {
+    for (const [name, { choice_set: set }] of Object.entries(fieldsOf(doc, entity))) {
+      if (!set) continue;
+      const where = `${q(name)} IN (SELECT "id" FROM "_vard_options" WHERE "set_name" <> :set AND ${moved})`;
+      const n = count(db, `SELECT COUNT(*) AS n FROM ${q(entity)} WHERE ${where}`, { set });
+      if (n) wrong.push(`${entity}.${name} is not an option of ${set} in ${rows(n)}.`);
+    }
+  }
+  return wrong;
+}
+
+/**
+ * `version` and `updated_at` are the tool's own. A row where the migration wrote nothing else that
+ * was there before is as it was, so it gets back what it had. A time that was wrong already is put
+ * right, whatever the migration wrote.
+ */
+function putBack(c: Work, doc: Doc, entity: string): void {
+  const { db } = c;
+  const def = fieldsOf(doc, entity).updated_at!;
+  const sql = `SELECT t."id", t."version", t."updated_at" FROM temp."_vard_touched" AS t JOIN main.${q(entity)} AS r ON r."id" = t."id"
+    WHERE t."entity" = :entity AND t."kind" = 'seen' AND (r."version" IS NOT t."version" OR r."updated_at" IS NOT t."updated_at")`;
+  const write = db.prepare(
+    `UPDATE main.${q(entity)} SET "version" = :version, "updated_at" = :at WHERE "id" = :id`,
+  );
+  for (const { id, version, updated_at } of db.prepare(sql).all({ entity }) as Row[]) {
+    const at = valueProblem(doc, def, updated_at) === null ? updated_at : c.now;
+    write.run({ id, version, at });
+  }
+}
+
+/**
+ * The account of a user goes with the user, as it does in the app. References are not followed
+ * while a migration runs, and it cannot reach these tables, so it is done here, and said. Only for
+ * a user that the migration deleted: one who got another id must not lose the way in.
+ */
+function forgetAccounts(db: DatabaseSync): string | null {
+  const gone = `"user_id" IN (SELECT "id" FROM temp."_vard_deleted") AND "user_id" NOT IN (SELECT "id" FROM main."User")`;
+  const removed = ["account", "session", "link"].map((what) => {
+    const forget = db.prepare(`DELETE FROM ${q(`_vard_auth_${what}s`)} WHERE ${gone}`);
+    const n = Number(forget.run().changes);
+    return `${n} ${what}${n === 1 ? "" : "s"}`;
+  });
+  if (removed.every((text) => text.startsWith("0 "))) return null;
+  const [accounts, ...rest] = removed;
+  return `${accounts} went with the users that were deleted, and ${rest.join(" and ")}`;
 }
 
 // --- Running what somebody wrote ----------------------------------------------------------------
@@ -953,8 +1051,9 @@ const touchedRows = (entity: string, kinds = `'new', 'changed'`) =>
   `"id" IN (SELECT "id" FROM temp."_vard_touched" WHERE "entity" = '${entity}' AND "kind" IN (${kinds}))`;
 
 /**
- * Notes each row that the migration writes, and its version when it changed what was there: in a
- * field that is kept, or in the old values of one that gets another type.
+ * Notes each row that the migration writes, with the version and the time it had, and whether what
+ * was there is another one: in a field that is kept, or in the old values of one that gets another
+ * type. And which users it deletes.
  */
 function watch(
   db: DatabaseSync,
@@ -963,12 +1062,14 @@ function watch(
   converting: (entity: string) => string[],
 ): void {
   db.exec(`CREATE TEMP TABLE "_vard_touched" (
-    "entity" TEXT NOT NULL, "id" TEXT NOT NULL, "version" INTEGER, "kind" TEXT NOT NULL,
-    PRIMARY KEY ("entity", "id"))`);
+    "entity" TEXT NOT NULL, "id" TEXT NOT NULL, "version" INTEGER, "updated_at" TEXT, "kind" TEXT NOT NULL,
+    PRIMARY KEY ("entity", "id"));
+    CREATE TEMP TABLE "_vard_deleted" ("id" TEXT PRIMARY KEY)`);
   for (const entity of [...entities, "_vard_options"]) {
     const row = (which: string) => `"entity" = '${entity}' AND "id" = ${which}."id"`;
-    const note = (kind: string) =>
-      `INSERT INTO "_vard_touched" SELECT '${entity}', NEW."id", NULL, '${kind}' WHERE NOT EXISTS (SELECT 1 FROM "_vard_touched" WHERE ${row("NEW")});`;
+    const options = entity === "_vard_options";
+    const note = (kind: string, was = "NULL, NULL") =>
+      `INSERT INTO "_vard_touched" SELECT '${entity}', NEW."id", ${was}, '${kind}' WHERE NOT EXISTS (SELECT 1 FROM "_vard_touched" WHERE ${row("NEW")});`;
     const on = (event: string, body: string) =>
       db.exec(
         `CREATE TEMP TRIGGER ${q(`_vard_on_${event}_${entity}`)} AFTER ${event} ON main.${q(entity)} BEGIN ${body} END`,
@@ -977,16 +1078,17 @@ function watch(
     const mark = (kind: string, from: string, names: string[]) => {
       const other = names.map((name) => `OLD.${q(name)} IS NOT NEW.${q(name)}`).join(" OR ");
       return other
-        ? `UPDATE "_vard_touched" SET "kind" = '${kind}', "version" = COALESCE("version", OLD."version") WHERE ${row("NEW")} AND "kind" IN (${from}) AND (${other});`
+        ? `UPDATE "_vard_touched" SET "kind" = '${kind}' WHERE ${row("NEW")} AND "kind" IN (${from}) AND (${other});`
         : "";
     };
-    const marks =
-      entity === "_vard_options"
-        ? ""
-        : mark("converted", "'seen'", converting(entity)) +
-          mark("changed", "'seen', 'converted'", kept(entity));
-    on("UPDATE", note("seen") + marks);
-    on("DELETE", `DELETE FROM "_vard_touched" WHERE ${row("OLD")};`);
+    const marks = options
+      ? mark("changed", "'seen'", ["set_name"])
+      : mark("converted", "'seen'", converting(entity)) +
+        mark("changed", "'seen', 'converted'", kept(entity));
+    on("UPDATE", note("seen", options ? undefined : `OLD."version", OLD."updated_at"`) + marks);
+    const deleted = `INSERT OR IGNORE INTO "_vard_deleted" VALUES (OLD."id");`;
+    const forgotten = `DELETE FROM "_vard_touched" WHERE ${row("OLD")};`;
+    on("DELETE", forgotten + (entity === "User" ? deleted : ""));
   }
 }
 
@@ -1516,9 +1618,11 @@ function change(db: DatabaseSync, doc: Doc, options: MigrateOptions, place: Plac
   for (const file of pending) {
     const running = { file, migration: options.loaded![file.name]! };
     const after = file.released && file.after ? file.after : target;
-    // A database without a record gets what it lacks together with the migration, and not before:
-    // a rule that the rows break may be what the migration is for.
-    if ((record || file !== pending[0]) && !includes(from, file.before!)) {
+    let late: ReturnType<typeof fillIn> | undefined;
+    if (!record && file === pending[0]) {
+      late = fillIn(work, file.before!);
+      from = file.before!;
+    } else if (!includes(from, file.before!)) {
       try {
         step(work, from, file.before!);
       } catch (err) {
@@ -1529,7 +1633,7 @@ function change(db: DatabaseSync, doc: Doc, options: MigrateOptions, place: Plac
       from = file.before!;
     }
     try {
-      step(work, from, after, running);
+      step(work, from, after, running, late);
     } catch (err) {
       if (
         !(err instanceof DatabaseRefused) ||

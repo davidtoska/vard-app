@@ -486,6 +486,97 @@ test("a review that is gone approves nothing, and says so", async () => {
   });
 });
 
+test("a new command and a field that takes the place of another are shown with their rules", async () => {
+  await withApp(async ({ run, service }) => {
+    const field = (name: string, rule: string): [string, string][] => [
+      [
+        "done: f.bool().default(false),",
+        `done: f.bool().default(false),\n    ${name}: f.string().nullable(),`,
+      ],
+      [
+        'open: ["version", "title", "text", "done"],',
+        `open: ["version", "title", "text", "done"],\n    fields: { ${name}: ${rule} },`,
+      ],
+    ];
+    service(...field("internal_note", 'allow.role("admin")'));
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    service(...field("remark", 'allow.any(allow.role("admin"), allow.role("member"))'), [
+      '    command("note.delete", {',
+      `    command("note.remove", {
+      access: allow.authenticated(),
+      input: { note_id: f.ref(Note) },
+      target: { entity: Note, by: "note_id", allow_hidden: true },
+      writes: [write.delete(Note)],
+    }),
+    command("note.delete", {`,
+    ]);
+    await run("gen");
+    const shown = await run("approve");
+    assert.equal(shown.status, 1);
+    assert.match(
+      shown.said,
+      /COMMAND_ADDED \/commands\/note\.remove\n.*\n +Who can run it, through web \(user\):\n +who: [^\n]+\n +also for a Note that the caller cannot see\n +deletes Note\n/,
+    );
+    assert.match(
+      shown.said,
+      /Who sees "remark" now:\n +who: [^\n]*"admin"\n +who: [^\n]*"member"\n/,
+    );
+    assert.match(shown.said, /Who saw "internal_note" before:\n +who: [^\n]*"admin"\n +[A-Z]/);
+    // What is not asked about is not said again.
+    assert.doesNotMatch(shown.said, /note\.setDone/);
+  });
+});
+
+test("a service that cannot be compared is shown as a whole, and not only said to be different", async () => {
+  await withApp(async ({ run, service, read, write }) => {
+    service();
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    service(['row: allow.any(allow.owner(), allow.role("admin")),', "row: allow.authenticated(),"]);
+    // A service that the language stops at, whatever it is that it cannot read.
+    const review = JSON.parse(read("vard-review.json"));
+    review.service.entities.Note.visibility = null;
+    write("vard-review.json", JSON.stringify(review));
+    assert.match((await run("gen")).said, /NOT_COMPARED[\s\S]*npx vard-app approve/);
+    const shown = await run("approve");
+    assert.equal(shown.status, 1);
+    assert.match(shown.said, /NOT_COMPARED[\s\S]*this is all of the service as it is now/);
+    assert.match(shown.said, /\n {4}Note\n {6}who: [^\n]+\n {6}everyone who sees the row sees/);
+    assert.match(shown.said, /Who can do what:\n[\s\S]*note\.delete/);
+  });
+});
+
+test("access that is widened together with another type of a field with limits is shown", async () => {
+  const cost = (type: string): [string, string] => [
+    "done: f.bool().default(false),",
+    `done: f.bool().default(false),\n    cost: ${type}.nullable(),`,
+  ];
+  const all: [string, string] = [
+    'row: allow.any(allow.owner(), allow.role("admin")),',
+    "row: allow.authenticated(),",
+  ];
+  const types = ["f.int().min(1).max(100)", 'f.decimal(2).min("2").max("50")'];
+  for (const [before, after] of [types, [...types].reverse()]) {
+    await withApp(async ({ run, service, read }) => {
+      service(cost(before!));
+      await run("gen");
+      await run("approve", "--by", "Kari Nordmann");
+      service(cost(after!), all);
+      const codes = (said: string) => {
+        assert.match(said, /ACCESS_WIDENED \/entities\/Note\/visibility\/row/);
+        assert.match(said, /\/entities\/Note\/fields\/cost/);
+        assert.doesNotMatch(said, /NOT_COMPARED|this is all of the service/);
+      };
+      codes((await run("gen")).said);
+      assert.ok(waiting(read("vard-review.json")).includes("ACCESS_WIDENED"));
+      const shown = await run("approve");
+      assert.equal(shown.status, 1);
+      codes(shown.said);
+    });
+  }
+});
+
 test("git knows that an app has had a review, also when nothing in the app does", async () => {
   await withApp(async ({ out, run }) => {
     const git = (...args: string[]) =>

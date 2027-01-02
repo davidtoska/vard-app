@@ -774,6 +774,81 @@ test("the version of a row goes up once when a value that was there changed, and
   ]);
 });
 
+test("a migration cannot store a wrong updated_at, or take a version back", () => {
+  const before = service({ a: text, c: text });
+  const after = service({ a: text, b: { type: "int" }, c: { type: "int" } });
+  const db = fresh(before);
+  put(db, "Task", { id: id(1), a: "x", c: "1", version: 7 });
+  put(db, "Task", { id: id(2), a: "y", c: "2", version: 7 });
+  put(db, "Task", { id: id(3), a: "z", c: "3", version: 7, updated_at: "yesterday" });
+  change(
+    db,
+    before,
+    after,
+    decide(before, after, (m) => {
+      m.run(`UPDATE "Task" SET "b" = 1, "updated_at" = datetime('now'), "version" = 1`);
+      m.run(`UPDATE "Task" SET "_new_c" = "c" + 10`);
+      m.run(`UPDATE "Task" SET "a" = 'yy' WHERE "a" = 'y'`);
+    }),
+  );
+  const found = all(db, `SELECT "version", "updated_at" AS "at" FROM "Task" ORDER BY "id"`);
+  assert.deepEqual(
+    found.map((row) => row.version),
+    [8, 8, 8],
+  );
+  assert.deepEqual(oldProblems(db, after), []);
+
+  // Only a new field is written, so each row is as it was, and one that was wrong is put right.
+  const more = service({ a: text, b: { type: "int" }, c: { type: "int" }, d: { type: "int" } });
+  db.exec(`UPDATE "Task" SET "updated_at" = '${AT}', "version" = 7;
+    UPDATE "Task" SET "updated_at" = 'yesterday' WHERE "id" = '${id(3)}'`);
+  const next = decide(after, more, (m) => {
+    m.run(`UPDATE "Task" SET "d" = 1, "updated_at" = datetime('now'), "version" = 1`);
+    m.run(`UPDATE "Task" SET "updated_at" = 'later', "version" = 2`);
+  });
+  migrateDatabase(db, more, {
+    migrations: folder([
+      { name: "0001-change", before, after },
+      { name: "0002-more", before: after, after: more },
+    ]),
+    loaded: { "0002-more": next },
+  });
+  assert.deepEqual(all(db, `SELECT DISTINCT "version" FROM "Task"`), [{ version: 7 }]);
+  assert.deepEqual(
+    all(db, `SELECT "id" FROM "Task" WHERE "updated_at" = '${AT}'`),
+    [1, 2].map((n) => ({ id: id(n) })),
+  );
+  assert.deepEqual(oldProblems(db, more), []);
+});
+
+test("an option that moves to another set leaves no row behind in the old one", () => {
+  const one = service({ state: { type: "uuid", choice_set: "s1", nullable: true } });
+  one.choice_sets = { s1: {}, s2: {} };
+  const start = (n: number | null) => {
+    const db = fresh(one);
+    for (const [i, set] of ["s1", "s1", "s2"].entries()) {
+      db.prepare(
+        `INSERT INTO "_vard_options" ("id", "set_name", "key", "label") VALUES (?, ?, ?, 'x')`,
+      ).run(id(i + 1), set, `k${i}`);
+    }
+    put(db, "Task", { id: id(9), state: n && id(n) });
+    return db;
+  };
+  const move = decide(
+    one,
+    one,
+    (m) =>
+      void m.run(`UPDATE "_vard_options" SET "set_name" = 's2' WHERE "id" = :id`, { id: id(1) }),
+  );
+  const used = start(1);
+  refused(used, () => change(used, one, one, move), /Task\.state is not an option of s1 in 1 row/);
+  change(start(2), one, one, move);
+  // What was wrong before this is not what it is about.
+  const wrong = start(3);
+  change(wrong, one, one, move);
+  assert.match(oldProblems(wrong, one).join(), /Task\.state is not an option of s1/);
+});
+
 test("a row whose value became another one in a new type has a new version, and one that did not has not", () => {
   const limited = { ...text, constraints: { max_len: 2 } };
   const before = service({ state: maybe(text), note: limited });
@@ -900,6 +975,80 @@ test("everybody can still sign in after the table of the users was made again", 
   // And an account still goes with its user.
   db.exec(`DELETE FROM "User"`);
   assert.deepEqual(auth(), [[], [], []]);
+});
+
+test("the account of a user goes with a user that a migration deletes, and no other account does", () => {
+  const before = service({ a: text });
+  const after = structuredClone(before);
+  after.entities.User.fields.team = { type: "string" };
+  const start = () => {
+    const db = fresh(before);
+    for (const n of [1, 2, 3]) {
+      put(db, "User", { id: id(n), name: `user ${n}` });
+      if (n === 3) continue;
+      db.exec(`INSERT INTO "_vard_auth_accounts" VALUES ('${id(n)}', 'u${n}', 'a hash', NULL, '${AT}', '${AT}');
+        INSERT INTO "_vard_auth_sessions" VALUES ('s${n}', '${id(n)}', 'password', '${AT}', '${AT}', '${AT}');
+        INSERT INTO "_vard_auth_links" VALUES ('${id(n)}', 'l${n}', '${AT}', '${AT}')`);
+    }
+    return db;
+  };
+  const left = (db: DatabaseSync) =>
+    ["accounts", "sessions", "links"].map((t) =>
+      all(db, `SELECT "user_id" AS "id" FROM "_vard_auth_${t}"`),
+    );
+  const fill = `UPDATE "User" SET "team" = 'a'`;
+  const db = start();
+  const remove = decide(before, after, (m) => {
+    m.run(`DELETE FROM "User" WHERE "name" <> 'user 1'`);
+    m.run(fill);
+  });
+  const done = change(db, before, after, remove);
+  assert.deepEqual(left(db), Array(3).fill([{ id: id(1) }]));
+  assert.ok(
+    done.lines.includes(
+      "1 account went with the users that were deleted, and 1 session and 1 link",
+    ),
+    done.lines.join("\n"),
+  );
+  // A user who only got another id was not deleted, and nobody has said what becomes of the account.
+  const other = start();
+  const renamed = decide(before, after, (m) => {
+    m.run(`UPDATE "User" SET "id" = :id WHERE "name" = 'user 1'`, { id: id(7) });
+    m.run(fill);
+  });
+  refused(
+    other,
+    () => change(other, before, after, renamed),
+    /_vard_auth_accounts\.user_id refers to a row that is not there in 1 row/,
+  );
+});
+
+test("a field with a name that every object has is a field like any other", () => {
+  const field = maybe(text);
+  const had = service({ a: text, constructor: field } as any);
+  const without = service({ a: text });
+  assert.deepEqual(
+    needs(had, without).map((need) => need.id),
+    ["drop Task.constructor"],
+  );
+  assert.deepEqual(
+    needs(without, service({ a: text, constructor: text } as any)).map((need) => need.id),
+    ["fill Task.constructor"],
+  );
+  const ruled = service({ a: text }, {}, { invariants: { constructor: { lit: true } } as any });
+  assert.match(needs(without, ruled)[0]!.ask, /The rule constructor of Task is new/);
+  const db = fresh(had);
+  put(db, "Task", { id: id(1), a: "x", constructor: "Ada & Co" });
+  refused(
+    db,
+    () => migrateDatabase(db, without, { migrations: NO_MIGRATIONS }),
+    /Task\.constructor is removed from the service\. 1 row has a value in it/,
+  );
+  const other = fresh(without);
+  put(other, "Task", { id: id(1), a: "x" });
+  const filled = service({ a: text, constructor: { ...text, default: "none" } } as any);
+  migrateDatabase(other, filled, { migrations: NO_MIGRATIONS });
+  assert.deepEqual(all(other, `SELECT "constructor" AS "c" FROM "Task"`), [{ c: "none" }]);
 });
 
 // --- Several releases ---------------------------------------------------------------------------
@@ -1141,6 +1290,93 @@ test("a database without a record is taken over where it fits, and is given one"
     /Task\.z is in the database, and not in the service\./,
     /npx vard-app release --from/,
   );
+});
+
+test("a migration does the same to a database without a record as to one with, also past releases without one", () => {
+  const source = { ...text, default: "unknown" };
+  const first = service({ a: text });
+  // What needed no migration: a default, an empty field, a list and an entity.
+  const second = service(
+    { a: text, source, chance: maybe({ type: "int" }), tags: { ...text, array: true } },
+    { Tag: { n: text } },
+  );
+  const third = service(
+    {
+      a: text,
+      source,
+      chance: { type: "decimal", scale: 1 },
+      tags: { ...text, array: true },
+      tier: text,
+    },
+    { Tag: { n: text } },
+  );
+  const migrations = folder([{ name: "0001-tier", before: second, after: third }], 3);
+  const loaded = {
+    "0001-tier": decide(second, third, (m) => {
+      m.run(
+        `UPDATE "Task" SET "tier" = CASE WHEN "source" = 'unknown' THEN 'basic' ELSE 'known' END`,
+      );
+      m.run(`UPDATE "Task" SET "_new_chance" = COALESCE("chance", 0) || '.5'`);
+      m.run(
+        `INSERT INTO "Tag" ("id", "created_at", "updated_at", "version", "n") SELECT "id", "created_at", "updated_at", 1, "tags" FROM "Task"`,
+      );
+    }),
+  };
+  const results = [unrecorded(first), fresh(first), unrecorded(second), fresh(second)].map((db) => {
+    const has = shape(db).get("Task")!.columns.has("source");
+    put(db, "Task", { id: id(1), a: "x", ...(has ? { source: "unknown" } : {}) });
+    migrateDatabase(db, third, { migrations, loaded });
+    assert.deepEqual(rules(db), rules(fresh(third)));
+    const { updated_at, ...task } = all(db, `SELECT * FROM "Task"`)[0]!;
+    return { task, tags: all(db, `SELECT "n" FROM "Tag"`) };
+  });
+  assert.deepEqual(
+    [results[0]!.task.source, results[0]!.task.tier, results[0]!.task.chance],
+    ["unknown", "basic", "0.5"],
+  );
+  for (const result of results.slice(1)) assert.deepEqual(result, results[0]);
+});
+
+test("a rule that came with a field an unrecorded database lacks is checked when the migration is done", () => {
+  const extra = (ok: string): Extra => ({
+    invariants: { known: { op: "eq", left: { var: "row.source" }, right: { lit: ok } } },
+  });
+  const source = { ...text, default: "unknown" };
+  const first = service({ a: text });
+  const second = service({ a: text, source }, {}, extra("known"));
+  const third = service({ a: text, source, n: maybe(text) }, {}, extra("known"));
+  const migrations = folder([{ name: "0001-known", before: second, after: third }], 3);
+  const start = () => {
+    const db = unrecorded(first);
+    put(db, "Task", { id: id(1), a: "x" });
+    return db;
+  };
+  const left = start();
+  refused(
+    left,
+    () =>
+      migrateDatabase(left, third, {
+        migrations,
+        adopt: "start",
+        loaded: { "0001-known": { decides: [], run() {} } },
+      }),
+    /The rule known of Task does not hold in 1 row/,
+  );
+  // The rows break the rule before the migration, and it is what mends them.
+  const mended = start();
+  migrateDatabase(mended, third, {
+    migrations,
+    adopt: "start",
+    loaded: {
+      "0001-known": {
+        decides: [],
+        run(m) {
+          m.run(`UPDATE "Task" SET "source" = 'known'`);
+        },
+      },
+    },
+  });
+  assert.deepEqual(rules(mended), rules(fresh(third)));
 });
 
 test("a database without a record is refused when it has rows of an entity that nothing here knows", () => {

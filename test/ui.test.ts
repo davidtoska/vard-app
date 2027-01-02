@@ -18,6 +18,7 @@ import {
   commandBody,
   compareDecimal,
   confirmKey,
+  dayIn,
   errorText,
   type Format,
   filterFirst,
@@ -600,6 +601,45 @@ test("a field starts with the default of its input, and with its initial when it
   assert.equal(firstOf({ type: "bool", optional: true }, {}).state, null);
 });
 
+/** The clock of a service at a moment, as the components work it out from its answer. */
+const clockAt = (now: string, timeZone?: string) => ({
+  now: new Date(now).toISOString(),
+  today: dayIn(Date.parse(now), timeZone),
+});
+
+test("a default that is the day or the time of the request is worked out, where the service is", () => {
+  const today = (days?: number) => ({
+    type: "date",
+    default: { var: "request.today", ...(days === undefined ? {} : { days }) },
+  });
+  // Half past eleven in the evening in London is the next day in Oslo.
+  const at = "2027-02-27T23:30:45.678Z";
+  const moment = clockAt(at, "Europe/Oslo");
+  assert.equal(firstOf(today(), {}, moment).state, "2027-02-28");
+  assert.equal(firstOf(today(7), {}, moment).state, "2027-03-07");
+  assert.equal(firstOf(today(-59), {}, moment).state, "2026-12-31");
+  assert.equal(firstOf(today(), {}, clockAt(at, "America/New_York")).state, "2027-02-27");
+  assert.equal(firstOf(today(7), { initial: "2027-01-01" }, moment).state, "2027-01-01");
+
+  const now = { type: "timestamp", default: { var: "request.now" } };
+  const first = firstOf(now, {}, moment);
+  assert.equal(first.value, "2027-02-27T23:30:00.000Z");
+  assert.deepEqual(commandBody({ now }, {}, { now: first.state }, { now: first }).body, {
+    now: "2027-02-27T23:30:00.000Z",
+  });
+
+  // Where it cannot be worked out the field is empty, and is left to the service.
+  for (const clock of [undefined, clockAt(at), clockAt(at, "No/Where")]) {
+    const unknown = firstOf(today(), {}, clock);
+    assert.equal(unknown.state, "");
+    const due = today();
+    assert.deepEqual(commandBody({ due }, {}, { due: "" }, { due: unknown }), {
+      body: {},
+      errors: {},
+    });
+  }
+});
+
 test("a value from initial that the user emptied is null when the input may be null", () => {
   const inputs = {
     due_on: { type: "date", nullable: true, optional: true },
@@ -749,6 +789,35 @@ test("the request of a list has the filters that are set, and is not made with a
     listRequest(view, { filters: limit }, { limit: "" }, filterFirst(view, limit)).request.params,
     { limit: null },
   );
+});
+
+test("a filter with a default shows it and sends it, and never looks empty while it is used", () => {
+  const day = { type: "date", default: { var: "request.today", days: 7 } };
+  const view = { params: { until: day, since: { ...day, nullable: true } }, fields: {} } as any;
+  const filters = [{ param: "until" }, { param: "since" }];
+  const first = filterFirst(view, filters, clockAt("2027-02-27T23:30:00.000Z", "Europe/Oslo"));
+  const request = (states: object) => listRequest(view, { filters }, states as any, first);
+  const [until, since] = ["2027-03-07", "2027-03-07"];
+  assert.deepEqual(request({ until, since }).request.params, { until, since });
+  // The service would fill in the default for one that is left out.
+  assert.deepEqual(request({ until, since: "" }), {
+    request: { params: { until, since: null } },
+    errors: {},
+    waits: [],
+  });
+  assert.deepEqual(request({ until: "", since }).waits, ["until"]);
+
+  // With an initial, the default is not used. That it is null gives an empty filter.
+  const given = filterFirst(view, [
+    { param: "until", initial: "2027-01-01" },
+    { param: "since", initial: null },
+  ]);
+  assert.deepEqual([given.until!.state, given.since!.state], ["2027-01-01", ""]);
+  // Where the day is not known the user chooses it, and the list waits.
+  const unknown = filterFirst(view, filters);
+  assert.equal(unknown.until!.state, "");
+  const states = { until: "", since: "" };
+  assert.deepEqual(listRequest(view, { filters }, states, unknown).waits, ["until"]);
 });
 
 test("the rows that are shown stay while a view is asked again, and when a page fails", () => {
@@ -962,6 +1031,7 @@ const taskFields = {
 };
 const labelOption = { kind: "choice" as const, fields: { label: text } };
 const meta: ServiceMeta = {
+  service: { time_zone: "Pacific/Kiritimati" },
   types: { Status: { values: ["todo", "done"] } },
   views: {
     "task.list": {
@@ -1034,6 +1104,14 @@ const meta: ServiceMeta = {
         code: { type: "string", optional: true, constraints: { max_len: 10 } },
         amount: { type: "int", optional: true, constraints: { min: 1, max: 5 } },
         due_on: { type: "date", nullable: true, optional: true },
+      },
+    },
+    "job.receive": {
+      input: {
+        title: text,
+        stuck: text,
+        due_on: { type: "date", default: { var: "request.today", days: 7 } },
+        starts_at: { type: "timestamp", default: { var: "request.now" } },
       },
     },
     "project.rename": { input: { project_id: uuid, name: text } },
@@ -1585,6 +1663,43 @@ test("a detail shows the rows of a relation: all of them, in the order the view 
 
 const create = (fields: object[], more: object = {}) =>
   h(lib.Form, { command: "task.create", values: { project_id: "p1" }, fields, ...more } as any);
+
+test("a form sends the day and the time it starts with, and its heading is not its first field", async () => {
+  const api = fakeService({});
+  // The clock is that of the service, and not of the machine of the user.
+  Object.assign(api.client, {
+    caller: async () => ({
+      actor: { id: "u1" },
+      now: new Date().toISOString(),
+      views: [],
+      commands: ["job.receive"],
+      choice_sets: [],
+      checks: [],
+    }),
+  });
+  const form = h(lib.Form, {
+    command: "job.receive",
+    title: "New job",
+    fields: ["title", "stuck", "due_on", "starts_at"].map((input) => ({ input })),
+  });
+  const { host, close } = await show(form, api.client);
+  const ids = all(host, "[id]").map((element) => element.getAttribute("id"));
+  assert.equal(new Set(ids).size, ids.length, ids.join(" "));
+  // A text with no limit is in a field that grows.
+  assert.equal(fieldOf(host, "Title").localName, "textarea");
+  await write(fieldOf(host, "Title"), "Brakes");
+  await write(fieldOf(host, "Stuck"), "No");
+  // The island is 14 hours ahead all year.
+  const week = new Date(Date.now() + (14 + 7 * 24) * 3_600_000).toISOString().slice(0, 10);
+  // The field has it as a day is written in the language, and the service gets it as it is stored.
+  const [year, month, day] = week.split("-");
+  assert.equal(fieldOf(host, "Due on").value, `${month}/${day}/${year}`);
+  await submit(host);
+  const { due_on, starts_at } = api.calls.command[0]!.input;
+  assert.equal(due_on, week);
+  assert.ok(Math.abs(Date.now() - Date.parse(starts_at)) < 120_000, starts_at);
+  await close();
+});
 
 test("a form starts with the defaults, and a switch nobody set is left out", async () => {
   const api = fakeService({});

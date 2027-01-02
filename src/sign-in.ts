@@ -16,6 +16,13 @@ export function roleSource(doc: Doc): RoleSource {
   return doc.roles.length === 1 ? { from: "only", role: doc.roles[0] } : null;
 }
 
+/** The roles that User.role can say, in the order of the service. One may be for an API key only. */
+export function storedRoles(doc: Doc): string[] {
+  if (roleSource(doc)?.from !== "field") return [];
+  const values: string[] = doc.types[doc.entities.User.fields.role.type].values;
+  return doc.roles.filter((role: string) => values.includes(role));
+}
+
 /** The clients that people sign in through. */
 export const peopleClients = (doc: Doc): string[] =>
   Object.keys(doc.clients).filter((name) => isForPeople(doc.clients[name]));

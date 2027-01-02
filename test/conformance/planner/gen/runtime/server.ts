@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { type App, overloaded, Problem } from "./app.ts";
 import { addressIn, isLoopback, isLoopbackHost } from "./auth.ts";
 import { automaticBackups } from "./backup.ts";
@@ -20,14 +20,26 @@ export interface Limits {
   headers: number;
   /** For a body that is not a file to arrive, in milliseconds. */
   body: number;
+  /** Without one byte of an answer that the caller has taken, in milliseconds. */
+  answer: number;
+  /** Requests that wait on one connection, for the answer to the one before them. */
+  waiting: number;
   /** For the requests that run when the server is told to stop, in milliseconds. */
   stop: number;
+  /** Of that, for a body that is not a file and has not arrived yet. */
+  stopBody: number;
+  /** Of that, without one byte of an answer that the caller has taken. */
+  stopAnswer: number;
 }
 export const LIMITS: Limits = {
   requests: 200,
   headers: 10_000,
   body: 30_000,
+  answer: 30_000,
+  waiting: 10,
   stop: 25_000,
+  stopBody: 5000,
+  stopAnswer: 10_000,
 };
 
 /** The screens are files of the app itself, and take nothing from anywhere else. */
@@ -121,6 +133,57 @@ function lingerOver(req: IncomingMessage, res: ServerResponse): void {
   }) as typeof res.end;
 }
 
+const PIECE = 32_768;
+
+/**
+ * Gives a large answer to the system a piece at a time. A large one given at once can look as if
+ * nothing of it is taken until all of it is, and a caller with a slow line would be cut off.
+ */
+function endInPieces(res: ServerResponse): void {
+  const { end } = res;
+  res.end = ((chunk?: unknown, ...more: unknown[]) => {
+    const size =
+      typeof chunk === "string" || chunk instanceof Uint8Array ? Buffer.byteLength(chunk) : 0;
+    if (size <= PIECE) return end.apply(res, [chunk, ...more] as never);
+    const bytes =
+      typeof chunk === "string"
+        ? Buffer.from(chunk, typeof more[0] === "string" ? (more[0] as BufferEncoding) : "utf8")
+        : Buffer.from((chunk as Uint8Array).buffer, (chunk as Uint8Array).byteOffset, size);
+    if (!res.headersSent && !res.hasHeader("Transfer-Encoding")) {
+      res.setHeader("Content-Length", bytes.length);
+    }
+    const after = more.filter((one) => typeof one === "function");
+    let at = 0;
+    const next = (error?: Error | null) => {
+      if (error || res.destroyed) return;
+      if (at >= bytes.length) return void end.apply(res, after as never);
+      at += PIECE;
+      res.write(bytes.subarray(at - PIECE, at), next);
+    };
+    next();
+    return res;
+  }) as typeof res.end;
+}
+
+/**
+ * The addresses that only say how the server is, as they are written. Anything else, also one that
+ * begins like them, can lead to another place when its dots are resolved: /health/../auth/sign-in.
+ */
+const HEALTH = new Set(["/health", "/health/live", "/health/ready"]);
+
+/** What is known about a connection. */
+interface Connection {
+  /** Requests whose first lines have come, and that are not answered yet. */
+  requests: number;
+  /** Requests that came before the one ahead of them was answered. */
+  waiting: { res: ServerResponse; begin: () => void }[];
+  /** How much of its answers the system has taken, and when that was last seen to change. */
+  taken: number;
+  at: number;
+  /** It was closed because nothing was taken. */
+  stalled: boolean;
+}
+
 export async function openServer(options: ServerOptions): Promise<OpenServer> {
   const { app, settings, log, listener } = options;
   const limits = { ...LIMITS, ...options.limits };
@@ -136,6 +199,9 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   let stopping: Promise<boolean> | null = null;
   let running = 0;
   let overloadedAt = 0;
+  const connections = new Map<Socket, Connection>();
+  /** What ends each request that still waits for its body, when that is not a file. */
+  const arriving = new Set<() => void>();
   let why: string | null = null;
 
   // --- Ready --------------------------------------------------------------------------------------
@@ -215,10 +281,59 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     );
   }
 
+  function onConnection(socket: Socket): void {
+    const at = performance.now();
+    connections.set(socket, { requests: 0, waiting: [], taken: 0, at, stalled: false });
+    socket.once("close", () => connections.delete(socket));
+  }
+
+  /** Closes each connection that has an answer to take, and takes nothing of it. */
+  function closeStalled(): void {
+    const now = performance.now();
+    // One who reads nothing must not hold a stop to its end.
+    const patience = stopping ? Math.min(limits.answer, limits.stopAnswer) : limits.answer;
+    for (const [socket, connection] of connections) {
+      const left = socket.writableLength;
+      const taken = socket.bytesWritten - left;
+      if (left === 0 || taken !== connection.taken) {
+        connection.taken = taken;
+        connection.at = now;
+      } else if (now - connection.at >= patience) {
+        connection.stalled = true;
+        socket.destroy();
+      }
+    }
+  }
+
+  /**
+   * Requests can be sent one after the other on a connection without waiting for an answer. Each
+   * is begun when the one before it is answered, so that one connection takes one place only.
+   */
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
+    const connection = connections.get(req.socket);
+    if (!connection) return void req.socket.destroy();
+    connection.requests += 1;
+    res.once("close", () => {
+      connection.requests -= 1;
+    });
+    const begin = () => {
+      answer(req, res, connection);
+      // After what `answer` does then, so that the one that is done no longer counts as running.
+      res.once("close", () => {
+        // The next answer has the connection now, if there is to be one.
+        if (connection.waiting[0]?.res.socket) connection.waiting.shift()!.begin();
+      });
+    };
+    // Node gives the connection to an answer when those before it are done.
+    if (res.socket) begin();
+    else if (connection.waiting.length < limits.waiting) connection.waiting.push({ res, begin });
+    else req.socket.destroy();
+  }
+
+  function answer(req: IncomingMessage, res: ServerResponse, connection: Connection): void {
     const began = performance.now();
     const path = (req.url ?? "/").split("?")[0]!;
-    const health = path === "/health" || path.startsWith("/health/");
+    const health = HEALTH.has(path);
     const context: RequestContext = { id: uuidv7() };
     for (const [name, value] of Object.entries(securityHeaders(path, https))) {
       res.setHeader(name, value);
@@ -229,17 +344,20 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     const hasBody =
       req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"]) > 0;
     let slow = false;
-    const late = hasBody
-      ? setTimeout(() => {
-          if (req.complete || context.slowBody) return;
-          slow = true;
-          req.destroy();
-        }, limits.body)
-      : undefined;
+    const tooLate = () => {
+      if (req.complete || context.slowBody) return;
+      slow = true;
+      req.destroy();
+    };
+    const patience = stopping ? Math.min(limits.body, limits.stopBody) : limits.body;
+    const late = hasBody ? setTimeout(tooLate, patience) : undefined;
+    if (hasBody) arriving.add(tooLate);
     if (hasBody) lingerOver(req, res);
+    endInPieces(res);
     res.on("close", () => {
       running -= 1;
       clearTimeout(late);
+      arriving.delete(tooLate);
       const whole = res.writableFinished && !slow;
       const status = whole ? res.statusCode : 499;
       if (health && status === 200) return;
@@ -252,7 +370,9 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
           route: context.route ?? "unknown",
           status,
           ...(!whole
-            ? { code: slow ? "BodyTimeout" : "ClientLeft" }
+            ? {
+                code: slow ? "BodyTimeout" : connection.stalled ? "AnswerTimeout" : "ClientLeft",
+              }
             : context.code
               ? { code: context.code }
               : {}),
@@ -277,7 +397,8 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
         }
         return refuse(res, context, overloaded());
       }
-      context.address = callerOf(req);
+      // What watches the server asks it directly, and that says nothing of the proxy in front.
+      context.address = health ? null : callerOf(req);
       return listener(req, res, context.address);
     });
   }
@@ -292,10 +413,16 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     },
     onRequest,
   );
+  server.on("connection", onConnection);
+  const look = Math.min(limits.answer, limits.stopAnswer) / 10;
+  const stalls = setInterval(closeStalled, Math.max(10, look));
   await new Promise<void>((done, failed) => {
-    server.once("error", failed);
+    server.once("error", (error) => {
+      clearInterval(stalls);
+      failed(error);
+    });
     server.listen(settings.port, settings.host, () => {
-      server.off("error", failed);
+      server.removeAllListeners("error");
       done();
     });
   });
@@ -314,8 +441,13 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
   function backupWhenOld(): void {
     if (!backupDir || !ops || backup || stopping) return;
     try {
-      const [newest] = automaticBackups(backupDir, runtime.doc.service.id);
-      if (newest && Date.now() - newest.time < 24 * 3_600_000) return;
+      const now = Date.now();
+      // One with a time that has not come was made while the clock was wrong. It says nothing of
+      // today, and would otherwise stop the backups until that day.
+      const fromToday = automaticBackups(backupDir, runtime.doc.service.id).some(
+        ({ time }) => time <= now && now - time < 24 * 3_600_000,
+      );
+      if (fromToday) return;
     } catch (error) {
       log({ level: "error", event: "backup_failed", error });
       return;
@@ -360,10 +492,23 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
     const closed = new Promise<void>((done) => server.close(() => done()));
     // A connection that waits for its next request would keep the server open for a minute.
     server.closeIdleConnections();
-    const idle = setInterval(() => server.closeIdleConnections(), 100);
+    // Node does not count one that has sent nothing yet, or half of its first lines, as idle.
+    const idle = setInterval(() => {
+      server.closeIdleConnections();
+      for (const [socket, { requests }] of connections) if (requests === 0) socket.destroy();
+    }, 100);
+    // One who sends the beginning of a body and no more must not hold the stop to its end.
+    const bodies = setTimeout(() => {
+      for (const tooLate of arriving) tooLate();
+    }, limits.stopBody);
+    let inBackground = false;
     const work = (async () => {
       await closed;
+      // A request that was cut off is logged a moment after its connection is closed.
+      for (let i = 0; running > 0 && i < 10; i++) await new Promise((done) => setImmediate(done));
+      inBackground = true;
       await stopBackground?.();
+      inBackground = false;
       await runtime.endWork();
       await runtime.exclusive(() => {});
       return true;
@@ -382,13 +527,23 @@ export async function openServer(options: ServerOptions): Promise<OpenServer> {
       log({ level: "error", event: "internal_error", operation: "stop", error });
     }
     clearTimeout(limit);
+    clearTimeout(bodies);
     clearInterval(idle);
     if (!whole) {
-      const left = `${running} ${running === 1 ? "request" : "requests"} had not ended after ${limits.stop / 1000} seconds. What a command had not finished is not stored.`;
+      const sending = runtime.sending();
+      const what = [
+        ...(running ? [`${running} ${running === 1 ? "request" : "requests"}`] : []),
+        ...(sending === null
+          ? []
+          : [`onEvent for the event ${sending}, which is sent again at the next start`]),
+        ...(inBackground ? ["the work in background"] : []),
+      ];
+      const left = `Not ended after ${limits.stop / 1000} seconds: ${what.join(", and ") || "a command that a job or a request had begun"}. What a command had not finished is not stored.`;
       log({ level: "error", event: "stop_forced", reason: left, details: { requests: running } });
       server.closeAllConnections();
       work.catch(() => {});
     }
+    clearInterval(stalls);
     // The last connection that closes writes the whole database in its one file.
     if (runtime.db.isOpen) runtime.db.close();
     log({ level: "info", event: "stopped" });

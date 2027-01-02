@@ -151,7 +151,7 @@ function compare(diff: Diff, before: Doc, after: Doc): Change[] {
               code: "NOT_COMPARED",
               path: "/",
               message:
-                "The service cannot be compared with the one that was approved. Read all of it: who may see and do what.",
+                'The service cannot be compared with the one that was approved, so other changes may be hidden. Read all of it: "npx vard-app approve" shows who may see and do what.',
             },
           ];
   }
@@ -315,6 +315,84 @@ function rulesOf(diff: Diff, now: Doc, { permit = [], forbid = [] }: Doc): strin
   ];
 }
 
+const entries = (of: Doc | undefined) => Object.entries<Doc>(of ?? {});
+const list = (names: string[] | undefined) => (names?.length ? names.join(", ") : "none");
+
+function clientsOf(now: Doc, def: Doc): string {
+  if (!def.clients?.length) return "through no client: only the application itself";
+  const all = def.clients.map((name: string) => {
+    const client = now.clients?.[name];
+    return `${name} (${client?.auth === "none" ? "without signing in" : client?.actor_kind})`;
+  });
+  return `through ${all.join(", ")}`;
+}
+
+/** Who may run a command, and what it can change. */
+function commandLines(diff: Diff, now: Doc, command: Doc): string[] {
+  const lines = rulesOf(diff, now, command.access ?? {});
+  if (command.target?.allow_hidden) {
+    lines.push(`also for a ${command.target.entity} that the caller cannot see`);
+  }
+  for (const [entity, may] of entries(command.writes)) {
+    if (may.create) lines.push(`creates ${entity}: ${list(may.create)}`);
+    if (may.update) lines.push(`changes ${entity}: ${list(may.update)}`);
+    if (may.delete) lines.push(`deletes ${entity}`);
+  }
+  if (command.reads?.length) lines.push(`reads all of: ${list(command.reads)}`);
+  if (command.uses_ports?.length) lines.push(`uses: ${list(command.uses_ports)}`);
+  return lines;
+}
+
+/** Who sees a field, in the service it is in. */
+function fieldLines(diff: Diff, service: Doc, entity: string, field: string): string[] {
+  const visibility = service.entities[entity].visibility ?? {};
+  if (visibility.open?.includes(field)) return ["everyone who sees the row"];
+  const own = Object.hasOwn(visibility.fields ?? {}, field) ? visibility.fields[field] : null;
+  return own ? rulesOf(diff, service, own) : ["nobody"];
+}
+
+/**
+ * What waits, with the rules that the comparison of two services only points at: who may run a new
+ * command and what it does, and who sees a field that is new or has got a rule of its own, and who
+ * saw it, or the one it may have replaced, before.
+ */
+export function withRules(diff: Diff, review: Review, now: Doc): Change[] {
+  const has = (service: Doc | null | undefined, entity: string, field: string) =>
+    Object.hasOwn(service?.entities?.[entity]?.fields ?? {}, field);
+  // What was approved comes first. A field can also have come, and gone again, since then.
+  const earlier = [review.original, review.service].filter((service) => service != null);
+  return review.waiting.map((change) => {
+    const [, area, name = "", part] = change.path.split("/");
+    const more: string[] = [];
+    const say = (head: string, lines: string[]) =>
+      more.push(head, ...lines.map((line) => `  ${line}`));
+    if (change.code === "COMMAND_ADDED" && Object.hasOwn(now.commands ?? {}, name)) {
+      const command = now.commands[name];
+      say(`Who can run it, ${clientsOf(now, command)}:`, commandLines(diff, now, command));
+    }
+    const field = /^"([^"]+)"/.exec(change.message)?.[1];
+    if (area === "entities" && part === "visibility" && field !== undefined) {
+      if (has(now, name, field)) {
+        say(`Who sees "${field}" now:`, fieldLines(diff, now, name, field));
+      }
+      const fields = new Set(
+        earlier.flatMap((service) => Object.keys(service.entities?.[name]?.fields ?? {})),
+      );
+      for (const old of fields) {
+        const replaced = !has(now, name, old) && change.message.includes(`"${old}"`);
+        if (old !== field && !replaced) continue;
+        const service = earlier.find((one) => has(one, name, old))!;
+        say(`Who saw "${old}" before:`, fieldLines(diff, service, name, old));
+      }
+    }
+    return more.length ? { ...change, message: [change.message, ...more].join("\n") } : change;
+  });
+}
+
+/** The two services could not be compared, so nothing says what else has changed. */
+export const notCompared = (waiting: Change[]): boolean =>
+  waiting.some((change) => change.code === "NOT_COMPARED");
+
 /**
  * All that a service lets people see and do, for the one who approves it as a whole. Each
  * rule is in the words that a later change of it is told in.
@@ -322,12 +400,7 @@ function rulesOf(diff: Diff, now: Doc, { permit = [], forbid = [] }: Doc): strin
 export function wholeService(diff: Diff, now: Doc): string[] {
   const rules = (policy: Doc, pad: string) =>
     rulesOf(diff, now, policy).map((line) => `${pad}${line}`);
-  const entries = (of: Doc | undefined) => Object.entries<Doc>(of ?? {});
-  const list = (names: string[] | undefined) => (names?.length ? names.join(", ") : "none");
-  const clients = (def: Doc) =>
-    (def.clients ?? []).length
-      ? `through ${def.clients.map((c: string) => `${c} (${now.clients?.[c]?.auth === "none" ? "without signing in" : now.clients?.[c]?.actor_kind})`).join(", ")}`
-      : "through no client: only the application itself";
+  const clients = (def: Doc) => clientsOf(now, def);
   const lines = ["Who sees which rows, and what of them:"];
   for (const [name, { fields, track_creator, visibility }] of entries(now.entities)) {
     const { row, open = [], fields: some = {} } = visibility;
@@ -354,17 +427,10 @@ export function wholeService(diff: Diff, now: Doc): string[] {
 
   lines.push("", "Who can do what:");
   for (const [name, command] of entries(now.commands)) {
-    lines.push(`    ${name}, ${clients(command)}`, ...rules(command.access ?? {}, "      "));
-    if (command.target?.allow_hidden) {
-      lines.push(`      also for a ${command.target.entity} that the caller cannot see`);
-    }
-    for (const [entity, may] of entries(command.writes)) {
-      if (may.create) lines.push(`      creates ${entity}: ${list(may.create)}`);
-      if (may.update) lines.push(`      changes ${entity}: ${list(may.update)}`);
-      if (may.delete) lines.push(`      deletes ${entity}`);
-    }
-    if (command.reads?.length) lines.push(`      reads all of: ${list(command.reads)}`);
-    if (command.uses_ports?.length) lines.push(`      uses: ${list(command.uses_ports)}`);
+    lines.push(
+      `    ${name}, ${clients(command)}`,
+      ...commandLines(diff, now, command).map((line) => `      ${line}`),
+    );
   }
 
   if (entries(now.choice_sets).length) lines.push("", "Who can change the options of a list:");

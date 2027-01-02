@@ -42,6 +42,9 @@ import type {
   Views,
 } from "./types.ts";
 
+// Taken here, so that a test which has a clock of its own does not stop it.
+const turn = setImmediate;
+
 /** A caller who is signed in: the id of a stored User, a role, and a client that signs in. */
 export interface TestActor {
   id: string;
@@ -135,7 +138,8 @@ export interface RawRequest {
  * - `now`: the clock, as a function that gives a time with a zone: `() => "2027-03-01T09:00:00.000Z"`.
  * - `ports`: what a handler calls outside the service: `{ Mail: { send(input) { ... } } }`.
  * - `handlers`: a handler to use instead of the one in src/handlers: `{ "task.create": (ctx) => ... }`.
- * - `onEvent`: gets each event after its command: `(event) => { event.name; event.payload }`.
+ * - `onEvent`: gets each event after its command: `(event) => { event.name; event.payload }`. It
+ *   has had all of them when the command answers, unless it waits for something outside the app.
  * - `authenticate`: the one of src/auth.ts, when the test is of signing in: see `visitor`.
  * - `log`: gets what the application reports: `(entry) => { entry.event; entry.reason }`.
  */
@@ -187,6 +191,11 @@ function testApp(db: DatabaseSync, options: TestOptions) {
         : (request, read) => testActor(request) ?? given?.(request, read) ?? null,
   });
   const rt = app.runtime;
+  /**
+   * Waits for the events of a command, which are sent after its answer. Not for an onEvent, or
+   * another command, that the test itself holds back: what is left then goes on by itself.
+   */
+  const sent = () => Promise.race([rt.delivery(), new Promise<void>((done) => turn(done))]);
   const prefix = (options.prefix ?? "").replace(/\/$/, "");
 
   type Reply = Awaited<ReturnType<typeof app.call>>;
@@ -204,6 +213,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
       body: bytes && Uint8Array.from(bytes),
     });
     const answer = await app.fetch(raw, { incoming: { socket: { remoteAddress: remote } } });
+    await sent();
     const reply: Reply = { status: answer.status, headers: Object.fromEntries(answer.headers) };
     const all = new Uint8Array(await answer.arrayBuffer());
     if (!/^application\/(problem\+)?json/.test(reply.headers["content-type"] ?? "")) {
@@ -229,6 +239,7 @@ function testApp(db: DatabaseSync, options: TestOptions) {
     ): Promise<Result<T>> {
       const logged = causes.length;
       const reply = await ask(method, path, headers, body);
+      await sent();
       if (reply.status >= 400) return failure(reply, logged);
       const answer = reply.bytes ? { bytes: reply.bytes } : (reply.json as object);
       return { ok: true, status: reply.status, headers: reply.headers, ...answer } as Result<T>;

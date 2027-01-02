@@ -887,7 +887,8 @@ export function defaultOf(field: FieldMeta, clock: Clock = NO_CLOCK): unknown {
   // A default is a plain value in every other case. That of a `json` may look like anything.
   if (field.type === "json" || typeof name !== "string") return given;
   const days = at(given, "days");
-  if (name === "request.now") return clock.now ?? undefined;
+  // In whole minutes, as the field shows it.
+  if (name === "request.now") return clock.now?.replace(/:\d\d(\.\d+)?Z$/, ":00.000Z");
   if (name !== "request.today" || !isDay(clock.today)) return undefined;
   return addDays(clock.today, typeof days === "number" ? days : 0);
 }

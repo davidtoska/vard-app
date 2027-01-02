@@ -1,11 +1,11 @@
 // "node gen/ops.ts": what is done to the database of an app where it runs. It is in the app
 // itself, and runs with Node alone, since vard-app is not there.
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { makeBackup, megabytes } from "./backup.ts";
 import { readMigrations } from "./changes.ts";
-import { databaseSetting, inProduction } from "./config.ts";
+import { backupsKept, databaseSetting, inProduction } from "./config.ts";
 import { createDatabase, DatabaseRefused, shownPath } from "./migrate.ts";
 import {
   type Backup,
@@ -17,14 +17,16 @@ import {
   tryRestore,
 } from "./restore.ts";
 import { refuseRestoring, restoringFile } from "./schema.ts";
-import type { Doc } from "./util.ts";
+import { type Doc, lostToNpm } from "./util.ts";
 
 const USAGE = `node gen/ops.ts: the database of the app, where it runs
 
   create                      Makes the database, the first time. It refuses when there is one.
   backup                      A backup that is read again and checked, while the server runs, in
-                              BACKUP_DIR. --to <folder>: there instead. --keep <n>: how many of
-                              the backups of every day are left, 14 when it is not given.
+                              BACKUP_DIR. --to <folder>: there instead. --keep <n>: how many
+                              backups are left in the folder. Without it BACKUP_KEEP says it for
+                              BACKUP_DIR, also when the server makes the backup of every day, and
+                              otherwise 14. In another folder nothing is removed without --keep.
   restore <backup>            Says what would happen if the backup became the database.
     --try                     Puts it in a temporary folder, reads it, and removes it again.
     --confirm <service id>    Does it. The server must be stopped. The database there is now is
@@ -37,6 +39,7 @@ const USAGE = `node gen/ops.ts: the database of the app, where it runs
                               temporary folder, and sees that it does what it must.
 
   The database is the one that DATABASE names, or data/<service id>.db outside production.
+  Write options after "node gen/ops.ts", and not after "npm run": npm keeps them for itself.
 
 Exit codes: 0 = fine, 1 = refused or not done, 2 = wrong use.
 `;
@@ -96,6 +99,12 @@ export async function opsCommand(given: Command): Promise<number> {
     if (!takes) throw new WrongUse(`There is no command ${command}.`);
     const strange = Object.keys(values).filter((name) => !takes.includes(name));
     if (strange.length) throw new WrongUse(`${command} does not take --${strange[0]}.`);
+    const lost = lostToNpm(takes, values);
+    if (lost) {
+      throw new Refused(
+        `npm kept --${lost} for itself, so it did not get here. Nothing was done. Write it without npm: node gen/ops.ts ${command}${command === "restore" ? " <backup>" : ""} --${lost}${["try", "skip-events", "send-events", "json"].includes(lost) ? "" : " <value>"}`,
+      );
+    }
     if (rest.length !== (command === "restore" ? 1 : 0)) {
       throw new WrongUse(`That is not how ${command} is written.`);
     }
@@ -143,16 +152,25 @@ function backup(
   { doc, root, made_by }: Command,
   database: string,
   to: string | undefined,
-  keep = "14",
+  asked: string | undefined,
 ): void {
-  if (!/^[1-9]\d{0,4}$/.test(keep)) throw new WrongUse("--keep must be a whole number, 1 or more.");
-  const given = to ?? (process.env.BACKUP_DIR === "off" ? undefined : process.env.BACKUP_DIR);
+  if (asked !== undefined && !/^[1-9]\d{0,4}$/.test(asked)) {
+    throw new WrongUse("--keep must be a whole number from 1 to 99999.");
+  }
+  const setting = backupsKept();
+  if (setting.problem) throw new Refused(`${setting.problem} No backup was made.`);
+  const daily = process.env.BACKUP_DIR === "off" ? undefined : process.env.BACKUP_DIR;
+  const given = to ?? daily;
   if (!given) {
     throw new Refused(
       "There is no folder for the backup. Set BACKUP_DIR, or say where with --to <folder>.",
     );
   }
   const folder = resolve(given);
+  const isDaily = Boolean(daily) && resolve(daily!) === folder;
+  // BACKUP_KEEP is about BACKUP_DIR. Another folder can be an archive, and is left as it is.
+  const keep =
+    asked !== undefined ? Number(asked) : isDaily ? setting.keep : Number.POSITIVE_INFINITY;
   if (!there(database)) {
     throw new Refused(
       `There is no database at ${shownPath(database)}. DATABASE names another file.`,
@@ -165,14 +183,28 @@ function backup(
     mkdirSync(folder, { recursive: true });
   }
   const services = serviceIds(doc, readMigrations(root, made_by));
-  const made = makeBackup(database, folder, { services, keep: Number(keep) });
+  const made = makeBackup(database, folder, { services, keep });
   const { tables, files, notes } = made.contents;
   console.log(
     `Backup made and checked: ${shownPath(made.file)} (${megabytes(made.size)}, ${tables.length} tables, ${files} stored files).`,
   );
   for (const note of notes) console.log(`Note: ${note}`);
   if (made.removed.length) {
-    console.log(`Removed ${made.removed.length} older, as --keep ${keep} says.`);
+    const why = asked === undefined ? "BACKUP_KEEP" : "--keep";
+    console.log(`Removed ${made.removed.length} older: ${keep} are kept. ${why} changes it.`);
+  }
+  // Where nothing is removed by number, they are in nobody's way.
+  if (made.ahead.length && keep !== Number.POSITIVE_INFINITY) {
+    const [one] = made.ahead.slice(-1) as [string];
+    const many = made.ahead.length > 1;
+    console.log(
+      `Note: ${made.ahead.length} ${many ? "backups" : "backup"} in this folder ${many ? "have" : "has"} a time that has not come, such as ${basename(one)}. A clock is or was wrong. ${many ? "They are" : "It is"} not among the ${keep} that are kept, and not removed before that day. Remove ${many ? "them" : "it"} yourself if the clock of this machine is right now.`,
+    );
+  }
+  if (isDaily && keep > setting.keep) {
+    console.log(
+      `Note: the backup that the server makes every day leaves only ${setting.keep} in this folder. To keep ${keep}, set BACKUP_KEEP=${keep} for the server, and start it again.`,
+    );
   }
 }
 

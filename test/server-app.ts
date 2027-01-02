@@ -152,6 +152,12 @@ await startServer({
     server.get("/hooks/broken", () => {
       throw new Error("the hook is broken");
     });
+    server.use("/own/*", async (_, next) => next());
+    server.get("/own/all/*", (c) => c.text("ok"));
+    server.get("/own/:name", (c) => {
+      if (c.req.query("bad")) throw new Error("the provider said no");
+      return c.text("ok");
+    });
     server.get("/forgotten", (c) => {
       void Promise.reject(new Error("forgotten"));
       return c.text("ok");
@@ -194,8 +200,11 @@ export interface Running {
   /** Asks it to stop, and gives the exit code. */
   stop: () => Promise<number | null>;
   ended: Promise<number | null>;
-  /** Waits until the log has the event. */
-  until: (event: string) => Promise<Entry>;
+  /**
+   * Waits until the log has the event, or the `nth` of it, and gives that one. An answer can arrive
+   * before its line in the log does.
+   */
+  until: (event: string, nth?: number) => Promise<Entry>;
   ask: (
     method: string,
     path: string,
@@ -220,7 +229,7 @@ export function makeApp(doc = shelf(), files: Record<string, string> = FILES, ui
   const clean: Record<string, string | undefined> = { ...process.env };
   for (const name of [
     ...["NODE_TEST_CONTEXT", "NODE_ENV", "VARD_DEV_AUTH", "DATABASE", "PUBLIC_URL"],
-    ...["BACKUP_DIR", "PORT", "HOST", "TRUST_PROXY"],
+    ...["BACKUP_DIR", "BACKUP_KEEP", "PORT", "HOST", "TRUST_PROXY"],
   ]) {
     delete clean[name];
   }
@@ -288,7 +297,7 @@ export function makeApp(doc = shelf(), files: Record<string, string> = FILES, ui
       text: () => text,
       entries,
       ended,
-      until: (event) => wait(() => entries(event)[0], event),
+      until: (event, nth = 1) => wait(() => entries(event)[nth - 1], event),
       async stop() {
         if (child.exitCode === null) child.send("stop");
         return ended;
@@ -324,6 +333,7 @@ export function makeApp(doc = shelf(), files: Record<string, string> = FILES, ui
     database,
     backups: join(dir, "backups"),
     production,
+    environment,
     path: (file: string) => join(dir, file),
     read: (file: string) => readFileSync(join(dir, file), "utf8"),
     there: (file: string) => existsSync(join(dir, file)),

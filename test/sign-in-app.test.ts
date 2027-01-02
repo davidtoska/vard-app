@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { validate } from "vard-format";
@@ -46,11 +47,14 @@ interface Parts {
   values?: string[] | null;
   access?: any;
   clients?: Record<string, any>;
+  /** False: nothing of the app is left to write before it starts. */
+  ports?: boolean;
 }
 const WEB = { label: "Web", auth: "session", actor_kind: "user", default_exposed: true } as const;
 
 /** A service where a command writes the role of a user, when the user has one. */
-function service({ roles = ["member", "admin"], values = roles, access, clients }: Parts = {}) {
+function service(parts: Parts = {}) {
+  const { roles = ["member", "admin"], values = roles, access, clients, ports = true } = parts;
   const UserRole = enumType("UserRole", values ?? ["x"]);
   const User: any = entity("User", {
     fields: {
@@ -71,14 +75,14 @@ function service({ roles = ["member", "admin"], values = roles, access, clients 
       roles,
       types: [UserRole],
       entities: [User],
-      ports: [Mail],
+      ports: ports ? [Mail] : [],
       views: [view("user.list", { from: User, fields: ["id", "name"] })],
       commands: [
         command("user.update", {
           access: access ?? allow.role(roles.at(-1)!),
           input: { user_id: f.ref(User), ...(values ? { role: f.enum(UserRole) } : {}) },
           target: { entity: User, by: "user_id" },
-          uses_ports: [Mail],
+          uses_ports: ports ? [Mail] : [],
           writes: [write.update(User, values ? "role" : "name")],
         }),
       ],
@@ -313,6 +317,94 @@ test("gen says what a vite.config.ts from before lacks, and nothing about a new 
   }
 });
 
+test("a fresh app compiles, passes its tests and starts with users to try with, whatever a User must have", () => {
+  /** The users that the first start in development has made. */
+  const users = (doc: Record<string, any>) => {
+    const a = app(doc);
+    try {
+      assert.equal(tsc(a.dir).stdout, "");
+      const tests = a.run(["--no-warnings", "--test", "test/sign-in.test.ts"]);
+      assert.equal(tests.code, 0, tests.out);
+      assert.match(tests.out, /pass 2\n/);
+      a.write(
+        "once.ts",
+        'await import("./src/main.ts");\nprocess.emit("message", "stop", null);\n',
+      );
+      const started = a.run(["--no-warnings", "once.ts"], { VARD_DEV_AUTH: "1", PORT: "0" });
+      assert.equal(started.code, 0, started.out + started.err);
+      const db = new DatabaseSync(join(a.dir, "data/desk.db"), { readOnly: true });
+      try {
+        const rows = db.prepare(`SELECT * FROM "User" ORDER BY "id"`).all() as any[];
+        return { rows, main: a.read("src/main.ts") };
+      } finally {
+        db.close();
+      }
+    } finally {
+      a.close();
+    }
+  };
+  const make = (fields: Record<string, any>, more: Parts = {}, indexes: object[] = []) => {
+    const doc = service({ ...more, ports: false });
+    Object.assign(doc.entities.User.fields, fields);
+    if (indexes.length) doc.entities.User.indexes = indexes;
+    return doc;
+  };
+  // A role that only an API key has is not one that a user can get.
+  const key = { label: "Key", auth: "api_key", actor_kind: "service" };
+  const some = make(
+    {},
+    {
+      roles: ["integration", "member", "admin"],
+      values: ["admin", "member"],
+      clients: { web: WEB, machine: key },
+    },
+  );
+  assert.deepEqual(
+    users(some).rows.map((row) => row.role),
+    ["member", "admin"],
+  );
+
+  const unique = (type: string, constraints?: object) => ({
+    type,
+    unique: true,
+    ...(constraints ? { constraints } : {}),
+  });
+  const many = make(
+    {
+      number: unique("int"),
+      low: unique("int", { max: 1 }),
+      share: { ...unique("decimal", { min: "0.50", max: "9.00" }), scale: 2 },
+      code: unique("string", { pattern: "[A-Z]{3}" }),
+      short: unique("string", { max_len: 4 }),
+      day: unique("date"),
+      time: unique("timestamp"),
+      key: unique("uuid"),
+      counted: { ...unique("int"), default: 5 },
+    },
+    { roles: ["member", "lead", "admin"] },
+  );
+  const made = users(many);
+  assert.deepEqual(
+    made.rows.map((row) => row.role),
+    ["member", "lead", "admin"],
+  );
+  assert.doesNotMatch(made.main, /could not be made up/);
+
+  // Two is all that a bool can give, and this makes up one: the rest is for the author.
+  for (const tight of [
+    make({ first: { type: "bool", unique: true } }),
+    make({ shift: unique("int", { min: 1, max: 1 }) }),
+    make({ first: { type: "bool", default: true } }, {}, [{ fields: ["first"], unique: true }]),
+  ]) {
+    const { rows, main } = users(tight);
+    assert.deepEqual(
+      rows.map((row) => row.role),
+      ["member"],
+    );
+    assert.match(main, /And one for admin\. A value that must be unique could not be made up/);
+  }
+});
+
 // --- npm run user ------------------------------------------------------------------------------------
 
 test("npm run user makes the first administrator, and says what is wrong", async () => {
@@ -415,6 +507,14 @@ console.log(said.join(" "));
     assert.doesNotMatch(linked.out, /PUBLIC_URL/);
     const unset = a.run(["gen/user.ts", "list"], { NODE_ENV: "production" });
     assert.match(unset.err, /^PUBLIC_URL is not set, and NODE_ENV is production/);
+
+    const none = a.run(["gen/user.ts", "list"], {
+      PUBLIC_URL: "https://desk.example.com",
+      NODE_ENV: "production",
+      DATABASE: join(a.dir, "data/none.db"),
+    });
+    assert.match(none.err, /^There is no database at .*none\.db\. .*node gen\/ops\.ts create/);
+    assert.doesNotMatch(none.err, /Start the server/);
 
     // A User that is there, without an account.
     a.write(
