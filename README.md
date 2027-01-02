@@ -4,7 +4,7 @@ From an idea to an application. You describe the service and its screens, and va
 
 The stack is chosen for you. That is the point: the one who needs an app, often an AI, has less to think about, and what is hard is kept out of the way.
 
-> **Status: a first draft.** The formats it builds on are being frozen. The generated apps pass all 242 HTTP tests of vard-format, see [what that covers](#conformance).
+> **Status: a first draft.** The formats it builds on are being frozen. The generated apps pass every HTTP test of vard-format, see [what that covers](#conformance).
 
 ## The principle
 
@@ -194,7 +194,7 @@ The six apps that were here until 1 January 2027 are in the history: `git show 6
 
 ## Conformance
 
-`pnpm conformance` generates nothing, starts the three apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. All 242 tests pass.
+`pnpm conformance` generates nothing, starts the three apps of the standard on SQLite in memory, and runs `vard-format/conformance/runner.js` against them over HTTP. Every test passes.
 
 The tests do not cover everything, and neither does this generator:
 

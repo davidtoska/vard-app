@@ -18,7 +18,7 @@ The types are a railing, not a cage. Judge a change by whether it makes the righ
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. `ui.css` gets an addition on the way, so that `npm run build` keeps its colours: see `builtSafely` in `src/ui.ts`. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
 - `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js.
 - `test/fixtures`: two small services for the tests of the generator. `pnpm gen` keeps them up to date. They are not apps to copy.
-- `test/conformance`: the two apps of the standard, and the run of its HTTP tests.
+- `test/conformance`: the three apps of the standard, and the run of its HTTP tests.
 
 ## Working on an app
 
@@ -36,7 +36,7 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 - What the user meets comes first: one command, few files to write, and messages that say what to do next. Put what is hard in the tool, not in the guide.
 - Run `pnpm check` before you finish. It fails when a `vard.json`, a `service.ts`, a `vard-ui.json` or a `gen/` folder is not up to date.
 - After a change in `src/` or `runtime/`: `pnpm gen`, and read the difference in `gen/`.
-- Every one of the 133 HTTP tests must pass. Never change a handler in `test/conformance` to make a test pass: they are described by the standard.
+- Every HTTP test of the standard must pass: `pnpm conformance` runs them, and says how many there are. Never change a handler in `test/conformance` to make a test pass: they are described by the standard.
 - A rule of the standard that the HTTP tests do not cover gets a test in `test/runtime.test.ts`.
 - This repository always builds on the newest tag of each of the four libraries on GitHub. When one of them has a new tag, move to it in `package.json`, and run `pnpm install`, `pnpm gen` and `pnpm check`. A new app gets its tags from there.
 - A mistake in one of the four libraries is reported as an issue in its repository on GitHub, not worked around here.
@@ -47,7 +47,7 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 
 ## Never without a person's approval
 
-- Putting a rule in `gen/meta.ts`: visibility, access, invariants, `where`, or a field that no view returns. The file is sent to browsers.
+- Putting a rule in `gen/meta.ts`: visibility, access, invariants, `where`, the `when` of an error, what a total is made of or when it is left out, or a field that no view returns. An error has only its status there, and a total only whether it counts or adds up, and that it may be missing (`guarded`). The file is sent to browsers.
 - Editing anything under a `gen/` folder, or a `vard.json`, by hand.
 - A change that `vard diff` reports as `review`, in any app, and running `vard-app approve --by` for it.
 - Making a check on the caller, the client or a policy weaker in `runtime/`.
