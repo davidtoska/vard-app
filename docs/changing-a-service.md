@@ -90,11 +90,12 @@ Values are named: `:value` in the SQL, and `{ value: 0 }` beside it.
 
 - **A new type.** The old values keep the name, and the new ones are written to `"_new_<field>"`: `` db.run(`UPDATE "Task" SET "_new_cost" = CAST("cost" AS INTEGER)`) ``. A row that had a value and gets none is refused, unless `decides` also has `drop Task.cost`.
 - **A new name** is a new field and a removed one: `` db.run(`UPDATE "Task" SET "title" = "name"`) ``, with `fill Task.title` and `drop Task.name`. An entity with a new name is the same: `INSERT INTO "Member" (...) SELECT ... FROM "Person"`. The database does not tell upper and lower case apart in the name of an entity, so `TodoItem` cannot become `Todoitem` in one release: go by way of another name.
+- **An option** that gets another `set_name` must not be left on a row whose field is of the old set: that is refused.
 - **An enum that becomes a choice set.** Make the options in `_vard_options` (`id`, `set_name`, `key`, `label`), and set the new field to their ids.
 - **Only rows.** A migration with an empty `decides` changes rows and nothing else. `npm run migration <name>` drafts one when nothing in the service has changed.
 - **A new row** needs `id`, `created_at`, `updated_at` and `version` too: `db.newId()`, `db.now` twice, and `1`.
-- **A deleted row** takes nothing with it: `on_delete` is not followed. Rows that refer to it must be changed first.
-- `version` and `updated_at` are raised for you in rows where a value that was there before is changed, also when it became another value in a new type, or nothing. A form that was opened before then gets `VersionConflict`, and cannot write over it.
+- **A deleted row** takes nothing with it: `on_delete` is not followed. Rows that refer to it must be changed first. The one exception is the account of a deleted `User`: see "The accounts of the users".
+- `version` and `updated_at` are raised for you in rows where a value that was there before is changed, also when it became another value in a new type, or nothing. A form that was opened before then gets `VersionConflict`, and cannot write over it. They are the tool's own: what a migration writes in them in a row that was there is not kept, and a row that only got a new value has them as they were.
 - A migration imports nothing but `../gen/migration.ts`. Code that it shared with the app could change after it was applied.
 
 How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, a decimal with all its decimals, such as `12.50`, and a list of values as JSON.
@@ -143,7 +144,7 @@ If a migration is stopped in the middle, by a crash or a lost connection, the da
 
 ## The accounts of the users
 
-Who can sign in is stored beside the tables of the service, in `_vard_auth_*`, and a migration cannot reach it. When `User` changes, its table may be made again, and everybody can still sign in afterwards. Never do that by hand: with `foreign_keys` on, `DROP TABLE "User"` deletes every account and says nothing.
+Who can sign in is stored beside the tables of the service, in `_vard_auth_*`, and a migration cannot reach it. A `User` that a migration deletes takes its account, its sessions and its link with it, as in the app, and the command says how many: `--try` shows it first. When `User` changes, its table may be made again, and everybody can still sign in afterwards. Never do that by hand: with `foreign_keys` on, `DROP TABLE "User"` deletes every account and says nothing.
 
 A new role on a `User` that people have needs a value for the rows that are there. Give them the role that may do the least, and let a person say who gets more.
 

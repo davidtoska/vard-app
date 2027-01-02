@@ -24,7 +24,7 @@ Every command is a script in \`package.json\`.
 | \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
 | \`npm run production\` | Whether the app is ready for others to use: looks at the code, tries the app in production mode on an empty database, and names everything that is not ready |
 | \`npm run db:create\` | Where the app runs: makes its database, the first time |
-| \`npm run backup\`, \`npm run restore\` | A backup while the server runs, and putting one back: \`node gen/ops.ts restore <backup>\` says what would happen, and how to go on |
+| \`npm run backup\`, \`npm run restore\` | A backup while the server runs, and putting one back: \`node gen/ops.ts restore <backup>\` says what would happen, and how to go on. Write options after \`node gen/ops.ts\`, never after \`npm run\`: npm keeps them for itself |
 | \`npm run release\` | Says that the service as it is now is the one in use. Run it when the app is first put into use, and for each version after that |
 | \`npm run migration\` | For a service in use, with a name after it: drafts what the stored rows become, after a change that could lose something or needs a value |
 | \`npm run db:try\` | Does that to a copy of the database, and says what happened. It changes nothing |
@@ -113,7 +113,7 @@ In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, 
 - \`npm run dev\` also turns on the sign-in for development: choose a user at the top of the page, or "the one who signs in" for the real sign-in. \`src/main.ts\` makes one user for each role to try with. A request without the screens sends \`Vard-Dev-Actor: {"id":"<a User id>"}\`. It works only on this machine.
 - Where others use the app, \`PUBLIC_URL\` is the address they use, and begins with \`https://\`. \`NODE_ENV=production\` is set there too, and \`TRUST_PROXY\` when a proxy is in front: without it, attempts to sign in are not counted for each address.
 - The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
-- The server reads \`PORT\`, \`HOST\`, \`DATABASE\`, \`PUBLIC_URL\`, \`BACKUP_DIR\` and \`TRUST_PROXY\`, and says at the start what is wrong with them.
+- The server reads \`PORT\`, \`HOST\`, \`DATABASE\`, \`PUBLIC_URL\`, \`BACKUP_DIR\`, \`BACKUP_KEEP\` and \`TRUST_PROXY\`, and says at the start what is wrong with them.
 
 ## Easy to guess wrong
 

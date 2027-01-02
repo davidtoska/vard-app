@@ -1,5 +1,6 @@
 // A backup of a database in use, and everything that can happen while it is put back.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -23,7 +24,7 @@ import { createDatabase } from "../runtime/migrate.ts";
 import { readBackup, readCurrent, restoreBackup } from "../runtime/restore.ts";
 import { refuseRestoring } from "../runtime/schema.ts";
 import { uuidv7 } from "../runtime/util.ts";
-import { makeApp, shelf, type TestApp } from "./server-app.ts";
+import { makeApp, root, shelf, type TestApp } from "./server-app.ts";
 
 const doc = shelf();
 const NONE = readMigrations(tmpdir(), "test");
@@ -385,6 +386,98 @@ test("the commands back up, try, explain, ask, and put back", async () => {
   const list = await again.ask("POST", "/api/views/note.list", { body: {}, as: "ada" });
   assert.equal(list.json.items.length, notes);
   await again.stop();
+});
+
+test("BACKUP_KEEP says how many backups are left, for the command and for the server", async () => {
+  const folder = a.path("run/kept");
+  mkdirSync(folder);
+  const old = (day: number) => `shelf-202601${String(day).padStart(2, "0")}T030405Z.db`;
+  const fill = () => {
+    for (let day = 1; day <= 4; day++) writeFileSync(join(folder, old(day)), "x");
+  };
+  const left = () => readdirSync(folder).filter((name) => name.endsWith(".db"));
+  const env = { ...a.production, BACKUP_DIR: folder, BACKUP_KEEP: "3" };
+  const backup = (more: Record<string, string>, ...args: string[]) => {
+    // A backup has its second in its name, and never replaces another.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    return a.run(["gen/ops.ts", "backup", ...args], { ...env, ...more });
+  };
+  fill();
+  const made = backup({});
+  assert.equal(made.code, 0, made.err);
+  assert.match(made.out, /Removed 2 older: 3 are kept\. BACKUP_KEEP changes it\./);
+  assert.equal(left().length, 3);
+  // More for one run is undone by the next one of the day, and that is said.
+  const more = backup({}, "--keep", "9");
+  assert.match(more.out, /leaves only 3 in this folder\. To keep 9, set BACKUP_KEEP=9/);
+  assert.doesNotMatch(backup({}, "--keep", "3").out, /leaves only/);
+
+  for (const wrong of ["0", "many", "1.5", "100000"]) {
+    const refused = backup({ BACKUP_KEEP: wrong });
+    assert.equal(refused.code, 1);
+    assert.match(
+      refused.err,
+      /BACKUP_KEEP is ".*"\. It must be a whole number.*No backup was made/,
+    );
+    const start = a.run(["src/main.ts", "--check"], { ...env, BACKUP_KEEP: wrong });
+    assert.equal(start.code, 78);
+    assert.match(start.err, /BACKUP_KEEP is "/);
+  }
+
+  for (const name of readdirSync(folder)) rmSync(join(folder, name));
+  fill();
+  const server = await a.start({ ...env, BACKUP_KEEP: "2" });
+  try {
+    await server.until("backup_made");
+    assert.equal(left().length, 2);
+    assert.ok(left().includes(old(4)));
+  } finally {
+    await server.stop();
+  }
+});
+
+test("an option that npm keeps for itself stops the command, which says how to write it", () => {
+  const file = a.path("run/npm.db");
+  const env = {
+    ...a.production,
+    DATABASE: file,
+    NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+  };
+  const npm = (line: string) => {
+    const done = spawnSync(`npm run --silent ${line}`, {
+      cwd: a.dir,
+      encoding: "utf8",
+      env: { ...a.environment(env) },
+      shell: true,
+    });
+    return { code: done.status, err: done.stderr };
+  };
+  assert.equal(npm("db:create").code, 0);
+  for (const [line, said] of [
+    ["backup --keep 3", "node gen/ops.ts backup --keep <value>"],
+    ["backup --to run", "node gen/ops.ts backup --to <value>"],
+    ["restore x --try", "node gen/ops.ts restore <backup> --try"],
+    ["restore x --confirm shelf", "node gen/ops.ts restore <backup> --confirm <value>"],
+    ["restore x --skip-events", "node gen/ops.ts restore <backup> --skip-events"],
+    ["db:migrate --status", "node gen/migrate.ts --status"],
+  ] as const) {
+    const { code, err } = npm(line);
+    assert.equal(code, 1, line + err);
+    assert.match(err, /npm kept --[a-z-]+ for itself, .*Nothing was done\./, line);
+    assert.ok(err.includes(said), err);
+  }
+  // What did get here is done, also when npm has an opinion about the name.
+  const given = a.run(["gen/migrate.ts", "--status"], { ...env, npm_config_status: "true" });
+  assert.equal(given.code, 0, given.err);
+  for (const [args, option] of [
+    [["release"], "check"],
+    [["production"], "files"],
+  ] as const) {
+    const kept = a.run([join(root, "src/bin.ts"), ...args], { [`npm_config_${option}`]: "true" });
+    assert.equal(kept.code, 1);
+    assert.ok(kept.err.includes(`npx vard-app ${args[0]} --${option}`), kept.err);
+  }
+  assert.equal(a.there("migrations/released.json"), false);
 });
 
 test("a backup from an earlier version is put back, and the command that follows is named", () => {

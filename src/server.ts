@@ -21,10 +21,10 @@ import { extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import { routePath } from "hono/route";
+import { matchedRoutes } from "hono/route";
 import { type App, createApp, doc, migrations, type Options, openDatabase } from "./app.ts";
 import { SignIn } from "./runtime/auth.ts";
 import {
@@ -73,6 +73,7 @@ export interface RunningServer {
 }
 
 const COMMAND_TIMEOUT = 30_000;
+const EVENT_TIMEOUT = 30_000;
 const UPLOADS = 10;
 const OWN_LIMIT = 1_048_576;
 const SERVICE: string = doc.service.id;
@@ -217,6 +218,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
   }
   const app = createApp({
     commandTimeout: COMMAND_TIMEOUT,
+    eventTimeout: EVENT_TIMEOUT,
     ...rest,
     // In a trial nothing may reach anybody outside.
     onEvent: trial ? undefined : options.onEvent,
@@ -245,7 +247,7 @@ async function start(options: ServeOptions): Promise<RunningServer> {
     background: background && !trial ? () => background(app) : undefined,
     ops: trial ? null : fileURLToPath(new URL("./ops.ts", import.meta.url)),
     // The one who develops starts it again all the time.
-    limits: mode === "production" ? {} : { stop: 2000 },
+    limits: mode === "production" ? {} : { stop: 2000, stopBody: 500 },
   });
   isReady = server.ready;
   endWithProcess(server, entryLog);
@@ -340,6 +342,17 @@ const named = (name: string) => {
   if (context) context.route = name;
 };
 
+/**
+ * The address of your own that answers, as it is written in \`routes\`. The screens answer every
+ * address, so the last one that fits is seldom the right one.
+ */
+function ownAddress(c: Context): string | undefined {
+  const paths = matchedRoutes(c)
+    .map(({ path }) => path)
+    .filter((path) => path !== "*" && path !== "/*");
+  return paths.find((path) => !path.endsWith("*")) ?? paths.at(-1);
+}
+
 function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"]): Hono {
   const server = new Hono();
 
@@ -370,9 +383,8 @@ function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"
 
   server.use("*", async (c, next) => {
     await next();
-    const path = routePath(c, -1);
     const context = requestContext();
-    if (context && path !== "*" && path !== "/*") context.route ??= path;
+    if (context) context.route ??= ownAddress(c);
   });
   if (routes) {
     const before = server.routes.length;
@@ -422,8 +434,7 @@ function addresses(app: App, ready: () => boolean, routes: ServeOptions["routes"
   server.onError((err, c) => {
     if (err instanceof Problem) return problem(err);
     if (err instanceof HTTPException) return err.getResponse();
-    const path = routePath(c, -1);
-    named(path === "*" ? "unknown" : path);
+    named(requestContext()?.route ?? ownAddress(c) ?? "unknown");
     entryLog({
       level: "error",
       event: "internal_error",
@@ -499,8 +510,8 @@ ${hasPorts ? 'import { ports } from "./ports.ts";\n' : ""}
 // itself is in gen/server.ts, and its type says what else it takes: addresses of your own, work
 // at each start, and work beside the requests.
 //
-// PORT, HOST, DATABASE, PUBLIC_URL, BACKUP_DIR and TRUST_PROXY are read by the server. How to run
-// it for others: node_modules/vard-app/docs/production.md.
+// PORT, HOST, DATABASE, PUBLIC_URL, BACKUP_DIR, BACKUP_KEEP and TRUST_PROXY are read by the server.
+// How to run it for others: node_modules/vard-app/docs/production.md.
 await startServer({
   config,
   authenticate,${hasPorts ? "\n  ports," : ""}
@@ -509,8 +520,10 @@ await startServer({
 ${users}
   },
   // Events are stored with the changes, and sent on from here, one at a time and in order. Throw
-  // to get an event again: the ones after it wait. It can come twice, so let that do no harm. Do
-  // not log the payload: it can have personal data in it.
+  // to get an event again: the ones after it wait. It can come twice, so let that do no harm. One
+  // may take 30 seconds: give what you call a limit, as in
+  // fetch(url, { signal: AbortSignal.timeout(10_000) }). Do not log the payload: it can have
+  // personal data in it.
   onEvent: async (_event) => {},
 });
 `;

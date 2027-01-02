@@ -366,18 +366,32 @@ function sampleText(doc: Doc, def: Field, nth: number): string {
     parseValue({ ...def, type: def.type, array: false, nullable: false }, text, doc.types).ok;
   const candidates: string[] = [];
   const tail = nth > 1 ? String(nth) : "";
+  /** The text with another last letter or digit, for a pattern that leaves no room for more. */
+  const others = (text: string) => {
+    const out: string[] = [];
+    for (let i = text.length - 1; i >= 0 && nth > 1; i--) {
+      const next = String.fromCharCode(text.charCodeAt(i) + nth - 1);
+      if (/[A-Za-z0-9]/.test(next)) out.push(text.slice(0, i) + next + text.slice(i + 1));
+    }
+    return out;
+  };
   if (limits.pattern !== undefined) {
     const made = textFor(limits.pattern);
     if (made !== null) {
       let text = made;
       // Longer by repeating its last character, which a repeat in the pattern most often takes.
       while (text.length > 0 && text.length < (limits.min_len ?? 0)) text += text.at(-1);
-      candidates.push(text + tail, text);
+      candidates.push(text + tail, ...others(text), text);
     }
   }
   let text = `text${tail}`;
   while (text.length < (limits.min_len ?? 0)) text += "x";
-  if (limits.max_len !== undefined) text = text.slice(0, limits.max_len);
+  if (limits.max_len !== undefined && text.length > limits.max_len) {
+    // What makes it another one is at the end, and must not be what is cut off.
+    text = ("text".slice(0, Math.max(0, limits.max_len - tail.length)) + tail).slice(
+      -Math.max(1, limits.max_len),
+    );
+  }
   candidates.push(text);
   return candidates.find(fitsField) ?? text;
 }
@@ -391,8 +405,12 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
   const number = () => {
     let n = limits.min ?? 1;
     if (limits.max !== undefined && n > limits.max) n = limits.max;
-    return n;
+    if (nth === 1) return n;
+    const [up, down] = [Number(n) + nth - 1, Number(n) - nth + 1];
+    if (limits.max === undefined || up <= Number(limits.max)) return up;
+    return limits.min === undefined || down >= Number(limits.min) ? down : n;
   };
+  const day = new Date(Date.UTC(2026, 0, nth, 12)).toISOString();
   let value: string;
   switch (def.type) {
     case "string":
@@ -402,13 +420,13 @@ export function sample(doc: Doc, def: Field, nth = 1): string {
       value = JSON.stringify(`someone${nth > 1 ? nth : ""}@example.com`);
       break;
     case "uuid":
-      value = NO_ID;
+      value = nth === 1 ? NO_ID : NO_ID.replace(/0{12}/, String(nth).padStart(12, "0"));
       break;
     case "date":
-      value = '"2026-01-01"';
+      value = JSON.stringify(day.slice(0, 10));
       break;
     case "timestamp":
-      value = '"2026-01-01T12:00:00.000Z"';
+      value = JSON.stringify(day);
       break;
     case "decimal":
       value = JSON.stringify(String(number()));

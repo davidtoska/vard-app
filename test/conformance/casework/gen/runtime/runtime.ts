@@ -7,7 +7,7 @@ import { brokenRules, type Caller } from "./conditions.ts";
 import { type LogEntry, outsideRequest, requestContext } from "./log.ts";
 import { generationOf, migrateDatabase, migratedText } from "./migrate.ts";
 import { databaseFile, fromDb, q, toDb } from "./schema.ts";
-import { type Doc, type FieldDef, Problem, shown, uuidv7 } from "./util.ts";
+import { type Doc, type FieldDef, onlyOwn, Problem, shown, uuidv7 } from "./util.ts";
 
 export type { LogEntry } from "./log.ts";
 
@@ -33,6 +33,12 @@ export interface RuntimeOptions {
   log?: (entry: LogEntry) => void;
   /** Called after the transaction, at least once per event. Throw to get the event again. */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
+  /**
+   * How many milliseconds `onEvent` may take for one event. One that takes longer is logged as
+   * `event_delivery_failed` and sent again later, so that a service that never answers does not
+   * stop every event after it. Default: as long as it wants. `startServer` gives 30 s.
+   */
+  eventTimeout?: number;
   /**
    * The time of a request, as a timestamp with a time zone: `2027-03-01T09:00:00.000Z`. Default:
    * the clock. What it gives is checked, and stored in UTC with milliseconds.
@@ -69,9 +75,16 @@ export interface Runtime extends RuntimeOptions {
   options: { get(id: string): Row | undefined };
   /** Sends the events that wait, in order. Done when they are sent, or when one of them failed. */
   deliverEvents(): Promise<void>;
+  /** The delivery that runs now, or one that is done. It starts none. */
+  delivery(): Promise<void>;
   /** No more events are sent from here. Done when the one that is being sent is. */
   endDelivery(): Promise<void>;
+  /** The name of the event that is given to `onEvent` now, or null. */
+  sending(): string | null;
 }
+
+/** How many calls of `onEvent` may be left without an answer, before no more are made. */
+const MOST_HUNG = 5;
 
 /** Only the values that the SQL names, since SQLite rejects the ones it does not know. */
 function used(sql: string, params: Params): Params {
@@ -109,6 +122,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   let delivery: Promise<void> | null = null;
   let ended = false;
   let deliverAgain = false;
+  let sending: string | null = null;
+  let hung = 0;
+  let hungSaid = Number.NEGATIVE_INFINITY;
   let changeSaid = false;
   const rt: Runtime = {
     ...options,
@@ -180,11 +196,57 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       });
       return delivery;
     },
+    delivery: () => delivery ?? Promise.resolve(),
     endDelivery() {
       ended = true;
       return delivery ?? Promise.resolve();
     },
+    sending: () => sending,
   };
+  // A command may be waiting for a port with its transaction open on this connection.
+  // The mark must not become a part of it, and be lost when that command fails.
+  const delivered = (seq: number) =>
+    rt.exclusive(() =>
+      rt.transaction("write", () =>
+        rt.run(
+          `UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq AND "delivered_at" IS NULL`,
+          { at: new Date().toISOString(), seq },
+        ),
+      ),
+    );
+  /** Gives one event to `onEvent`, and throws when it has not ended in time. */
+  async function send(event: StoredEvent): Promise<void> {
+    const limit = options.eventTimeout;
+    const work = (async () => rt.onEvent?.(event))();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((done) => {
+      if (limit !== undefined) timer = setTimeout(() => done("late"), limit);
+    });
+    sending = event.name;
+    try {
+      if ((await Promise.race([work, late])) !== "late") return;
+    } finally {
+      clearTimeout(timer);
+      sending = null;
+    }
+    // It may still end. When it does it was only slow, and the event is not sent once more.
+    hung += 1;
+    void work
+      .finally(() => {
+        hung -= 1;
+      })
+      .then(async () => {
+        if (!rt.db.isOpen) return;
+        await delivered(event.seq);
+        void rt.deliverEvents();
+      })
+      .catch((error) => {
+        if (rt.db.isOpen) rt.log({ level: "error", event: "event_delivery_failed", error });
+      });
+    throw new Error(
+      `onEvent did not end in ${limit! / 1000} seconds for ${event.name}, number ${event.seq}. It is sent again later, and those after it wait. Give what onEvent calls a limit of its own, such as: fetch(url, { signal: AbortSignal.timeout(10_000) })`,
+    );
+  }
   async function deliver(): Promise<void> {
     const sql = `SELECT * FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq" LIMIT 1`;
     const next = () =>
@@ -193,18 +255,17 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       while (deliverAgain) {
         deliverAgain = false;
         for (let e = await next(); e; e = await next()) {
-          const { seq, name, created_at } = e;
-          await rt.onEvent?.({ seq, name, payload: JSON.parse(e.payload), created_at });
-          // A command may be waiting for a port with its transaction open on this connection.
-          // The mark must not become a part of it, and be lost when that command fails.
-          await rt.exclusive(() =>
-            rt.transaction("write", () =>
-              rt.run(`UPDATE "_vard_events" SET "delivered_at" = :at WHERE "seq" = :seq`, {
-                at: new Date().toISOString(),
-                seq,
-              }),
-            ),
-          );
+          // Each call that hangs can hold a connection, and the server needs some itself.
+          if (hung >= MOST_HUNG) {
+            if (performance.now() - hungSaid < 55_000) return;
+            hungSaid = performance.now();
+            const reason = `${hung} calls of onEvent have not ended, so no event is sent until one of them does, or the server is started again. Give what onEvent calls a limit of its own.`;
+            rt.log({ level: "error", event: "event_delivery_failed", reason });
+            return;
+          }
+          const { seq, name, created_at } = e as Row;
+          await send({ seq, name, payload: JSON.parse(e.payload), created_at });
+          await delivered(seq);
         }
       }
     } catch (error) {
@@ -323,9 +384,11 @@ function checkInvariants(rt: Runtime, entity: string, id: string): void {
   }
 }
 
-export function insertRow(rt: Runtime, caller: Caller, entity: string, values: Row): Row {
+export function insertRow(rt: Runtime, caller: Caller, entity: string, given: Row): Row {
   const fields = entityFields(rt.doc, entity) as Record<string, FieldDef>;
-  const row: Row = { id: uuidv7(), created_at: caller.now, updated_at: caller.now, version: 1 };
+  const values = onlyOwn(given);
+  const at = caller.now;
+  const row: Row = onlyOwn({ id: uuidv7(), created_at: at, updated_at: at, version: 1 });
   for (const [name, def] of Object.entries(fields)) {
     if (name in row) continue;
     if (name === "created_by_id") row[name] = caller.actor.id;

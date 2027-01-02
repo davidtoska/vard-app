@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
-import { connect } from "node:net";
+import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { createApp } from "../runtime/app.ts";
 import type { LogEntry } from "../runtime/log.ts";
 import { openServer } from "../runtime/server.ts";
@@ -121,6 +122,25 @@ test("the log has each request by name, and nothing of what was sent", () =>
     await server.ask("GET", "/health/ready");
     await wait(50);
     assert.equal(server.entries("request").length, requests.length);
+  }));
+
+test("an address of your own is logged as it was written, whatever asks it", () =>
+  serving({}, async (server) => {
+    const paths = ["/own/ada", "/own/ada?bad=1", "/own/all/x", "/forgotten", "/own", "/bob"];
+    for (const path of paths) await server.ask("GET", path);
+    await wait(100);
+    assert.deepEqual(
+      server.entries("request").map((r) => [r.route, r.status]),
+      [
+        ["/own/:name", 200],
+        ["/own/:name", 500],
+        ["/own/all/*", 200],
+        ["/forgotten", 200],
+        ["screens", 404],
+        ["screens", 404],
+      ],
+    );
+    assert.equal(server.entries("internal_error")[0]!.operation, "/own/:name");
   }));
 
 test("an error is logged in full without a secret, and answered without anything of it", () =>
@@ -314,6 +334,9 @@ test("who is calling is what our own proxies say, and nothing a caller says", as
     assert.equal(server.entries("proxy_not_counted").length, 1);
   });
   await serving({ TRUST_PROXY: "1" }, async (server) => {
+    // What watches the server asks it directly, and must not use up the only warning.
+    for (const path of ["/health", "/health/live", "/health/ready"]) await server.ask("GET", path);
+    assert.equal(server.entries("proxy_not_counted").length, 0);
     assert.equal(await from(server, "192.0.2.1, 192.0.2.9"), "192.0.2.9");
     assert.equal(await from(server, "192.0.2.1:4711"), "192.0.2.1");
     assert.equal(await from(server), undefined);
@@ -621,6 +644,7 @@ async function small(
     server: Awaited<ReturnType<typeof openServer>>;
     db: DatabaseSync;
   }) => Promise<void>,
+  listener?: (req: IncomingMessage, res: ServerResponse) => void,
 ) {
   const db = new DatabaseSync(a.path("run/small.db"));
   const log: LogEntry[] = [];
@@ -645,7 +669,8 @@ async function small(
     },
     log: (entry) => void log.push(entry),
     listener: (req, res) => {
-      if (req.url !== "/never") app.handle(req, res);
+      if (listener) listener(req, res);
+      else if (req.url !== "/never") app.handle(req, res);
     },
     ops: null,
     limits,
@@ -688,6 +713,290 @@ test("a stop that has waited long enough ends all the same, and says so", () =>
     await left;
     assert.ok(log.some((e) => e.event === "stop_forced" && e.details?.requests === 1));
   }));
+
+test("a body that has only begun does not hold a stop, and what runs is finished", () =>
+  small(
+    { stop: 20_000, stopBody: 300 },
+    async ({ url, log, server }) => {
+      const begun = closedAfter(url, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{");
+      const slow = fetch(new URL("/slow", url));
+      await wait(100);
+      const began = performance.now();
+      const stopped = server.stop("a test");
+      assert.equal(await (await slow).text(), "done");
+      assert.equal(await stopped, true);
+      assert.ok(performance.now() - began < 10_000);
+      await begun;
+      assert.equal(log.filter((e) => e.event === "stop_forced").length, 0);
+      const codes = log.filter((e) => e.event === "request").map((e) => e.details?.code);
+      assert.deepEqual(codes, ["BodyTimeout", undefined]);
+    },
+    (req, res) => {
+      if (req.url === "/slow") setTimeout(() => res.end("done"), 1000);
+      else req.on("error", () => {}).resume();
+    },
+  ));
+
+let asked = 0;
+const LARGE = Buffer.alloc(40_000_000, "x");
+
+test("an answer that nobody takes is cut off, and one that is taken slowly is not", () =>
+  small(
+    { answer: 1000 },
+    async ({ url, log }) => {
+      const ask = (take: (socket: Socket) => void) =>
+        new Promise<number>((done) => {
+          let size = 0;
+          const socket = connect(Number(url.port), url.hostname, () => {
+            socket.write("GET /large HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+            take(socket);
+          });
+          socket.on("error", () => {});
+          socket.on("data", (data) => {
+            size += data.length;
+          });
+          socket.on("close", () => done(size));
+        });
+      const began = performance.now();
+      const logged = async () => {
+        for (let i = 0; i < 400 && !log.some((e) => e.event === "request"); i++) await wait(25);
+        return log.find((e) => e.event === "request")?.details;
+      };
+      // It reads nothing, so it does not see that the connection is gone either.
+      let deaf: Socket | undefined;
+      void ask((socket) => {
+        deaf = socket.pause();
+      });
+      const details = await logged();
+      deaf?.destroy();
+      assert.deepEqual([details?.status, details?.code], [499, "AnswerTimeout"]);
+      assert.ok(performance.now() - began >= 900);
+      log.length = 0;
+      const start = performance.now();
+      const size = await ask((socket) => {
+        let taken = 0;
+        socket.on("data", (data) => {
+          taken += data.length;
+          if (taken < 2_000_000) return;
+          taken = 0;
+          socket.pause();
+          setTimeout(() => socket.resume(), 150);
+        });
+      });
+      assert.ok(performance.now() - start > 1500, "it took longer than the limit");
+      assert.ok(size > LARGE.length);
+      assert.equal((await logged())?.status, 200);
+    },
+    (_, res) => void res.end(LARGE),
+  ));
+
+test("requests on one connection are answered one at a time, and only so many can wait", () => {
+  let most = 0;
+  let now = 0;
+  return small(
+    { requests: 1, stop: 300 },
+    async ({ url, log }) => {
+      const send = (count: number, path: string) => {
+        const socket = connect(Number(url.port), url.hostname, () =>
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`.repeat(count)),
+        );
+        let text = "";
+        let closed = false;
+        socket.on("error", () => {});
+        socket.on("data", (data) => {
+          text += data;
+        });
+        socket.on("close", () => {
+          closed = true;
+        });
+        return { socket, text: () => text, closed: () => closed };
+      };
+      // One runs and ten wait. None is turned away, although the server takes one at a time.
+      const fair = send(11, "/quick");
+      for (let i = 0; i < 400 && fair.text().split("answer").length < 12; i++) await wait(25);
+      assert.equal(fair.text().split("HTTP/1.1 200").length - 1, 11);
+      assert.deepEqual(
+        [...fair.text().matchAll(/answer (\d+);/g)].map((m) => Number(m[1])),
+        Array.from({ length: 11 }, (_, i) => i + 1),
+      );
+      assert.equal(most, 1);
+      assert.equal(fair.closed(), false);
+      fair.socket.destroy();
+      assert.equal(log.filter((e) => e.event === "overloaded").length, 0);
+      const many = send(12, "/never");
+      for (let i = 0; i < 400 && !many.closed(); i++) await wait(25);
+      assert.equal(many.closed(), true);
+      assert.equal(many.text(), "");
+    },
+    (req, res) => {
+      if (req.url === "/never") return;
+      now += 1;
+      most = Math.max(most, now);
+      const answer = `answer ${++asked};`;
+      setTimeout(() => {
+        now -= 1;
+        res.end(answer);
+      }, 5);
+    },
+  );
+});
+
+// --- Events ---------------------------------------------------------------------------------------
+
+/** An app in this process that emits as many events as the text of a note says. */
+async function emitting(options: Record<string, unknown>) {
+  const db = new DatabaseSync(":memory:");
+  const log: LogEntry[] = [];
+  const app = createApp({
+    doc: shelf(),
+    db,
+    handlers: {
+      "note.create": (ctx: any) => {
+        for (let i = 0; i < Number(ctx.input.text); i++) ctx.emit("Noted", { note_id: uuidv7() });
+        return { note_id: uuidv7() };
+      },
+    } as any,
+    ports: { Outside: { wait: () => ({}) } },
+    authenticate: () => ({ client: "web", id: user.id, role: "member" }),
+    log: (entry) => void log.push(entry),
+    ...options,
+  });
+  const user = (await app.system((tx) => tx.User!.create!({ name: "a", email: "a@b.no" }))) as any;
+  const emit = async (text: string) => {
+    const headers = { "content-type": "application/json", "idempotency-key": uuidv7() };
+    const body = Buffer.from(JSON.stringify({ text }));
+    const reply = await app.call({ method: "POST", path: "/commands/note.create", headers, body });
+    assert.equal(reply.status, 200);
+  };
+  const waiting = () =>
+    db
+      .prepare(`SELECT "seq" FROM "_vard_events" WHERE "delivered_at" IS NULL ORDER BY "seq"`)
+      .all()
+      .map((row) => row.seq);
+  return { db, log, app, emit, waiting };
+}
+
+test("an onEvent that never ends is given up, sent again a few times, and then left alone", async () => {
+  const calls: number[] = [];
+  const never = new Promise<void>(() => {});
+  const { db, log, app, emit, waiting } = await emitting({
+    eventTimeout: 40,
+    onEvent: ({ seq }: { seq: number }) => {
+      calls.push(seq);
+      return never;
+    },
+  });
+  await emit("2");
+  await app.runtime.deliverEvents();
+  assert.deepEqual(calls, [1]);
+  assert.match(
+    (log[0]!.error as Error).message,
+    /^onEvent did not end in 0\.04 seconds for Noted, number 1\. .*those after it wait/,
+  );
+  for (let i = 0; i < 6; i++) await app.runtime.deliverEvents();
+  // Each call that hangs can hold a connection, so there are never more than five.
+  assert.deepEqual(calls, [1, 1, 1, 1, 1]);
+  assert.match(String(log.at(-1)!.reason), /^5 calls of onEvent have not ended/);
+  assert.equal(log.length, 6, "it is not said again each time");
+  assert.deepEqual(waiting(), [1, 2]);
+  db.close();
+});
+
+test("an onEvent that ends after its time is not called again for that event, and the rest follow", async () => {
+  const calls: number[] = [];
+  let finish = () => {};
+  const { db, log, app, emit, waiting } = await emitting({
+    eventTimeout: 40,
+    onEvent: ({ seq }: { seq: number }) => {
+      calls.push(seq);
+      if (seq === 1) return new Promise<void>((done) => (finish = done));
+    },
+  });
+  await emit("3");
+  await app.runtime.deliverEvents();
+  assert.deepEqual([calls, waiting()], [[1], [1, 2, 3]]);
+  finish();
+  for (let i = 0; i < 100 && waiting().length; i++) await wait(10);
+  assert.deepEqual([calls, waiting()], [[1, 2, 3], []]);
+  assert.equal(log.length, 1);
+  db.close();
+});
+
+test("a test of an app has every event of a command when the command has answered", async () => {
+  const { createTestApp, ok } = await import(pathToFileURL(a.path("gen/testing.ts")).href);
+  const start = (onEvent: (event: { name: string }) => unknown) => {
+    const t = createTestApp({
+      onEvent,
+      handlers: {
+        "note.create": (ctx: any) => {
+          for (let i = 0; i < 5; i++) ctx.emit("Noted", { note_id: uuidv7() });
+          return { note_id: uuidv7() };
+        },
+      },
+    });
+    const user = t.seed("User", { name: "Ada", email: "ada@example.com" });
+    const as = t.as({ id: user.id, role: "member", client: "web" });
+    return { t, create: () => as.command("note.create", { text: "x" }) };
+  };
+  for (const wrap of [(x: unknown) => x, async (x: unknown) => x]) {
+    const sent: string[] = [];
+    const { t, create } = start((event) => wrap(sent.push(event.name)));
+    ok(await create());
+    assert.deepEqual(sent, Array(5).fill("Noted"));
+    t.close();
+  }
+  // One that the test holds back does not hold the command, and is not called again for it.
+  let calls = 0;
+  let release = () => {};
+  const { t, create } = start(() => {
+    calls += 1;
+    return calls === 1 ? new Promise<void>((done) => (release = done)) : undefined;
+  });
+  ok(await create());
+  ok(await create());
+  assert.equal(calls, 1);
+  release();
+  ok(await create());
+  assert.equal(calls, 15);
+  t.close();
+  // One that throws is asked again by the next command, and not by the waiting.
+  let thrown = 0;
+  const broken = start(() => {
+    thrown += 1;
+    throw new Error("no");
+  });
+  ok(await broken.create());
+  assert.equal(thrown, 1);
+  broken.t.close();
+});
+
+test("a server of the app's own gives its answer to one who is still sending", async () => {
+  a.write(
+    "own.ts",
+    `import { serve } from "@hono/node-server";
+import { createApp, openDatabase } from "./gen/app.ts";
+import { authenticate } from "./src/auth.ts";
+import { ports } from "./src/ports.ts";
+const app = createApp({ db: openDatabase(), authenticate, ports, log: () => {} });
+const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, async ({ port }) => {
+  const said: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    const reply = await fetch("http://127.0.0.1:" + port + "/files/note.attach/attachment", {
+      method: "POST",
+      body: new Uint8Array(2_900_000),
+      headers: { "content-type": "text/plain", "vard-filename": "a.txt" },
+    });
+    said.push(reply.status);
+    await reply.text();
+  }
+  console.log([...new Set(said)].join());
+  server.close();
+});
+`,
+  );
+  const { out, err } = a.run(["own.ts"]);
+  assert.equal(out, "401\n", err);
+});
 
 test("more requests than the server takes are answered 503, with when to try again", () =>
   small({ requests: 1, stop: 300 }, async ({ url, log }) => {

@@ -19,7 +19,7 @@ import {
 } from "vard-spec";
 import { createApp } from "../runtime/app.ts";
 import { decimal } from "../runtime/decimal.ts";
-import { uuidv7 } from "../runtime/util.ts";
+import { parseFields, uuidv7 } from "../runtime/util.ts";
 import { createApp as createStaffApp } from "./conformance/staff/gen/app.ts";
 
 const Team = entity("Team", {
@@ -788,4 +788,23 @@ test("a reference that points at nothing is named by its field", async () => {
     await told(() => app.system((tx) => tx.Note.update(made.id, { parent_id: uuidv7() }))),
     /parent_id: points to nothing\./,
   );
+});
+
+test("a field named constructor is stored, and left out when it is left out", async () => {
+  const given = structuredClone(doc) as any;
+  given.entities.Note.fields.constructor = { type: "string", nullable: true };
+  const app = createApp({
+    doc: given,
+    db: new DatabaseSync(":memory:"),
+    handlers: {} as any,
+    authenticate: () => null,
+  });
+  const read = await app.system((tx: any) =>
+    [{ constructor: "Ada & Co" }, {}].map(
+      (more) => tx.Note.create({ text: "loose", ...more }).constructor,
+    ),
+  );
+  assert.deepEqual(read, ["Ada & Co", null]);
+  const fields = { constructor: { type: "string", optional: true } } as any;
+  assert.deepEqual(Object.keys(parseFields(given, fields, {})), []);
 });

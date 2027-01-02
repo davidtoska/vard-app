@@ -31,7 +31,15 @@ export type Config<T extends Record<string, Variable>> = {
 type Env = Record<string, string | undefined>;
 const declared = new WeakMap<object, Record<string, Variable>>();
 
-const SERVER = ["DATABASE", "PUBLIC_URL", "BACKUP_DIR", "PORT", "HOST", "TRUST_PROXY"];
+const SERVER = [
+  "DATABASE",
+  "PUBLIC_URL",
+  "BACKUP_DIR",
+  "BACKUP_KEEP",
+  "PORT",
+  "HOST",
+  "TRUST_PROXY",
+];
 const TAKEN = [...SERVER, "NODE_ENV", "VARD_DEV_AUTH", "NODE_OPTIONS", "PATH"];
 
 /** The configuration cannot be used. The message is for the one who starts the server. */
@@ -212,6 +220,15 @@ export function databaseSetting(
   return { file, problems: [] };
 }
 
+/** How many backups BACKUP_KEEP says are left in the folder, and what is wrong with it. */
+export function backupsKept(env: Env = process.env): { keep: number; problem?: string } {
+  const text = env.BACKUP_KEEP || undefined;
+  if (text === undefined) return { keep: 14 };
+  if (/^[1-9]\d{0,4}$/.test(text)) return { keep: Number(text) };
+  const problem = `BACKUP_KEEP is ${JSON.stringify(text)}. It must be a whole number from 1 to 99999.`;
+  return { keep: 14, problem };
+}
+
 /** The variables of the server, and everything that is wrong with them. */
 export function serverSettings(
   id: string,
@@ -287,6 +304,8 @@ export function serverSettings(
       problems.push(`BACKUP_DIR is ${backupDir}, which is not writable${user()}.`);
     }
   }
+  const { problem } = backupsKept(env);
+  if (problem) problems.push(problem);
   const mode = production ? "production" : development ? "development" : "local";
   return {
     settings: { mode, database: database.file, publicUrl, backupDir, port, host, proxies },

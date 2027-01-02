@@ -127,6 +127,20 @@ function toWebResponse(reply: VardResponse): globalThis.Response {
   });
 }
 
+/** Reads a body and throws it away. False when there was more than the limit. */
+async function discard(body: ReadableStream<Uint8Array>, limit: number): Promise<boolean> {
+  let size = 0;
+  try {
+    for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+      size += chunk.byteLength;
+      if (size > limit) return false;
+    }
+  } catch {
+    // The caller has left, and reads no answer either.
+  }
+  return true;
+}
+
 /** The application: every view, command, option and file route of the document, served via Hono. */
 export function createApp(options: Options): App {
   const core = createRuntimeApp({
@@ -169,6 +183,12 @@ export function createApp(options: Options): App {
       },
       remote: caller === undefined ? incoming?.socket?.remoteAddress : (caller ?? undefined),
     });
+    // startServer lets the caller read an answer that came before the whole body was sent. In a
+    // server of the app itself, the connection could close first and take the answer with it.
+    if (caller === undefined && raw.body && !raw.bodyUsed) {
+      const limit = answerAuth ? null : core.bodyLimit(method, path);
+      if (limit !== null) cut = !(await discard(raw.body, limit));
+    }
     const response = toWebResponse(reply);
     // The rest of the body is not read, so the connection must not be used for another request.
     if (cut) response.headers.set("Connection", "close");
