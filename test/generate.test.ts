@@ -326,10 +326,11 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
     }
   };
   try {
-    assert.equal(await quiet(() => main(["new", out])), 0);
+    assert.equal(await quiet(() => main(["new", out, "--empty"])), 0);
     for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore"]) {
       assert.ok(existsSync(join(out, file)), file);
     }
+    assert.equal(existsSync(join(out, "service.vard.ts")), false);
     // Nothing is generated before there is a service, and the answer says what to write.
     assert.equal(await quiet(() => main(["gen", out])), 2);
 
@@ -378,6 +379,78 @@ test("vard-app new starts an app, and gen takes it from a service to screens in 
     assert.equal(await quiet(() => main(["new", out])), 2);
   } finally {
     // On Windows a file that was just written can still be held for a moment.
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("vard-app new starts a small app that is whole: generated, typed and tested, with nothing left to do", async () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-My Shop "));
+  const { log, error } = console;
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out]), 0);
+    const service = readFileSync(join(out, "service.vard.ts"), "utf8");
+    // The service has the name of its folder, as an id and as a name people read.
+    assert.match(
+      service,
+      /service: \{ id: "new_app_my_shop_\w+", name: "New app My Shop \w+", version: "0\.1\.0" \}/,
+    );
+    assert.equal(await main(["gen", out]), 0);
+    assert.equal(await main(["check", out]), 0);
+
+    const tsc = spawnSync(
+      process.execPath,
+      [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
+      { encoding: "utf8" },
+    );
+    assert.equal(tsc.status, 0, tsc.stdout);
+    const tests = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    const run = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...tests],
+      { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+    );
+    assert.equal(run.status, 0, run.stdout);
+    // The handlers came with the app, so no draft of a test was written, and none is todo.
+    assert.match(run.stdout, /^# todo 0$/m);
+    assert.match(run.stdout, /^# fail 0$/m);
+    assert.deepEqual(readdirSync(join(out, "test")).sort(), ["app.test.ts", "note.test.ts"]);
+
+    // Every command of an app is a script, and each names something that is there.
+    const scripts = JSON.parse(readFileSync(join(out, "package.json"), "utf8")).scripts;
+    assert.deepEqual(Object.keys(scripts), [
+      "gen",
+      "check",
+      "test",
+      "test:watch",
+      "typecheck",
+      "dev",
+      "dev:api",
+      "dev:web",
+      "build",
+      "start",
+      "db:reset",
+    ]);
+    const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
+    for (const name of Object.keys(scripts)) {
+      const said = name === "test" || name === "start" ? `npm ${name}` : `npm run ${name}`;
+      assert.ok(guide.includes(`\`${said}\``), `AGENTS.md does not say ${said}`);
+    }
+    for (const said of guide.matchAll(/`npm run ([\w:]+)`/g)) {
+      assert.ok(said[1]! in scripts, `AGENTS.md says npm run ${said[1]}, which is no script`);
+    }
+
+    // The database for development is removed by its command, and only that file.
+    mkdirSync(join(out, "data"));
+    const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;
+    writeFileSync(join(out, "data", `${id}.db`), "");
+    writeFileSync(join(out, "data", "other.db"), "");
+    assert.equal(await main(["reset", out]), 0);
+    assert.deepEqual(readdirSync(join(out, "data")), ["other.db"]);
+    assert.equal(await main(["reset", out]), 0);
+  } finally {
+    Object.assign(console, { log, error });
     rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });

@@ -829,15 +829,18 @@ export function startFiles(name: string, version: string): Record<string, string
         type: "module",
         engines: { node: ">=22.18" },
         scripts: {
-          // One command for the steps that are generated, so that nobody has to know their order.
+          // Every command of an app is here, so that nobody has to know what is behind one.
           gen: "vard-app gen",
           check: `vard-app check && tsc --noEmit && ${TEST}`,
-          "dev:api": "vard-app dev",
-          "dev:web": "vite",
-          "build:web": "vite build",
-          start: "node src/main.ts",
-          typecheck: "tsc --noEmit",
           test: TEST,
+          "test:watch": TEST.replace("--test ", "--test --watch "),
+          typecheck: "tsc --noEmit",
+          dev: "vard-app dev",
+          "dev:api": "vard-app dev --api",
+          "dev:web": "vite",
+          build: "vite build",
+          start: "node --disable-warning=ExperimentalWarning src/main.ts",
+          "db:reset": "vard-app reset",
         },
         dependencies: {
           "@hono/node-server": "^2.2.0",
@@ -896,9 +899,12 @@ function firstUser(doc: Doc): string[] | null {
   for (const [name, def] of Object.entries<any>(doc.entities.User?.fields ?? {})) {
     if (def.nullable || def.default !== undefined) continue;
     if (def.references || def.choice_set || def.type === "file") return null;
-    values.push(
-      `${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${sample(doc, def)}`,
-    );
+    // A name that says what the row is, where the field takes it.
+    const plain = name === "name" && def.type === "string" && !def.array;
+    const limits = def.constraints ?? {};
+    const fits = !limits.pattern && (limits.min_len ?? 0) <= 10 && (limits.max_len ?? 10) >= 10;
+    const value = plain && fits ? '"First user"' : sample(doc, def);
+    values.push(`${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${value}`);
   }
   return values;
 }
@@ -945,18 +951,29 @@ await vard.system((tx) => {
 //   await vard.system((tx) => {
 //     if (tx.User.count() === 0) tx.User.create({ ... });
 //   });`;
+  const userFields = Object.keys(doc.entities.User?.fields ?? {});
+  const shownAs = ["name", "email"].find((field) => userFields.includes(field)) ?? "id";
   const devHint =
     devClient && doc.roles.length
       ? `
-// FOR DEVELOPMENT ONLY, as in src/auth.ts: what to paste into the sign-in of the screens.
+// FOR DEVELOPMENT ONLY, as in src/auth.ts: with "npm run dev" a request says itself who it is
+// from. The screens then sign in by themselves, with a line at the top to choose who to be, from
+// the users and the roles that /dev/users gives: see web/dev-sign-in.tsx.
 if (process.env.VARD_DEV_AUTH === "1") {
+  const client = ${JSON.stringify(devClient)};
+  const roles = ${JSON.stringify(doc.roles)};
+  server.get("/dev/users", async (c) => {
+    const users = await vard.system((tx) => tx.User.find({}, { limit: 200 }));
+    return c.json({ client, roles, users: users.map((u) => ({ id: u.id, name: String(u.${shownAs}) })) });
+  });
   const [first] = await vard.system((tx) => tx.User.find({}, { limit: 1 }));
   console.log("Development sign-in is on: a request says itself who it is from.");
   console.log("Never run like this where others can reach the service.");
   if (first) {
-    const actor = { client: ${JSON.stringify(devClient)}, id: first.id, role: ${JSON.stringify(doc.roles[0])} };
-    console.log(\`Sign in on the screens by pasting this line: \${JSON.stringify(actor)}\`);
-    console.log("The roles are: ${doc.roles.join(", ")}.");
+    const actor = { client, id: first.id, role: roles[0] };
+    console.log(\`A request without the screens says who it is from in a header:\`);
+    console.log(\`  Vard-Dev-Actor: \${JSON.stringify(actor)}\`);
+    console.log(\`The roles are: \${roles.join(", ")}.\`);
   }
 }
 `
@@ -984,7 +1001,7 @@ if (process.env.VARD_DEV_AUTH === "1") {
 // read gives the stored rows, without policies, for a session, a key or a role that is stored:
 //   const user = await read((tx) => tx.User.get(id));
 export const authenticate: Authenticate = (request, _read) => {
-  // FOR DEVELOPMENT ONLY. With VARD_DEV_AUTH=1, which "npm run dev:api" sets, a request says
+  // FOR DEVELOPMENT ONLY. With VARD_DEV_AUTH=1, which "npm run dev" sets, a request says
   // itself who it comes from:
   //   Vard-Dev-Actor: {"client":"${devClient ?? "..."}","id":"<a User id>","role":"<a role>"}
   // Replace this with sessions or tokens before anyone else can reach the service. Without the
@@ -1022,17 +1039,17 @@ const vard = createApp({
 });
 
 ${setUp}
-${devHint}
+
 const server = new Hono();
 server.get("/health", (c) => c.json({ ok: true, service: "${id}" }));
-// Everything under /api is answered by the service, an address it does not have too.
+${devHint}// Everything under /api is answered by the service, an address it does not have too.
 // The screens are served from here and by Vite in development, which both are the same origin
 // as /api. So no other origin is let in: add cors from "hono/cors", with the origins you trust,
 // only when a page on another origin must call the service.
 server.all("/api", (c) => vard.fetch(c.req.raw));
 server.all("/api/*", (c) => vard.fetch(c.req.raw));
 
-// The screens, when "npm run build:web" has built them.
+// The screens, when "npm run build" has built them.
 const distWeb = fileURLToPath(new URL("../dist/web", import.meta.url));
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -1066,7 +1083,7 @@ serve({ fetch: server.fetch, port }, (info) => {
   console.log(\`${doc.service.name} is running at http://localhost:\${info.port}\`);
   if (!existsSync(join(distWeb, "index.html"))) {
     console.log(
-      'The screens are not built, so only /api answers here. "npm run dev:web" shows them on http://localhost:5173, and "npm run build:web" builds them for this server.',
+      'The screens are not built, so only /api answers here. "npm run dev" shows them on http://localhost:5173, and "npm run build" builds them for this server.',
     );
   }
 });

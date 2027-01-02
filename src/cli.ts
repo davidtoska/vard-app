@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The vard-app command: from a service and its screens to an application.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -17,14 +17,21 @@ import {
   testPath,
 } from "./generate.ts";
 import { appGuide } from "./guide.ts";
+import { templateFiles } from "./template.ts";
 import { InvalidInterface } from "./ui.ts";
 
 const USAGE = `vard-app: from an idea to an application, on Node.js and SQLite with screens in React
 
-  vard-app new [folder]     Starts an app in the folder: the packages it needs, and a guide.
+  vard-app new [folder]     Starts an app in the folder: a small app that runs, to change into
+                            yours, with a guide in AGENTS.md. --empty: without the small app.
   vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
   vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
-  vard-app dev [folder]     Runs the server for development: a request says itself who it is from.
+  vard-app dev [folder]     Runs the app for development: the server, where a request says itself
+                            who it is from, and the screens. --api: only the server.
+  vard-app reset [folder]   Removes the database for development, data/<service id>.db. It is
+                            made again, empty, when the server starts.
+
+  In an app these are scripts of package.json: npm run gen, check, dev and db:reset.
 
   You write service.vard.ts, the handlers in src/handlers, interface.vard-ui.ts and
   web/styles.css. gen writes the rest: vard.json, service.ts, vard-ui.json and gen/, and once
@@ -375,7 +382,7 @@ async function reportDatabase(dir: string, doc: Record<string, any>) {
     [
       `warning: the database ${path} was made from an earlier version of the service, and the server will not start on it:`,
       ...drift.map((d) => `    ${d}`),
-      `  For development: remove ${path}, and it is made again when the server starts.`,
+      `  For development: "npm run db:reset" removes it, and it is made again when the server starts.`,
       "  With rows to keep: see docs/changing-a-service.md of vard-app.",
     ].join("\n"),
   );
@@ -390,7 +397,7 @@ async function flow(args: string[], check: boolean): Promise<number> {
   const dir = resolve(args[0] ?? ".");
   if (!existsSync(join(dir, "service.vard.ts"))) {
     console.error(
-      `There is no service.vard.ts in ${dir}. Write the service there first: the data, the views, the commands and who may do what. "vard-app new" starts an app, with a guide in AGENTS.md.`,
+      `There is no service.vard.ts in ${dir}. Write the service there first: the data, the views, the commands and who may do what. "vard-app new" starts an app that has one, with a guide in AGENTS.md.`,
     );
     return 2;
   }
@@ -469,13 +476,15 @@ export function withStart(existing: string, start: string): string {
   return `${JSON.stringify(have, null, 2)}\n`;
 }
 
-/** Starts an app: the packages it needs and a guide. The service is the first thing to write. */
+/** Starts an app: the packages it needs, a guide, and a small app that runs to change from. */
 function newApp(args: string[]): number {
-  if (args.length > 1 || args[0]?.startsWith("-")) {
+  const empty = args.includes("--empty");
+  const rest = args.filter((arg) => arg !== "--empty");
+  if (rest.length > 1 || rest[0]?.startsWith("-")) {
     console.error(USAGE);
     return 2;
   }
-  const dir = resolve(args[0] ?? ".");
+  const dir = resolve(rest[0] ?? ".");
   const name = basename(dir)
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-");
@@ -486,8 +495,9 @@ function newApp(args: string[]): number {
   const files: Record<string, string> = {
     ...startFiles(name, "0.1.0"),
     "AGENTS.md": appGuide(name),
+    ...(empty ? {} : templateFiles(basename(dir))),
   };
-  // A package.json that is there, as after "pnpm init", keeps what it has and gets what it lacks.
+  // A package.json that is there, as after "npm init", keeps what it has and gets what it lacks.
   const manifest = join(dir, "package.json");
   if (existsSync(manifest)) {
     writeFileSync(manifest, withStart(readFileSync(manifest, "utf8"), files["package.json"]!));
@@ -500,25 +510,87 @@ function newApp(args: string[]): number {
     console.log(`  new: ${path}`);
   }
   console.log(
-    `\nInstall the packages, write service.vard.ts as AGENTS.md says, and run "vard-app gen".`,
+    empty
+      ? `\nNext: "npm install", write service.vard.ts as AGENTS.md says, and "npm run gen".`
+      : `\nNext: "npm install", "npm run gen", "npm run check" and "npm run dev". Then change the small app into yours, as AGENTS.md says.`,
   );
   return 0;
 }
 
 /**
- * The server of the app with the switch for development on, as src/auth.ts describes it. The same
- * on every system: a script cannot set a variable before its command on Windows.
+ * The app for development: the server with the switch for development on, as src/auth.ts
+ * describes it, and the screens with Vite when the app has screens. The same on every system: a
+ * script cannot set a variable before its command on Windows.
  */
-function dev(args: string[]): number {
-  const dir = resolve(args[0] ?? ".");
+function dev(args: string[]): number | Promise<number> {
+  const onlyApi = args.includes("--api");
+  const rest = args.filter((arg) => arg !== "--api");
+  if (rest.length > 1 || rest[0]?.startsWith("-")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(rest[0] ?? ".");
   if (!existsSync(join(dir, "src/main.ts"))) {
     console.error(`There is no src/main.ts in ${dir}. Run "vard-app gen" there first.`);
     return 2;
   }
   const env = { ...process.env, VARD_DEV_AUTH: "1" };
-  return (
-    spawnSync(process.execPath, ["src/main.ts"], { cwd: dir, env, stdio: "inherit" }).status ?? 1
+  // node:sqlite says that it is experimental each time, which is nothing to the one who develops.
+  const server = ["--disable-warning=ExperimentalWarning", "src/main.ts"];
+  const vite = join(dir, "node_modules/vite/bin/vite.js");
+  if (onlyApi || !existsSync(join(dir, "vite.config.ts")) || !existsSync(vite)) {
+    return spawnSync(process.execPath, server, { cwd: dir, env, stdio: "inherit" }).status ?? 1;
+  }
+  // Both, and as one: when either stops, the other is stopped, and that is how this ends.
+  const children = [
+    spawn(process.execPath, server, { cwd: dir, env, stdio: "inherit" }),
+    spawn(process.execPath, [vite], { cwd: dir, stdio: "inherit" }),
+  ];
+  return new Promise((done) => {
+    let ended = false;
+    const end = (status: number) => {
+      if (ended) return;
+      ended = true;
+      for (const child of children) child.kill();
+      done(status);
+    };
+    for (const child of children) {
+      child.on("exit", (code) => end(code ?? 1));
+      child.on("error", () => end(1));
+    }
+    process.on("SIGINT", () => end(0));
+    process.on("SIGTERM", () => end(0));
+  });
+}
+
+/** Removes the database for development, and only that one: never one that DATABASE names. */
+function reset(args: string[]): number {
+  if (args.length > 1 || args[0]?.startsWith("-")) {
+    console.error(USAGE);
+    return 2;
+  }
+  const dir = resolve(args[0] ?? ".");
+  const id = readJson(join(dir, "vard.json"))?.service?.id;
+  if (typeof id !== "string") {
+    console.error(
+      `There is no vard.json with a service in ${dir}. Run "vard-app gen" there first.`,
+    );
+    return 2;
+  }
+  const file = join(dir, "data", `${id}.db`);
+  const found = [file, `${file}-wal`, `${file}-shm`].filter((path) => existsSync(path));
+  try {
+    for (const path of found) rmSync(path);
+  } catch {
+    console.error(`data/${id}.db is in use. Stop the server, and run this again.`);
+    return 1;
+  }
+  console.log(
+    found.length
+      ? `Removed data/${id}.db. It is made again, empty, when the server starts.`
+      : `There is no data/${id}.db to remove.`,
   );
+  return 0;
 }
 
 export async function main(args: string[]): Promise<number> {
@@ -527,6 +599,7 @@ export async function main(args: string[]): Promise<number> {
   if (command === "gen") return flow(rest, false);
   if (command === "check") return flow(rest, true);
   if (command === "dev") return dev(rest);
+  if (command === "reset") return reset(rest);
   if (command === "generate") return generateApp(rest);
   const help = command === undefined || command === "--help" || command === "-h";
   (help ? console.log : console.error)(USAGE);

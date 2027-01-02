@@ -157,6 +157,7 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   assert.deepEqual(web(withUi).sort(), [
     "vite.config.ts",
     "web/App.tsx",
+    "web/dev-sign-in.tsx",
     "web/env.d.ts",
     "web/index.html",
     "web/main.tsx",

@@ -4,34 +4,78 @@ export const appGuide = (name: string) => `# ${name}
 
 An application made with [vard-app](https://github.com/davidtoska/vard-app): a Node.js server on SQLite, and screens in React. You write in four places, and a command makes everything else.
 
-## The four places
-
-Write them in this order.
-
-1. \`service.vard.ts\`: the data, the views, the commands, and who may see and do what. Nothing else protects the data.
-2. \`src/handlers/<group>/<name>.ts\`: what a command does. A draft of each is written for you, with a first test in \`test/\`. Test through \`createTestApp\` in \`gen/testing.ts\`: the real application on a database in memory.
-3. \`interface.vard-ui.ts\`: the screens, written with the names in \`service.ts\`.
-4. \`web/styles.css\`: the look. It comes with the first screens.
-
-Run \`npm run gen\` after a change in 1 or 3. A change starts in the earliest place that owns it: a field, a view, a command or an access rule in 1, what a command does in 2, what a screen shows in 3, colours and sizes in 4.
+The app starts as a small one that runs: notes that belong to the one who wrote them. Change it into yours, a part at a time, and keep \`npm run check\` green on the way.
 
 ## The commands
 
-- \`npm run gen\`: checks the service and the screens, and writes \`vard.json\`, \`service.ts\`, \`vard-ui.json\` and \`gen/\` again.
-- \`npm run check\`: fails when a generated file is not up to date, and runs the types and the tests. Run it before you finish.
-- \`npm run dev:api\` and \`npm run dev:web\`: the server on port 3000, and the screens on port 5173.
+Every command is a script in \`package.json\`.
+
+| Command | What it does |
+|---|---|
+| \`npm run gen\` | Checks the service and the screens, and writes everything generated. Run it after a change in \`service.vard.ts\` or \`interface.vard-ui.ts\` |
+| \`npm run check\` | Fails when a generated file is not up to date, and runs the types and the tests. Run it before you say that something is done |
+| \`npm test\` | Only the tests. \`npm run test:watch\` runs them again when a file changes |
+| \`npm run typecheck\` | Only the types. It names every place that does not fit, when \`gen\` says too little |
+| \`npm run dev\` | The app for development: the server on port 3000 and the screens on http://localhost:5173. It prints a line to paste into the sign-in |
+| \`npm run dev:api\`, \`npm run dev:web\` | The two halves of \`dev\`, each alone |
+| \`npm run build\` | Builds the screens to \`dist/web\`, where the server serves them |
+| \`npm start\` | The server as it runs for real: it lets nobody in until \`src/auth.ts\` is written |
+| \`npm run db:reset\` | Removes the database for development, \`data/\`. It is made again, empty, when the server starts |
+
+## The files
+
+\`\`\`
+service.vard.ts            1  the data, the views, the commands, and who may see and do what
+src/handlers/<group>/      4  what each command does: note.create is in src/handlers/note/create.ts
+test/                      4  tests of the commands and of who sees what
+interface.vard-ui.ts       5  the screens
+web/styles.css             8  the look
+
+src/auth.ts                   who is calling: signing in is yours to write
+src/main.ts                   the server: the port, the database, the first user, events
+src/ports.ts                  what the commands call outside the service, when the service has ports
+src/lib/                      code that several handlers share. Make it when you need it
+web/App.tsx, web/main.tsx     the start of the screens
+web/dev-sign-in.tsx           the sign-in for development: choose who to be, at the top of the page
+
+vard.json, service.ts, vard-ui.json, gen/      generated. Never edit them
+data/, dist/                                   the database for development, and the built screens
+\`\`\`
+
+The numbers are the steps you write, in the order you write them. \`npm run gen\` does the steps between. A file outside \`gen/\` that vard-app wrote is written once, and is yours from then on: the start files, and a draft of each new handler with a first test.
+
+## The order
+
+1. **The service**, \`service.vard.ts\`. Then \`npm run gen\`.
+2. **The handlers and their tests**, \`src/handlers/\` and \`test/\`. Then \`npm run check\`.
+3. **The screens**, \`interface.vard-ui.ts\`, written with the names in \`service.ts\`. Then \`npm run gen\`.
+4. **The look**, \`web/styles.css\`. Then \`npm run check\`, and \`npm run dev\` to look at it.
+
+A change starts in the earliest place that owns it: a field, a view, a command or an access rule in 1, what a command does in 2, what a screen shows in 3, colours and sizes in 4. Everything after it follows from there.
+
+## Changing the small app into yours
+
+- Write your entities, views and commands in \`service.vard.ts\`, and \`npm run gen\`. Each new command gets a draft of its handler and a first test, marked \`todo\`.
+- Remove what you do not keep of the notes: from the service, then the files in \`src/handlers/note/\` and \`test/note.test.ts\`, then the screen. \`npm run gen\` names a handler or a test whose command is gone.
+- \`npm run db:reset\` when the database for development no longer fits the service. \`gen\` and the server say when.
 
 ## How to write
 
-- The service: \`node_modules/vard-spec/docs/\`, and the example \`node_modules/vard-spec/examples/tasks/service.vard.ts\`.
-- The screens: \`node_modules/vard-ui-spec/docs/guide.md\`, and the example in \`node_modules/vard-ui-spec/examples/tasks/\`.
-- The types show what a handler and a screen may use. When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
+- The service: \`node_modules/vard-spec/docs/guide.md\`.
+- A handler: the type of each is in \`gen/types.ts\`, and says what the command may read and write. \`ctx.fail("Code", "text")\` ends it with an error the service has declared for it.
+- A test: \`test/note.test.ts\` shows the way, and \`gen/testing.ts\` has the rest: \`createTestApp\`, \`seed\`, \`as\`, \`ok\` and \`failed\`. Test each command, and for each rule of access both one who may and one who may not.
+- The screens: \`node_modules/vard-ui-spec/docs/guide.md\`.
+- The look: the values at the top of \`gen/ui/lib/ui.css\`, which \`web/styles.css\` gives other values.
+- A service that is in use: \`node_modules/vard-app/docs/changing-a-service.md\`, before a change that touches rows that are stored.
+
+When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
 ## Rules
 
 - Never edit \`gen/\`, \`vard.json\`, \`service.ts\` or \`vard-ui.json\` by hand.
+- Who may see and do what is said in the service, and nowhere else. A screen that hides something protects nothing.
 - A screen shows only what a view returns, and runs only a command the service has. When a screen lacks something, add it to the service.
-- Who is calling is yours to write, in \`src/auth.ts\`.
-- Ask a person before a change to the service that \`vard diff\` reports as \`review\`.
+- Ask a person before a change to the service that \`npm run gen\` reports as \`review\`: someone may then see or do more than before.
+- Ask a person before anyone but you can reach the server: \`npm run dev\` lets a request say itself who it is from.
 - When a library is in the way, report it as an issue in its repository, and do not work around it. See "Reporting what was in the way" in \`node_modules/vard-ui-spec/docs/guide.md\`.
 `;
