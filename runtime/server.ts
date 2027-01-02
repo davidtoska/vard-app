@@ -106,10 +106,14 @@ function lingerOver(req: IncomingMessage, res: ServerResponse): void {
     let left = 64_000_000;
     const done = () => {
       clearTimeout(timer);
+      clearTimeout(quiet);
       finish();
     };
     const timer = setTimeout(done, 5000);
+    // A caller who has read the answer sends no more, and may not close the connection.
+    const quiet = setTimeout(done, 300);
     req.on("data", (data: Buffer) => {
+      quiet.refresh();
       left -= data.length;
       if (left < 0) req.destroy();
     });

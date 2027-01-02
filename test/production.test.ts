@@ -142,6 +142,8 @@ test("a start app that is built and released is ready, and every part that is no
     const ready = vard(dir, "production");
     assert.equal(ready.code, 0, ready.out + ready.err);
     assert.doesNotMatch(ready.out, /FAIL/);
+    // What a caller did not send of a body does not hold the stop.
+    assert.match(ready.out, /stopped in [01]\.\d s/);
     assert.match(ready.out, /\[ \] A person has approved/);
 
     // And then everything at once.
