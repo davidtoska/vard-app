@@ -762,3 +762,31 @@ test("a database changed by hand as docs/changing-a-service.md says is one the s
   db.exec(`INSERT INTO "Part" ("id", "created_at", "updated_at", "version", "job_id")
     VALUES ('p3', '${AT}', '${AT}', 1, 'j2')`);
 });
+
+test("a reference that points at nothing is named by its field", async () => {
+  const db = new DatabaseSync(":memory:");
+  const app = createApp({
+    doc,
+    db,
+    authenticate: () => null,
+    log: () => {},
+    handlers: {},
+  });
+  const told = async (work: () => unknown) => {
+    try {
+      await work();
+    } catch (err) {
+      return (err as { detail?: string; message: string }).detail ?? (err as Error).message;
+    }
+    return "nothing was refused";
+  };
+  const made = await app.system((tx) => tx.Note.create({ text: "loose" }));
+  assert.match(
+    await told(() => app.system((tx) => tx.Note.create({ text: "loose", team_id: uuidv7() }))),
+    /team_id: points to nothing\./,
+  );
+  assert.match(
+    await told(() => app.system((tx) => tx.Note.update(made.id, { parent_id: uuidv7() }))),
+    /parent_id: points to nothing\./,
+  );
+});

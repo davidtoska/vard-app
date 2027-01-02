@@ -13,6 +13,7 @@ import {
   generate,
   handlerPath,
   InvalidDocument,
+  NamesTaken,
   startFiles,
   testPath,
 } from "./generate.ts";
@@ -199,7 +200,11 @@ function generateFrom(run: Run): number {
   try {
     files = generate(doc, { scaffold: run.scaffold, ui });
   } catch (err) {
-    if (!(err instanceof InvalidDocument) && !(err instanceof InvalidInterface)) throw err;
+    const known =
+      err instanceof InvalidDocument ||
+      err instanceof InvalidInterface ||
+      err instanceof NamesTaken;
+    if (!known) throw err;
     console.error(err.message);
     return 1;
   }

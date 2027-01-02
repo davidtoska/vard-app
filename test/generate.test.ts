@@ -24,7 +24,14 @@ import {
   writeApp,
 } from "../src/cli.ts";
 import { sample } from "../src/drafts.ts";
-import { generate, handlerPath, InvalidDocument, startFiles, testPath } from "../src/generate.ts";
+import {
+  generate,
+  handlerPath,
+  InvalidDocument,
+  NamesTaken,
+  startFiles,
+  testPath,
+} from "../src/generate.ts";
 import { createTestApp, ok } from "./fixtures/tasks/gen/testing.ts";
 
 const staff = loadApp("staff", "app");
@@ -257,6 +264,24 @@ test("a made-up value fits the pattern and the lengths of its field, and is anot
   // A pattern that is not read gives the plain text; the test it lands in is marked todo.
   assert.equal(text({ pattern: "[^a-z]+" }), "text");
   assert.equal(sample({}, { type: "email" }, 2), '"someone2@example.com"');
+});
+
+test("a valid service whose names become one name in the generated types is refused, and says which", () => {
+  const doc = structuredClone(taskhub);
+  doc.types ??= {};
+  doc.types.Role = { values: ["a", "b"] };
+  assert.throws(
+    () => generate(doc),
+    (err: Error) => {
+      assert.ok(err instanceof NamesTaken);
+      assert.match(err.message, /Role: gen\/types\.ts would have two types of this name\./);
+      assert.match(
+        err.message,
+        /Give the enum Role another name in the service, such as "UserRole"/,
+      );
+      return true;
+    },
+  );
 });
 
 test("a first test is written with a new handler, and is not missed later", () => {

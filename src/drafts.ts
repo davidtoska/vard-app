@@ -500,8 +500,14 @@ export function testDraft(doc: Doc, name: string): string {
     for (const [field, def] of Object.entries<Field>(doc.entities[entity].fields)) {
       if (def.nullable || def.default !== undefined) continue;
       let given: string | null;
-      if (def.type === "file") given = "t.file()";
-      else if (def.references) given = seed(def.references) && `${seed(def.references)}.id`;
+      if (def.type === "file") {
+        // A file the field accepts: the first type of its list, with bytes that are of that type.
+        const file = sampleFile(def.file?.accept ?? []);
+        given =
+          file.type === "text/plain"
+            ? "t.file()"
+            : `t.file({ filename: ${JSON.stringify(file.name)}, contentType: ${JSON.stringify(file.type)}, bytes: ${file.bytes} })`;
+      } else if (def.references) given = seed(def.references) && `${seed(def.references)}.id`;
       else if (def.choice_set) given = option(def.choice_set);
       else given = value(def, `${entity}.${field}`);
       if (given) values.push(`  ${key(field)}: ${given},`);

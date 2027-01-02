@@ -114,7 +114,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 | | |
 |---|---|
 | `ctx.input`, `ctx.target`, `ctx.actor`, `ctx.now` | Checked input, the row the command is about, the caller, and the time of the request |
-| `ctx.tx.<Entity>` | `get`, `find`, `count`, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
+| `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
 | `ctx.emit`, `ctx.fail`, `ctx.ports` | Only the events, errors and ports the command declares |
 
 `find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. The comparisons are `gt`, `gte`, `lt`, `lte`, `ne` and `in`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.

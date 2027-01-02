@@ -550,6 +550,9 @@ body {
 }
 
 :root {
+  /* The screens follow the light or dark setting of the user. A colour given as one value is
+     used in both: give two with light-dark(#fff, #111), or say --vui-scheme: light; to have
+     only the light look. */
   /* --vui-primary: #1f5fbf; */
   /* --vui-radius: 8px; */
 }
@@ -567,7 +570,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // Where the server of "npm run dev" answers. It follows PORT, as src/main.ts does.
-const api = \`http://localhost:\${process.env.PORT ?? 3000}\`;
+const api = \`http://127.0.0.1:\${process.env.PORT ?? 3000}\`;
 
 export default defineConfig({
   root: fileURLToPath(new URL("./web", import.meta.url)),

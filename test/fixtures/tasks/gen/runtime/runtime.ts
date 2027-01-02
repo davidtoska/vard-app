@@ -191,7 +191,12 @@ function storable(rt: Runtime, name: string, def: FieldDef, value: any, current:
         ? rt.get(`SELECT * FROM "_vard_files" WHERE "id" = :id AND "attached" = 0`, { id })
         : undefined;
     if (!file || !acceptable(def.file, file.content_type) || file.size > def.file.max_bytes) {
-      throw new Problem(422, "ConstraintViolation", `${name} does not accept this file.`);
+      const why = !file
+        ? "there is no such file that is not already in use"
+        : file.size > def.file.max_bytes
+          ? `it is ${file.size} bytes, and at most ${def.file.max_bytes} are taken`
+          : `it is ${file.content_type}, and the field takes ${def.file.accept.join(", ")}`;
+      throw new Problem(422, "ConstraintViolation", `${name} does not accept this file: ${why}.`);
     }
     rt.run(`UPDATE "_vard_files" SET "attached" = 1 WHERE "id" = :id`, { id });
     return id;
@@ -293,10 +298,32 @@ export function insertRow(rt: Runtime, caller: Caller, entity: string, values: R
       });
       throw new Problem(422, "ReferenceViolation", "The caller is not a stored user.");
     }
-    throw err;
+    throw namedReference(rt, fields, row, err);
   }
   checkInvariants(rt, entity, row.id);
   return presentRow(rt, entity, loadRow(rt, entity, row.id)!);
+}
+
+/**
+ * SQLite does not say which reference pointed at nothing. The field is found here, so that the
+ * answer names it, as the answer for a value that is not unique does.
+ */
+function namedReference(
+  rt: Runtime,
+  fields: Record<string, FieldDef>,
+  values: Row,
+  err: unknown,
+): unknown {
+  if (!(err instanceof Problem) || err.code !== "ReferenceViolation") return err;
+  for (const [name, def] of Object.entries(fields)) {
+    const id = values[name];
+    const table = def.references ?? (def.choice_set ? "_vard_options" : undefined);
+    if (!table || typeof id !== "string") continue;
+    if (!rt.get(`SELECT 1 AS "found" FROM ${q(table)} WHERE "id" = :id`, { id })) {
+      return new Problem(422, "ReferenceViolation", `${name}: points to nothing.`);
+    }
+  }
+  return err;
 }
 
 export function updateRow(rt: Runtime, now: string, entity: string, id: string, patch: Row): Row {
@@ -315,7 +342,11 @@ export function updateRow(rt: Runtime, now: string, entity: string, id: string, 
       replaced.push(current[name]);
     }
   });
-  write(rt, `UPDATE ${q(entity)} SET ${sets.join(", ")} WHERE "id" = :id`, params);
+  try {
+    write(rt, `UPDATE ${q(entity)} SET ${sets.join(", ")} WHERE "id" = :id`, params);
+  } catch (err) {
+    throw namedReference(rt, fields, patch, err);
+  }
   // A file that is no longer on a row must not be possible to download.
   for (const file of replaced) rt.run(`DELETE FROM "_vard_files" WHERE "id" = :file`, { file });
   checkInvariants(rt, entity, id);

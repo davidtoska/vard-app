@@ -70,6 +70,16 @@ A change starts in the earliest place that owns it: a field, a view, a command o
 
 When the editor or \`npm run gen\` says no, change what you wrote, and never what was generated.
 
+In a handler, \`ctx.tx.<Entity>\` has \`get\`, \`find\`, \`count\` and \`sum\`, and \`create\`, \`update\` and \`delete\` for what the command says it writes. A port is called inside the transaction of its command: what it did outside is not undone when the command then fails, so call it last. A file in an input is the id that the upload answered with.
+
+## Signing in, and calling the service
+
+- Who is calling is decided in \`src/auth.ts\`, which returns the client, the id of a stored \`User\` and a role. Where the role of a user is kept is yours to say: most apps give \`User\` a field for it, and read it in \`src/auth.ts\`.
+- \`npm run dev\` turns on the sign-in for development: a request says itself who it is from, in the header \`Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}\`. The server prints such a line when it starts, listens only on this machine, and the screens let you choose who to be at the top of the page.
+- \`src/main.ts\` makes the first user, since no command can. Give it the values of a real person, and the role that can make the others.
+- The service answers under \`/api\`: \`POST /api/views/<name>\` and \`POST /api/commands/<name>\`, with JSON. Every address, what is sent and what comes back is in \`node_modules/vard-format/spec/4-http.md\`.
+- \`PORT\`, \`HOST\` and \`DATABASE\` are read in \`src/main.ts\`.
+
 ## Easy to guess wrong
 
 | Guess | What is true |
