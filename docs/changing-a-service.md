@@ -1,0 +1,111 @@
+# Changing a service that is in use
+
+A service changes: a new field, a stricter limit, an entity that is no longer needed. The code follows by itself, since `npm run gen` writes it again. The rows that are already stored do not. This is what to do about them, and what must be approved by a person first.
+
+There is no tool for migrations yet. It is on the [roadmap](roadmap.md), and how it should work is a person's decision. Until then the tables of a database with rows to keep are changed by hand, as described here.
+
+## What `npm run gen` says about a change
+
+`gen` compares the service as it was with the service as it is now, and prints the changes that need attention. They are the levels of [`vard diff`](https://github.com/davidtoska/vard-spec/blob/main/docs/diff.md):
+
+| Level | Means | What to do |
+|---|---|---|
+| `review` | Someone may see or do more than before: a rule that lets more through, a new command, a new role, a handler that may write something new | **Stop, and ask a person to approve it.** An AI never approves this itself |
+| `data` | Rows that are already stored need attention: a field that is gone, a new field that must have a value, a stricter limit, a value removed from an enum | Follow this page |
+| `breaking` | A client that was written for the old service no longer fits: an input that is gone, a view that returns less | Change the screens and every other client. `npm run check` finds the ones in the app |
+| `info` | Everything else | Nothing |
+
+`gen` prints `review` and `data`. To see every change between two documents, with `breaking` and `info`:
+
+```sh
+git show HEAD:vard.json > old.json
+npx vard diff old.json vard.json
+```
+
+## What the server does when it starts
+
+The server makes the tables and indexes that are missing, and **never changes a table that is there**. Before it does anything, it compares each table with the service:
+
+- a field of the service that is not a column, or a column that is no field,
+- a column of another type than the field,
+- a column that can be empty where the field cannot, or the other way round,
+- a row with a value that its enum no longer has.
+
+When one of these is true the server does not start. It names the database file and every difference. `npm run gen` says the same as a warning, for the database for development.
+
+Three things the server does not see, and that are yours to check:
+
+- **A field that became unique.** The rule is part of the table, so a table made before the change does not have it. Rebuild the table, as below.
+- **A stricter limit**, such as a shorter longest length or a new pattern. Rows that are stored keep their values, and a view returns them as they are. Find them with a query, and decide what they become.
+- **A new invariant.** Rows that are stored are not checked against it until a command writes them. Such a command is then refused, also when it changed something else. Find the rows with a query first.
+
+## A database for development
+
+```sh
+npm run db:reset
+```
+
+It removes `data/<service id>.db`, and the server makes it again, empty, when it starts. `src/main.ts` then makes the first user again. Never do this to a database with rows someone needs, and the command does not: it removes only that one file, never one that `DATABASE` names.
+
+Tests are not touched by any of this. They run on a database in memory that is made from the service each time.
+
+## A database with rows to keep
+
+1. **Read what `gen` printed** as `data`, and decide for each change what happens to the rows: which value a new field gets, what becomes of rows with a value that is removed.
+2. **Stop the server.**
+3. **Take a copy of the database file**, and of the files beside it that end in `-wal` and `-shm`, if they are there.
+4. **Change the tables** with the `sqlite3` command or another tool for SQLite, as the table below says. `gen/schema.sql` is what every table must look like when you are done: the same columns, with the same types.
+5. **Start the server.** It says what still differs, and does not start until nothing does.
+6. **Try the app** on the changed database before anyone else uses it.
+
+How a value is stored: text, `uuid`, `email`, `date`, `timestamp`, `decimal`, enums and `json` are `TEXT`, `int` and `bool` are `INTEGER` with `0` and `1` for a bool, `float` is `REAL`, and a file or a choice is the id of its row as `TEXT`. A timestamp is written as `2026-01-31T12:00:00.000Z`, and a list of values as JSON.
+
+| The change | What to do |
+|---|---|
+| A new entity | Nothing. The server makes the table |
+| A new index that is not unique | Nothing. The server makes the index |
+| A new unique index | Make sure no two rows have the same values first: the server fails to make the index otherwise |
+| A new field that may be null | `ALTER TABLE "Task" ADD COLUMN "due_on" TEXT;` |
+| A new field that must have a value | `ALTER TABLE "Task" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 0;` and then an `UPDATE` where the rows need different values |
+| A field that is gone | `ALTER TABLE "Task" DROP COLUMN "note";` The values are gone for good. SQLite refuses when the column is unique or has an index: rebuild the table |
+| A value removed from an enum | `UPDATE "Task" SET "status" = 'done' WHERE "status" = 'archived';` |
+| A field that may no longer be null, or that now may | Rebuild the table, with a value for the rows that have none |
+| A field of another type | Rebuild the table, and turn each value into the new type |
+| A field that became unique | Rebuild the table, after making the values different |
+| An entity that is gone | `DROP TABLE "Draft";` when the rows are not needed. The server does not mind a table it does not know |
+
+### Rebuilding a table
+
+SQLite cannot change the type of a column or whether it may be empty. The table is made again, and the rows copied:
+
+```sql
+PRAGMA foreign_keys = OFF;
+BEGIN;
+-- CREATE TABLE "Task" from gen/schema.sql, with the name "Task_new" and without its indexes.
+CREATE TABLE "Task_new" (
+  "id" TEXT PRIMARY KEY,
+  "created_at" TEXT NOT NULL,
+  "updated_at" TEXT NOT NULL,
+  "version" INTEGER NOT NULL,
+  "created_by_id" TEXT REFERENCES "User" ("id"),
+  "title" TEXT NOT NULL,
+  "status" TEXT NOT NULL
+) STRICT;
+INSERT INTO "Task_new" ("id", "created_at", "updated_at", "version", "created_by_id", "title", "status")
+  SELECT "id", "created_at", "updated_at", "version", "created_by_id", "title", COALESCE("status", 'todo')
+  FROM "Task";
+DROP TABLE "Task";
+ALTER TABLE "Task_new" RENAME TO "Task";
+PRAGMA foreign_key_check;
+COMMIT;
+PRAGMA foreign_keys = ON;
+```
+
+Make the new table under another name, and give it the name last, in that order: the tables that refer to `Task` then still do. Name every column, so that each value lands where it belongs. `PRAGMA foreign_key_check` must return nothing before `COMMIT`: a row it names refers to a row that is not there. The indexes went with the old table, and the server makes them again when it starts.
+
+## What a person decides
+
+- Every change that `gen` reports as `review`.
+- What happens to rows that a change leaves without a valid value: it is the data of the users, and the answer is seldom technical.
+- Removing a field or an entity with values in it.
+- Running anything on the database that people use. An AI prepares the SQL and tries it on a copy.

@@ -1,5 +1,11 @@
 // Writes gen/types.ts: the document as TypeScript types, for handlers, tests and clients.
-import { CHOICE_FIELDS, commandInput, entityFields, entityRelations } from "vard-format";
+import {
+  CHOICE_FIELDS,
+  commandInput,
+  entityFields,
+  entityRelations,
+  RESERVED_ERROR_CODES,
+} from "vard-format";
 
 type Doc = Record<string, any>;
 type Field = Record<string, any>;
@@ -86,7 +92,20 @@ function itemType(doc: Doc, entity: string, node: any, indent: string): string {
 
 const required = (field: Field) => !field.nullable && field.default === undefined;
 
+/** The fields of an entity that can be added up. */
+const numbers = (doc: Doc, entity: string) =>
+  union(
+    Object.entries<Field>(entityFields(doc, entity) as Record<string, Field>)
+      .filter(([, f]) => ["int", "float", "decimal"].includes(f.type) && !f.array)
+      .map(([name]) => name),
+  );
+
+/** The codes of chapter 4 of the standard, and the one this runtime has for a body that is too large. */
+const STANDARD_ERRORS = [...new Set([...(RESERVED_ERROR_CODES as string[]), "PayloadTooLarge"])];
+
 export interface TypesResult {
+  /** Names the file declares twice, which the document must change. */
+  taken: string[];
   text: string;
   warnings: string[];
 }
@@ -105,6 +124,12 @@ export function emitTypes(doc: Doc): TypesResult {
     "",
     `export type Role = ${union(doc.roles)};`,
     `export type ClientName = ${union(Object.keys(doc.clients))};`,
+    "/** The clients a caller signs in through. The others are for callers without credentials. */",
+    `export type SignedInClient = ${union(
+      Object.entries<any>(doc.clients)
+        .filter(([, c]) => c.auth !== "none")
+        .map(([name]) => name),
+    )};`,
     `export type ActorKind = ${union([...new Set(Object.values<any>(doc.clients).map((c) => c.actor_kind))])};`,
     "export interface Actor {\n  /** The id of the caller's User row, or null for an anonymous caller. */\n  id: string | null;\n  role: Role | null;\n  kind: ActorKind;\n}",
     "/** The caller of a command that no client without sign-in can reach. */",
@@ -133,13 +158,24 @@ export function emitTypes(doc: Doc): TypesResult {
         fieldLines(def.fields, "write", () => false),
         "",
       )}`,
+      `/** A new ${entity}: the fields it must have, and the ones that get a default or null. */`,
+      `export interface ${entity}Values ${object(
+        fieldLines(def.fields, "write", (f) => !required(f)),
+        "",
+      )}`,
     );
   }
-  out.push(
-    `export interface Rows ${object(
-      Object.keys(doc.entities).map((e) => `${e}: ${e}Row;`),
+  const rowMap = (suffix: string) =>
+    object(
+      Object.keys(doc.entities).map((e) => `${e}: ${e}${suffix};`),
       "",
-    )}`,
+    );
+  out.push(
+    `export interface Rows ${rowMap("Row")}`,
+    `export interface Writes ${rowMap("Write")}`,
+    `export interface Values ${rowMap("Values")}`,
+    "/** The fields that the runtime sets. A test may give them to `t.seed`. */",
+    'export type SystemField = "id" | "created_at" | "updated_at" | "version" | "created_by_id";',
     "",
     "// --- Views ------------------------------------------------------------------",
     "",
@@ -159,19 +195,31 @@ export function emitTypes(doc: Doc): TypesResult {
         "",
       )}`,
     );
+    const needsParams = Object.values<Field>(view.params ?? {}).some(
+      (f) => !f.optional && f.default === undefined,
+    );
     views.push(
-      `${JSON.stringify(name)}: { params: ${type}Params; item: ${type}Item; sort: ${union(view.sort_by ?? [])}; count: ${Boolean(view.count)} };`,
+      `${JSON.stringify(name)}: { params: ${type}Params; needs_params: ${needsParams}; item: ${type}Item; sort: ${union(view.sort_by ?? [])}; count: ${Boolean(view.count)} };`,
     );
   }
   out.push(
     `export interface Views ${object(views, "")}`,
-    `export interface ViewRequest<V extends keyof Views> {
-  params?: Views[V]["params"];
+    `/** What a client sends to a view. \`params\` must be there when the view has one that is needed. */
+export type ViewRequest<V extends keyof Views> = (Views[V]["needs_params"] extends true
+  ? { params: Views[V]["params"] }
+  : { params?: Views[V]["params"] }) & {
+  /** Each field needs its \`dir\`. Only the fields the view offers can be used. */
   sort_by?: { field: Views[V]["sort"]; dir: "asc" | "desc" }[];
   limit?: number;
   cursor?: string;
+  /** Asks for \`page_info.total\`: the number of rows on all pages. */
   count?: Views[V]["count"] extends true ? boolean : false;
-}
+};
+/** The request of a view may be left out only when the view needs no param. */
+export type ViewArgs<V extends keyof Views> = Views[V]["needs_params"] extends true
+  ? [request: ViewRequest<V>]
+  : [request?: ViewRequest<V>];
+/** The answer of a view: the rows are in \`items\`. */
 export interface ViewPage<V extends keyof Views> {
   items: Views[V]["item"][];
   page_info: { has_more: boolean; next_cursor: string | null; total?: number };
@@ -221,11 +269,13 @@ export interface Compare<T> {
 }
 /** A value means "is equal to", and \`null\` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-interface Reads<R> {
+export interface Reads<R, Numbers extends keyof R = never> {
   get(id: string): R | null;
   /**
-   * The rows that match every given field. They come in the order of \`sort_by\` and then by id,
-   * and rows without a value come last. For the highest number: sort descending with limit 1.
+   * The rows that match every given field: all of them, unless \`limit\` is given. They come in
+   * the order of \`sort_by\` and then by id, and rows without a value come last. For the highest
+   * number: sort descending with limit 1. A date or a time is compared as the time it is,
+   * whatever zone it is written in.
    */
   find(
     match?: Match<R>,
@@ -233,12 +283,15 @@ interface Reads<R> {
   ): R[];
   /** How many rows match. */
   count(match?: Match<R>): number;
+  /** The total of a number field over the rows that match. Decimals are added exactly. */
+  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
   create(values: Pick<W, Required> & Partial<Pick<W, Optional>>): R;
 }
 interface Updates<R, W, Fields extends keyof W> {
+  /** A field that is left out, or is \`undefined\`, stays as it is. \`null\` empties it. */
   update(id: string, patch: Partial<Pick<W, Fields>>): R;
 }
 interface Deletes {
@@ -265,7 +318,7 @@ interface Deletes {
       const reads =
         declared || (command.reads ?? []).includes(entity) || command.target?.entity === entity;
       if (!reads) continue;
-      const parts = [`Reads<${entity}Row>`];
+      const parts = [`Reads<${entity}Row, ${numbers(doc, entity)}>`];
       if (declared?.create) {
         const fields = doc.entities[entity].fields as Record<string, Field>;
         const listed: string[] = declared.create;
@@ -301,7 +354,10 @@ interface Deletes {
     }
     if (errors.length) {
       context.push(
-        "/** Stops the command. Nothing is stored. */",
+        "/**",
+        "   * Stops the command: it throws, and nothing is stored. `detail` is the text the user reads.",
+        "   * Write `return ctx.fail(...)`, so that TypeScript knows that the code after it is not reached.",
+        "   */",
         `fail(code: ${union(errors)}, detail?: string): never;`,
       );
     }
@@ -336,7 +392,8 @@ interface Deletes {
   }
   out.push(
     `export interface Commands ${object(commands, "")}`,
-    `export interface CommandResult<C extends keyof Commands> {
+    `/** The answer of a command: its output is in \`data\`. */
+export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
   invalidates: (keyof Views)[];
@@ -366,10 +423,46 @@ interface Deletes {
       }),
       "",
     )}`,
+    "/** The stored rows of every entity, without policies, for reading. */",
+    `export interface StoredRows ${object(
+      Object.keys(doc.entities).map((e) => `${e}: Reads<${e}Row, ${numbers(doc, e)}>;`),
+      "",
+    )}`,
+    `/** The stored rows as the application itself uses them, outside a command: see \`system\` in gen/app.ts. */
+export type SystemRows = {
+  [E in keyof Rows]: StoredRows[E] & {
+    /** Fields that are left out get their default, otherwise null. */
+    create(values: Values[E]): Rows[E];
+    /** A field that is left out, or is \`undefined\`, stays as it is. \`null\` empties it. */
+    update(id: string, patch: Partial<Writes[E]>): Rows[E];
+    /** Rows that refer to this one follow their on_delete. */
+    delete(id: string): void;
+  };
+};`,
+    "/**",
+    " * Every code an answer can have when a request is refused: those of the standard, and the errors",
+    " * that the commands of this service declare. What each means is in",
+    " * node_modules/vard-format/spec/4-http.md.",
+    " */",
+    `export type ErrorCode =\n  | ${[...STANDARD_ERRORS, ...new Set(Object.values<any>(doc.commands).flatMap((c) => Object.keys(c.errors ?? {})))].map((c) => JSON.stringify(c)).join("\n  | ")};`,
     "export type ViewName = keyof Views;",
     "export type CommandName = keyof Commands;",
     "export type EntityName = keyof Rows;",
     "",
   );
-  return { text: out.join("\n"), warnings };
+  return { text: out.join("\n"), warnings, taken: namesTwice(out.join("\n")) };
+}
+
+/**
+ * The names that the file would declare twice. A valid document can give them: an enum called
+ * Role beside the roles of the service, or a view and a command that become the same name.
+ */
+function namesTwice(text: string): string[] {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const [, name] of text.matchAll(/^export (?:type|interface) (\w+)/gm)) {
+    if (seen.has(name!)) twice.add(name!);
+    seen.add(name!);
+  }
+  return [...twice];
 }

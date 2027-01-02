@@ -11,17 +11,25 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import type { Handlers, Ports } from "./types.ts";
+import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
-export type { AppOptions, Credentials, Request, Response } from "./runtime/app.ts";
+export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 
-export interface App extends RuntimeApp {
+export interface App extends Omit<RuntimeApp, "system"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
   /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
   fetch: Hono["fetch"];
+  /**
+   * Reads and writes stored rows as the application itself: without a caller, without policies
+   * and outside a command. It is for what no command can do, such as making the first user when
+   * the service is set up: `await app.system((tx) => tx.User.create({ ... }))`. Everything it
+   * writes is stored together, or not at all when the work throws. The work must not be async.
+   * Never give it something a request has sent without checking it first: nothing here does.
+   */
+  system<T>(work: (tx: SystemRows) => T): Promise<T>;
 }
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
@@ -34,9 +42,26 @@ export function openDatabase(path = ":memory:"): DatabaseSync {
   return db;
 }
 
-export type Authenticate = AppOptions["authenticate"];
+/** Who a request comes from: a client and a role of this service, and the id of a stored User. */
+export interface Credentials {
+  client: SignedInClient;
+  /** The id of the caller's `User` row. */
+  id: string;
+  role: Role;
+}
 
-export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports"> {
+/**
+ * Finds out who is calling. Return `null` when the request has no credentials, and throw
+ * `new Problem(401, "Unauthorized", "...")` when they are not valid. `read` gives the stored
+ * rows, without policies: `await read((tx) => tx.User.get(id))`.
+ */
+export type Authenticate = (
+  request: VardRequest,
+  read: <T>(work: (tx: StoredRows) => T) => Promise<T>,
+) => Credentials | null | Promise<Credentials | null>;
+
+export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate"> {
+  authenticate: Authenticate;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
   ports?: Ports;
@@ -201,6 +226,7 @@ export function createApp(options: Options): App {
     call,
     handle: core.handle,
     bodyLimit: core.bodyLimit,
+    system: core.system,
     runtime: core.runtime,
   };
 }

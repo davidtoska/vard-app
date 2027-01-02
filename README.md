@@ -15,16 +15,19 @@ The stack is chosen for you. That is the point: the one who needs an app, often 
 You need Node.js 22.18 or newer. Nothing else.
 
 ```sh
-mkdir my-app && cd my-app
-npm init -y
-npm install -D github:davidtoska/vard-app
-npx vard-app new         # the packages an app needs, and AGENTS.md: the guide of the app
-npm install
+npx github:davidtoska/vard-app init my-app   # a small app that runs, installed and generated
+cd my-app
+npm run check            # generated files up to date, types, tests
+npm run dev              # the server on port 3000, the screens on http://localhost:5173
 ```
+
+`init` makes the app in an empty folder. In a folder that already has a `package.json`, install vard-app and run `npx vard-app new`, then `npm install` and `npm run gen`: it adds what an app needs, and keeps what is there.
 
 The first install takes a minute or two: npm builds vard-app and two of its libraries from their sources.
 
-Then you write in four places, in this order, and run `npm run gen` after the first and the third:
+The app starts as a small one that is whole: notes that belong to the one who wrote them, with a service, handlers, tests and a screen. You change it into yours. `vard-app new --empty` starts without it.
+
+You write in four places, in this order, and run `npm run gen` after the first and the third:
 
 | | You write | In |
 |---|---|---|
@@ -33,22 +36,34 @@ Then you write in four places, in this order, and run `npm run gen` after the fi
 | 3 | The screens | `interface.vard-ui.ts` |
 | 4 | The look | `web/styles.css` |
 
-```sh
-npm run gen        # checks the service and the screens, and writes everything generated
-npm run check      # generated files up to date, types, tests
-npm run dev:api    # the server, on port 3000
-npm run dev:web    # the screens, on port 5173
-```
+Every command of an app is a script in its `package.json`:
 
-The eight steps behind this, what is written when, and where a change starts are in [the workflow](docs/workflow.md).
+| Command | What it does |
+|---|---|
+| `npm run gen` | Checks the service and the screens, and writes everything generated |
+| `npm run check` | Fails when a generated file is not up to date, and runs the types and the tests |
+| `npm test`, `npm run test:watch` | Only the tests, once or each time a file changes |
+| `npm run typecheck` | Only the types |
+| `npm run dev` | The server on port 3000 and the screens on port 5173, with a sign-in for development |
+| `npm run dev:api`, `npm run dev:web` | The two halves of `dev`, each alone |
+| `npm run build` | Builds the screens to `dist/web`, where the server serves them |
+| `npm start` | The server as it runs for real |
+| `npm run db:reset` | Removes the database for development |
+
+The eight steps behind this, what is written when, where each file of an app is, and where a change starts are in [the workflow](docs/workflow.md). What to do with rows that are stored when a service changes is in [changing a service that is in use](docs/changing-a-service.md).
 
 ## The command
 
 ```
-vard-app new [folder]     Starts an app in the folder: the packages it needs, and a guide.
+vard-app init [folder]    Makes a start app in an empty folder: the files of "new", then
+                          "npm install" and "gen". --no-install: only the files.
+vard-app new [folder]     Starts an app in the folder: a small app that runs, and a guide.
+                          --empty: only the packages and the guide.
 vard-app gen [folder]     Checks the service and the screens, and writes everything generated.
 vard-app check [folder]   Writes nothing, and fails if a generated file is not up to date.
-vard-app dev [folder]     Runs the server for development: a request says itself who it is from.
+vard-app dev [folder]     Runs the server and the screens for development: a request says
+                          itself who it is from. --api: only the server.
+vard-app reset [folder]   Removes the database for development, data/<service id>.db.
 ```
 
 ## What it builds on
@@ -73,7 +88,7 @@ Four libraries, installed from GitHub at a tag. An app gets the same tags as its
 | `src/handlers/<group>/<name>.ts` | once | A draft of each handler: `task.create` is in `src/handlers/task/create.ts` |
 | `test/<command>.test.ts` | with its handler | A first test of each new command, marked `todo` until you have made it right |
 | `src/auth.ts`, `src/main.ts`, `test/app.test.ts`, `package.json`, `tsconfig.json` | once | The Hono server around `gen/`. Left out with `--no-scaffold` |
-| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens. Left out with `--no-scaffold` |
+| `vite.config.ts`, `web/*` | once, with `--ui` | The Vite and React start files that show the screens, and `web/dev-sign-in.tsx`: the sign-in for development. Left out with `--no-scaffold` |
 
 Files outside `gen/` are never overwritten, and `gen/` is never edited by hand. `--check` writes nothing and fails when `gen/` is not up to date. A document that is not valid is never generated from.
 
@@ -99,7 +114,7 @@ export const handler: TaskCreateHandler = (ctx) => {
 | | |
 |---|---|
 | `ctx.input`, `ctx.target`, `ctx.actor`, `ctx.now` | Checked input, the row the command is about, the caller, and the time of the request |
-| `ctx.tx.<Entity>` | `get`, `find`, `count`, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
+| `ctx.tx.<Entity>` | `get`, `find`, `count`, `sum` of a number or a decimal field, and `create`, `update` and `delete` for what `writes` lists. Stored rows, without policies |
 | `ctx.emit`, `ctx.fail`, `ctx.ports` | Only the events, errors and ports the command declares |
 
 `find` takes values to match, and comparisons: `tx.Order.find({ customer_id, total: { gte: "100" } }, { sort_by: [{ field: "number", dir: "desc" }], limit: 1 })`. The comparisons are `gt`, `gte`, `lt`, `lte`, `ne` and `in`. A value that is `undefined` is an error, since leaving it out would match every row. `ctx.actor.id` is a `string` in a command that no client without sign-in can reach.
@@ -166,8 +181,8 @@ The six apps that were here until 1 January 2027 are in the history: `git show 6
 The tests do not cover everything, and neither does this generator:
 
 - **One request at a time.** A command and its transaction run alone, and views wait for it. That is correct, but slow when a handler waits for something outside.
-- **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table that exists. A database whose tables differ from the document is refused at startup, with a list of what differs.
-- **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development. The id it returns must be the id of a stored `User`: the first one is inserted when the service is set up, since no command can make it.
+- **No migrations.** `gen/schema.sql` creates tables that are missing. It never changes a table that exists. A database whose tables differ from the document is refused at startup, with a list of what differs. What to do then is in [changing a service that is in use](docs/changing-a-service.md).
+- **Signing in** is yours to write, in `src/auth.ts`. The draft only has a switch for development, which `npm run dev` turns on: the screens then let you choose who to be, among the users and the roles. The id it returns must be the id of a stored `User`: `src/main.ts` makes the first one with `vard.system`, since no command can.
 - **Events** are stored with the changes and given to `onEvent` afterwards, again after a restart only when another command runs.
 - **Ports** are passed through to the handler. Their input and output are not checked. A port is called inside the transaction, before the changes are stored: what it did outside is not undone if the command then fails.
 - **Only SQLite.** Decimals are compared and sorted by functions written in JavaScript, so an index cannot be used for them.
@@ -184,6 +199,7 @@ pnpm vard-app  # the command, from its sources: pnpm vard-app gen <folder>
 | Folder | Content |
 |---|---|
 | `src/` | The generator: `generate.ts`, `types.ts`, `meta.ts` and the `vard-app` command |
+| `template/` | The small app that `vard-app new` starts an app with |
 | `ui-react/` | The components of the screens, copied into an app as `gen/ui/lib` |
 | `runtime/` | The runtime that is copied into every app as `gen/runtime` |
 | `test/` | Tests of the generator and the runtime, the conformance apps, and the services in `test/fixtures` |

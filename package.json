@@ -21,6 +21,7 @@
     "dist",
     "runtime",
     "ui-react",
+    "template",
     "docs"
   ],
   "scripts": {

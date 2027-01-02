@@ -1,13 +1,18 @@
 // How each type of the service is filled in. See "Types" in chapter 3 of vard-ui/1.
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useAllRows, useOptions, useUi } from "./context.tsx";
 import {
   at,
   errorCode,
   errorText,
   type FieldMeta,
+  fill,
+  formatBytes,
   formatValue,
+  isLongText,
   isNothing,
+  lengthOf,
+  needsValue,
   type Options,
   toState,
   type Uploaded,
@@ -122,6 +127,7 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
   const ui = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const chosen = useRef<File | null>(null);
   const uploaded = state as Uploaded | null;
@@ -132,6 +138,16 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
 
   const send = async (file: File | null | undefined) => {
     if (!file || !upload || busy) return;
+    // A file above the limit of the input is never sent: the user hears it before the wait.
+    const most = field.file?.max_bytes;
+    if (most !== undefined && typeof file.size === "number" && file.size > most) {
+      chosen.current = null;
+      if (input.current) input.current.value = "";
+      setError(null);
+      setRefused(fill(ui.words.fileTooLarge, { n: formatBytes(most, ui.language) }));
+      return;
+    }
+    setRefused(null);
     chosen.current = file;
     setBusy(true);
     onBusy?.(true);
@@ -149,7 +165,9 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
   const remove = () => {
     chosen.current = null;
     if (input.current) input.current.value = "";
+    setRefused(null);
     onChange(null);
+    input.current?.focus();
   };
   return (
     <div className="vui-file">
@@ -160,7 +178,8 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
         accept={field.file?.accept.join(",")}
         disabled={disabled || busy}
         aria-describedby={rest.describedBy}
-        aria-invalid={rest.invalid || error !== null || undefined}
+        aria-invalid={rest.invalid || error !== null || refused !== null || undefined}
+        required={needsValue(field)}
         onChange={(e) => void send(e.target.files?.[0])}
       />
       {busy && (
@@ -171,9 +190,19 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
       {uploaded && (
         <span className="vui-uploaded">
           {uploaded.filename}
-          <button type="button" className={button("normal", true)} onClick={remove}>
+          <button
+            type="button"
+            className={button("normal", true)}
+            aria-label={`${ui.words.remove}: ${uploaded.filename}`}
+            onClick={remove}
+          >
             {ui.words.remove}
           </button>
+        </span>
+      )}
+      {refused !== null && (
+        <span className="vui-field-error" role="alert">
+          {refused}
         </span>
       )}
       {/* The file that was chosen is sent once more: the user does not have to find it again. */}
@@ -191,6 +220,22 @@ const KINDS: Record<string, { type: string; inputMode?: "numeric" | "decimal" }>
   timestamp: { type: "datetime-local" },
   email: { type: "email" },
 };
+
+/** What is typed as it is: nothing corrects it, and nothing makes its first letter a capital. */
+const AS_TYPED = { spellCheck: false, autoCapitalize: "none", autoCorrect: "off" } as const;
+
+/** A text of several lines. The field is as tall as its text, up to what the look allows. */
+function LongText(props: ComponentProps<"textarea">) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const element = area.current;
+    if (!element || typeof element.scrollHeight !== "number") return;
+    element.style.height = "auto";
+    const edges = element.offsetHeight - element.clientHeight;
+    element.style.height = `${element.scrollHeight + edges}px`;
+  }, [props.value]);
+  return <textarea ref={area} rows={3} {...props} />;
+}
 
 /** One value: a field that fits its type. */
 function One(props: InputProps & { found: Choices }) {
@@ -274,14 +319,50 @@ function One(props: InputProps & { found: Choices }) {
       />
     );
   }
-  return (
+  if (isLongText(field)) {
+    return (
+      <LongText
+        {...shared}
+        className="vui-long"
+        maxLength={field.constraints?.max_len}
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  const input = (
     <input
       {...shared}
       {...(KINDS[field.type] ?? { type: "text" })}
+      {...(field.type === "string" ? {} : AS_TYPED)}
       maxLength={field.constraints?.max_len}
+      minLength={field.constraints?.min_len}
       value={text}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+  // Not every browser has a way to empty a date. A date that may be empty gets one here. The
+  // frame around the field is there also when the button is not, so that the field is the same
+  // one before and after, and keeps the keyboard.
+  const dated = field.type === "date" || field.type === "timestamp";
+  if (!dated || !canBeEmpty) return input;
+  if (text === "" || disabled) return <span className="vui-clearable">{input}</span>;
+  return (
+    <span className="vui-clearable">
+      {input}
+      <button
+        type="button"
+        id={`${id}-clear`}
+        className={button("normal", true)}
+        aria-labelledby={`${id}-clear ${props.labelledBy ?? `${id}-label`}`}
+        onClick={() => {
+          onChange("");
+          focusField(id);
+        }}
+      >
+        {ui.words.clear}
+      </button>
+    </span>
   );
 }
 
@@ -301,6 +382,15 @@ function Many(props: InputProps & { found: Choices }) {
   const list: unknown[] = Array.isArray(state) ? state : [];
   const one = { ...field, array: false };
   const { keys, remove } = useKeys(list.length);
+  // The keyboard goes to the value that was added, and is not lost with one that was removed.
+  const add = useRef<HTMLButtonElement>(null);
+  const added = useRef(false);
+  const last = keys[keys.length - 1];
+  useEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    focusField(`${id}-${last}`);
+  }, [id, last]);
   const group = {
     id,
     className: "vui-many",
@@ -356,9 +446,11 @@ function Many(props: InputProps & { found: Choices }) {
             type="button"
             className={button("normal", true)}
             disabled={disabled}
+            aria-label={`${ui.words.remove}: ${index + 1}`}
             onClick={() => {
               remove(index);
               onChange(list.filter((_, i) => i !== index));
+              add.current?.focus();
             }}
           >
             {ui.words.remove}
@@ -368,8 +460,12 @@ function Many(props: InputProps & { found: Choices }) {
       <button
         type="button"
         className={button("normal", true)}
+        ref={add}
         disabled={disabled}
-        onClick={() => onChange([...list, toState(null, one)])}
+        onClick={() => {
+          added.current = true;
+          onChange([...list, toState(null, one)]);
+        }}
       >
         {ui.words.add}
       </button>
@@ -398,12 +494,27 @@ export interface FieldProps extends Omit<InputProps, "describedBy" | "labelledBy
   announce?: boolean;
 }
 
+/** How much of the limit of a text is used before the field says how much. */
+const NEAR_LIMIT = 0.8;
+
 /** An input with its label, its help and its errors, tied together for a screen reader. */
 export function Field({ label, help, errors = [], announce, ...input }: FieldProps) {
   const { id, field } = input;
-  const ids = [help ? `${id}-help` : "", errors.length ? `${id}-error` : ""].filter(Boolean);
+  const ui = useUi();
+  // A text with a limit says how much of it is used when the user is near it, and not before.
+  const most = field.constraints?.max_len;
+  const typed = !field.array && !input.options && !field.choice_set && most !== undefined;
+  const length = typed && typeof input.state === "string" ? lengthOf(input.state) : 0;
+  const counted = typed && length >= most * NEAR_LIMIT && ["string", "email"].includes(field.type);
+  const ids = [
+    help ? `${id}-help` : "",
+    counted ? `${id}-count` : "",
+    errors.length ? `${id}-error` : "",
+  ].filter(Boolean);
+  // A field that must be filled in is marked for the eye by the look, and for a screen reader by
+  // `aria-required` on its input.
   return (
-    <div className="vui-field">
+    <div className={needsValue(field) ? "vui-field vui-needed" : "vui-field"}>
       {field.array ? (
         <span id={`${id}-label`} className="vui-label">
           {label}
@@ -422,6 +533,11 @@ export function Field({ label, help, errors = [], announce, ...input }: FieldPro
       {help && (
         <span id={`${id}-help`} className="vui-muted">
           {help}
+        </span>
+      )}
+      {counted && (
+        <span id={`${id}-count`} className="vui-muted vui-count">
+          {fill(ui.words.typed, { n: length, total: most })}
         </span>
       )}
       {errors.length > 0 && (

@@ -176,7 +176,9 @@ export function useVardView<V extends ViewName>(
         const payload = cursor
           ? { ...(requestRef.current ?? {}), cursor }
           : (requestRef.current ?? {});
-        const page = await client.view(name, payload as ViewRequest<V>);
+        // The hook takes any request, so the check that a needed param is there is left to it.
+        const view = client.view as (name: V, body: ViewRequest<V>) => Promise<ViewPage<V>>;
+        const page = await view(name, payload as ViewRequest<V>);
         if (reqId !== reqIdRef.current) return null;
         setData((prev) =>
           append && prev
@@ -394,33 +396,149 @@ export function useVardUpload<C extends keyof FileInputs>(command: C, input: Fil
 `;
 
 /** The first web/App.tsx of an app with an interface: who is calling, and the generated screens. */
-export const UI_APP = `import { useMemo, useState } from "react";
+export const UI_APP = `import { useMemo } from "react";
 import { createClient } from "../gen/client.ts";
 import { App as Screens } from "../gen/ui/app.tsx";
+import { useDevSignIn } from "./dev-sign-in.tsx";
 
-// This file is yours. The screens are generated from vard-ui.json: change them there.
-// Replace the development sign-in below with your own before anyone else can reach the service.
+// This file is yours. The screens are generated from interface.vard-ui.ts: change them there, and
+// run "npm run gen".
+//
+// Who is calling is the sign-in for development, in web/dev-sign-in.tsx, which works only with
+// "npm run dev". Replace it with your own, here and in src/auth.ts, before anyone else can reach
+// the service: what the client sends with each request is in \`headers\`, and \`onSignIn\` is what
+// the screens call when the service answers that the user must sign in.
 export function App() {
-  const [actor, setActor] = useState(() => localStorage.getItem("vard-dev-actor") ?? "");
-  const client = useMemo(
-    () =>
-      createClient({
-        url: "/api",
-        headers: (): Record<string, string> =>
-          actor.trim() ? { "Vard-Dev-Actor": actor.trim() } : {},
-      }),
+  const dev = useDevSignIn();
+  const client = useMemo(() => createClient({ url: "/api", headers: dev.headers }), [dev.headers]);
+  return (
+    <>
+      {dev.bar}
+      <Screens key={dev.key} client={client} onSignIn={dev.signIn} />
+    </>
+  );
+}
+`;
+
+/** The first web/dev-sign-in.tsx: the one who develops chooses who to be, among the users. */
+export const UI_DEV_SIGN_IN = `import { useCallback, useEffect, useRef, useState } from "react";
+
+// FOR DEVELOPMENT ONLY. This file is yours: remove it when the app has its own sign-in.
+//
+// With "npm run dev" the server believes what a request says about who it is from, in the header
+// Vard-Dev-Actor, and answers at /dev/users with the users and the roles there are: see
+// src/auth.ts and src/main.ts. This shows them as a line at the top of the page, so that the
+// screens can be tried as each user and each role. Without "npm run dev" there is no such
+// address, nothing is shown, and no request says who it is from.
+
+type Actor = { client: string; id: string; role: string };
+type Choices = { client: string; roles: string[]; users: { id: string; name: string }[] };
+
+const KEY = "vard-dev-actor";
+
+function stored(): Actor | null {
+  try {
+    const actor = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return actor && typeof actor.id === "string" && typeof actor.role === "string" ? actor : null;
+  } catch {
+    return null;
+  }
+}
+
+export function useDevSignIn() {
+  const [actor, setActor] = useState<Actor | null>(stored);
+  const [choices, setChoices] = useState<Choices | null>(null);
+  const user = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    let left = false;
+    fetch("/dev/users")
+      .then((reply) => (reply.ok ? reply.json() : null))
+      .then((found: Choices | null) => {
+        if (left || !found || !Array.isArray(found.users) || !Array.isArray(found.roles)) return;
+        setChoices(found);
+        // The one who was signed in can be gone with the database. Then it is the first user.
+        setActor((now) => {
+          const known =
+            now && found.users.some((u) => u.id === now.id) && found.roles.includes(now.role);
+          if (known) return now;
+          const [first] = found.users;
+          const [role] = found.roles;
+          return first && role ? { client: found.client, id: first.id, role } : null;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      left = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (actor) localStorage.setItem(KEY, JSON.stringify(actor));
+    else localStorage.removeItem(KEY);
+  }, [actor]);
+
+  const headers = useCallback(
+    (): Record<string, string> => (actor ? { "Vard-Dev-Actor": JSON.stringify(actor) } : {}),
     [actor],
   );
-  const signIn = () => {
-    const answer = window.prompt(
-      'Vard-Dev-Actor (needs VARD_DEV_AUTH=1): {"client":"web","id":"<a User id>","role":"<a role>"}',
-      actor,
-    );
-    if (answer === null) return;
-    localStorage.setItem("vard-dev-actor", answer);
-    setActor(answer);
-  };
-  return <Screens key={actor} client={client} onSignIn={signIn} />;
+  const signIn = useCallback(() => {
+    if (user.current) user.current.focus();
+    else window.alert('Nobody is signed in. "npm run dev" has a sign-in for development.');
+  }, []);
+
+  const bar = choices ? (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "0.25rem 0.75rem",
+        alignItems: "center",
+        padding: "0.25rem 0.75rem",
+        font: "0.8125rem system-ui, sans-serif",
+        color: "#3d2f00",
+        background: "#ffe9a8",
+        borderBottom: "1px solid #d9b441",
+      }}
+    >
+      <strong>Development</strong>
+      <label>
+        Signed in as{" "}
+        <select
+          ref={user}
+          value={actor?.id ?? ""}
+          onChange={(event) => {
+            const id = event.target.value;
+            const role = actor?.role ?? choices.roles[0];
+            setActor(id && role ? { client: choices.client, id, role } : null);
+          }}
+        >
+          <option value="">nobody</option>
+          {choices.users.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {actor ? (
+        <label>
+          with the role{" "}
+          <select
+            value={actor.role}
+            onChange={(event) => setActor({ ...actor, role: event.target.value })}
+          >
+            {choices.roles.map((role) => (
+              <option key={role}>{role}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </div>
+  ) : null;
+
+  // A key that changes with the caller: the screens start again, with nothing of the one before.
+  return { headers, signIn, bar, key: actor ? \`\${actor.id} \${actor.role}\` : "" };
 }
 `;
 
@@ -432,6 +550,9 @@ body {
 }
 
 :root {
+  /* The screens follow the light or dark setting of the user. A colour given as one value is
+     used in both: give two with light-dark(#fff, #111), or say --vui-scheme: light; to have
+     only the light look. */
   /* --vui-primary: #1f5fbf; */
   /* --vui-radius: 8px; */
 }
@@ -441,22 +562,22 @@ body {
  * The start files of web/, written once with the first screens. They belong to the step that
  * writes the screens: without an interface an app has no web/ from the generator.
  */
-export function webScaffold(doc: Doc): Record<string, string> {
+export function webScaffold(doc: Doc, language = "en"): Record<string, string> {
   const name = doc.service.name as string;
   return {
     "vite.config.ts": `import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+// Where the server of "npm run dev" answers. It follows PORT, as src/main.ts does.
+const api = \`http://127.0.0.1:\${process.env.PORT ?? 3000}\`;
+
 export default defineConfig({
   root: fileURLToPath(new URL("./web", import.meta.url)),
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: {
-      "/api": "http://localhost:3000",
-      "/health": "http://localhost:3000",
-    },
+    proxy: { "/api": api, "/health": api, "/dev/users": api },
   },
   build: {
     outDir: fileURLToPath(new URL("./dist/web", import.meta.url)),
@@ -465,7 +586,7 @@ export default defineConfig({
 });
 `,
     "web/index.html": `<!doctype html>
-<html lang="en">
+<html lang="${language}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -490,6 +611,7 @@ createRoot(document.getElementById("root")!).render(
 );
 `,
     "web/App.tsx": UI_APP,
+    "web/dev-sign-in.tsx": UI_DEV_SIGN_IN,
     "web/styles.css": UI_STYLES,
   };
 }

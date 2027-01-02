@@ -14,6 +14,8 @@ export type FileDescription = Omit<FileInfo, "id">;
 
 export type Role = "member" | "caseworker";
 export type ClientName = "web" | "public" | "assistant";
+/** The clients a caller signs in through. The others are for callers without credentials. */
+export type SignedInClient = "web" | "assistant";
 export type ActorKind = "user" | "anonymous" | "agent";
 export interface Actor {
   /** The id of the caller's User row, or null for an anonymous caller. */
@@ -42,6 +44,10 @@ export interface UserRow {
 export interface UserWrite {
   name: string;
 }
+/** A new User: the fields it must have, and the ones that get a default or null. */
+export interface UserValues {
+  name: string;
+}
 export interface CaseRow {
   id: string;
   created_at: string;
@@ -68,6 +74,17 @@ export interface CaseWrite {
   category_id: string | null;
   owner_id: string | null;
 }
+/** A new Case: the fields it must have, and the ones that get a default or null. */
+export interface CaseValues {
+  title: string;
+  status?: CaseStatus;
+  resolution?: string | null;
+  priority?: number;
+  public?: boolean;
+  public_from?: string | null;
+  category_id?: string | null;
+  owner_id?: string | null;
+}
 export interface CasePhotoRow {
   id: string;
   created_at: string;
@@ -80,6 +97,12 @@ export interface CasePhotoRow {
 }
 /** What a handler can write to CasePhoto. */
 export interface CasePhotoWrite {
+  case_id: string;
+  caption: string;
+  image: string;
+}
+/** A new CasePhoto: the fields it must have, and the ones that get a default or null. */
+export interface CasePhotoValues {
   case_id: string;
   caption: string;
   image: string;
@@ -98,12 +121,31 @@ export interface CaseNoteWrite {
   case_id: string;
   text: string;
 }
+/** A new CaseNote: the fields it must have, and the ones that get a default or null. */
+export interface CaseNoteValues {
+  case_id: string;
+  text: string;
+}
 export interface Rows {
   User: UserRow;
   Case: CaseRow;
   CasePhoto: CasePhotoRow;
   CaseNote: CaseNoteRow;
 }
+export interface Writes {
+  User: UserWrite;
+  Case: CaseWrite;
+  CasePhoto: CasePhotoWrite;
+  CaseNote: CaseNoteWrite;
+}
+export interface Values {
+  User: UserValues;
+  Case: CaseValues;
+  CasePhoto: CasePhotoValues;
+  CaseNote: CaseNoteValues;
+}
+/** The fields that the runtime sets. A test may give them to `t.seed`. */
+export type SystemField = "id" | "created_at" | "updated_at" | "version" | "created_by_id";
 
 // --- Views ------------------------------------------------------------------
 
@@ -131,16 +173,25 @@ export type PhotoListItem = {
 };
 export interface PhotoListParams {}
 export interface Views {
-  "case.list": { params: CaseListParams; item: CaseListItem; sort: "priority" | "title"; count: false };
-  "photo.list": { params: PhotoListParams; item: PhotoListItem; sort: "caption"; count: false };
+  "case.list": { params: CaseListParams; needs_params: false; item: CaseListItem; sort: "priority" | "title"; count: false };
+  "photo.list": { params: PhotoListParams; needs_params: false; item: PhotoListItem; sort: "caption"; count: false };
 }
-export interface ViewRequest<V extends keyof Views> {
-  params?: Views[V]["params"];
+/** What a client sends to a view. `params` must be there when the view has one that is needed. */
+export type ViewRequest<V extends keyof Views> = (Views[V]["needs_params"] extends true
+  ? { params: Views[V]["params"] }
+  : { params?: Views[V]["params"] }) & {
+  /** Each field needs its `dir`. Only the fields the view offers can be used. */
   sort_by?: { field: Views[V]["sort"]; dir: "asc" | "desc" }[];
   limit?: number;
   cursor?: string;
+  /** Asks for `page_info.total`: the number of rows on all pages. */
   count?: Views[V]["count"] extends true ? boolean : false;
-}
+};
+/** The request of a view may be left out only when the view needs no param. */
+export type ViewArgs<V extends keyof Views> = Views[V]["needs_params"] extends true
+  ? [request: ViewRequest<V>]
+  : [request?: ViewRequest<V>];
+/** The answer of a view: the rows are in `items`. */
 export interface ViewPage<V extends keyof Views> {
   items: Views[V]["item"][];
   page_info: { has_more: boolean; next_cursor: string | null; total?: number };
@@ -171,11 +222,13 @@ export interface Compare<T> {
 }
 /** A value means "is equal to", and `null` "has no value". */
 export type Match<R> = { [K in keyof R]?: R[K] | Compare<NonNullable<R[K]>> };
-interface Reads<R> {
+export interface Reads<R, Numbers extends keyof R = never> {
   get(id: string): R | null;
   /**
-   * The rows that match every given field. They come in the order of `sort_by` and then by id,
-   * and rows without a value come last. For the highest number: sort descending with limit 1.
+   * The rows that match every given field: all of them, unless `limit` is given. They come in
+   * the order of `sort_by` and then by id, and rows without a value come last. For the highest
+   * number: sort descending with limit 1. A date or a time is compared as the time it is,
+   * whatever zone it is written in.
    */
   find(
     match?: Match<R>,
@@ -183,12 +236,15 @@ interface Reads<R> {
   ): R[];
   /** How many rows match. */
   count(match?: Match<R>): number;
+  /** The total of a number field over the rows that match. Decimals are added exactly. */
+  sum<F extends Numbers>(field: F, match?: Match<R>): NonNullable<R[F]>;
 }
 interface Creates<R, W, Required extends keyof W, Optional extends keyof W> {
   /** Fields that are left out get their default, otherwise null. */
   create(values: Pick<W, Required> & Partial<Pick<W, Optional>>): R;
 }
 interface Updates<R, W, Fields extends keyof W> {
+  /** A field that is left out, or is `undefined`, stays as it is. `null` empties it. */
   update(id: string, patch: Partial<Pick<W, Fields>>): R;
 }
 interface Deletes {
@@ -217,7 +273,7 @@ export interface CaseReportContext {
   target: null;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
+    Case: Reads<CaseRow, "version" | "priority"> & Creates<CaseRow, CaseWrite, "title", "category_id" | "owner_id">;
   };
   /** Stored with the changes, and delivered after them. */
   emit<E extends "CaseReported">(event: E, payload: Events[E]): void;
@@ -250,8 +306,8 @@ export interface CaseAddPhotoContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow>;
-    CasePhoto: Reads<CasePhotoRow> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
+    Case: Reads<CaseRow, "version" | "priority">;
+    CasePhoto: Reads<CasePhotoRow, "version"> & Creates<CasePhotoRow, CasePhotoWrite, "case_id" | "caption" | "image", never>;
   };
 }
 export type CaseAddPhotoHandler = (
@@ -280,7 +336,7 @@ export interface CaseCloseContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
+    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "status" | "resolution">;
   };
 }
 export type CaseCloseHandler = (
@@ -307,8 +363,8 @@ export interface CaseAddNoteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow>;
-    CaseNote: Reads<CaseNoteRow> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
+    Case: Reads<CaseRow, "version" | "priority">;
+    CaseNote: Reads<CaseNoteRow, "version"> & Creates<CaseNoteRow, CaseNoteWrite, "case_id" | "text", never>;
   };
 }
 export type CaseAddNoteHandler = (
@@ -333,7 +389,7 @@ export interface CaseDeleteContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow> & Deletes;
+    Case: Reads<CaseRow, "version" | "priority"> & Deletes;
   };
 }
 export type CaseDeleteHandler = (
@@ -359,7 +415,7 @@ export interface CaseFlagContext {
   target: CaseRow;
   /** The stored rows, without policies. Only what the command declares is here. */
   tx: {
-    Case: Reads<CaseRow> & Updates<CaseRow, CaseWrite, "priority">;
+    Case: Reads<CaseRow, "version" | "priority"> & Updates<CaseRow, CaseWrite, "priority">;
   };
 }
 export type CaseFlagHandler = (
@@ -374,6 +430,7 @@ export interface Commands {
   "case.delete": { body: CaseDeleteBody; output: CaseDeleteOutput; errors: never };
   "case.flag": { body: CaseFlagBody; output: CaseFlagOutput; errors: never };
 }
+/** The answer of a command: its output is in `data`. */
 export interface CommandResult<C extends keyof Commands> {
   data: Commands[C]["output"];
   /** The views whose result may have changed. */
@@ -422,6 +479,55 @@ export interface FileInputs {
 export interface FileFields {
   "CasePhoto": "image";
 }
+/** The stored rows of every entity, without policies, for reading. */
+export interface StoredRows {
+  User: Reads<UserRow, "version">;
+  Case: Reads<CaseRow, "version" | "priority">;
+  CasePhoto: Reads<CasePhotoRow, "version">;
+  CaseNote: Reads<CaseNoteRow, "version">;
+}
+/** The stored rows as the application itself uses them, outside a command: see `system` in gen/app.ts. */
+export type SystemRows = {
+  [E in keyof Rows]: StoredRows[E] & {
+    /** Fields that are left out get their default, otherwise null. */
+    create(values: Values[E]): Rows[E];
+    /** A field that is left out, or is `undefined`, stays as it is. `null` empties it. */
+    update(id: string, patch: Partial<Writes[E]>): Rows[E];
+    /** Rows that refer to this one follow their on_delete. */
+    delete(id: string): void;
+  };
+};
+/**
+ * Every code an answer can have when a request is refused: those of the standard, and the errors
+ * that the commands of this service declare. What each means is in
+ * node_modules/vard-format/spec/4-http.md.
+ */
+export type ErrorCode =
+  | "BadRequest"
+  | "ClientNotAllowed"
+  | "ConstraintViolation"
+  | "FileTooLarge"
+  | "Forbidden"
+  | "IdempotencyConflict"
+  | "IdempotencyKeyReused"
+  | "InternalError"
+  | "InvalidCursor"
+  | "InvalidFile"
+  | "InvalidIdempotencyKey"
+  | "InvalidOption"
+  | "InvariantViolation"
+  | "MethodNotAllowed"
+  | "MissingIdempotencyKey"
+  | "NotFound"
+  | "OptionArchived"
+  | "ReferenceViolation"
+  | "Unauthorized"
+  | "UniqueConflict"
+  | "UnknownOperation"
+  | "UnsupportedMediaType"
+  | "ValidationError"
+  | "VersionConflict"
+  | "PayloadTooLarge";
 export type ViewName = keyof Views;
 export type CommandName = keyof Commands;
 export type EntityName = keyof Rows;

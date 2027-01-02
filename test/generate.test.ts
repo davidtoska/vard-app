@@ -14,8 +14,24 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadApp } from "vard-format/conformance/runner.js";
-import { handlersWithoutCommand, main, outOfDate, withStart, writeApp } from "../src/cli.ts";
-import { generate, handlerPath, InvalidDocument, startFiles, testPath } from "../src/generate.ts";
+import {
+  handlerNotes,
+  handlersWithoutCommand,
+  main,
+  outOfDate,
+  testsWithoutCommand,
+  withStart,
+  writeApp,
+} from "../src/cli.ts";
+import { sample } from "../src/drafts.ts";
+import {
+  generate,
+  handlerPath,
+  InvalidDocument,
+  NamesTaken,
+  startFiles,
+  testPath,
+} from "../src/generate.ts";
 import { createTestApp, ok } from "./fixtures/tasks/gen/testing.ts";
 
 const staff = loadApp("staff", "app");
@@ -145,6 +161,35 @@ test("gen/meta.ts holds names and types, and no rule", () => {
   }
 });
 
+test("a handler that no longer fits its command is told, and one that does is not", () => {
+  const out = mkdtempSync(join(tmpdir(), "vard-app-"));
+  try {
+    writeApp(out, generate(taskhub, { scaffold: true }));
+    // A finished handler uses what its command declares: nothing to say.
+    const path = join(out, "src/handlers/task/create.ts");
+    const written = readFileSync(path, "utf8").replace(/^ {2}\/\/ (.*ctx\.fail.*)$/gm, "  $1");
+    writeFileSync(path, written);
+    const quietNow = handlerNotes(out, taskhub).filter((n) => n.includes("task.create"));
+    const changed = structuredClone(taskhub);
+    changed.commands["task.create"].errors = {
+      ...changed.commands["task.create"].errors,
+      StockLocked: 409,
+    };
+    assert.deepEqual(quietNow, []);
+    const notes = handlerNotes(out, changed).filter((n) => n.includes("task.create"));
+    assert.equal(notes.length, 2, notes.join("\n"));
+    assert.match(notes[0]!, /create\.ts: the list at its top is of task\.create as it was\./);
+    assert.match(notes[0]!, /fails with .*StockLocked/);
+    assert.match(notes[1]!, /task\.create declares the error StockLocked, and .* never uses it\./);
+
+    assert.deepEqual(testsWithoutCommand(out, Object.keys(taskhub.commands)), []);
+    const fewer = Object.keys(taskhub.commands).filter((c) => c !== "task.create");
+    assert.deepEqual(testsWithoutCommand(out, fewer), ["test/task.create.test.ts"]);
+  } finally {
+    rmSync(out, { recursive: true });
+  }
+});
+
 test("a handler that no command uses is found, and other files are left alone", () => {
   const out = mkdtempSync(join(tmpdir(), "vard-app-"));
   try {
@@ -192,7 +237,10 @@ test("a handler draft emits what it has the values for, and leaves the rest as l
   // Every field of TaskCreated is the new row or the input: the line is written.
   const create = files.once[handlerPath("task.create")]!;
   assert.match(create, /\n {2}ctx\.emit\("TaskCreated", \{\n {4}task_id: taskRow\.id,\n/);
-  assert.match(create, /\n {2}\/\/ if \(\.\.\.\) ctx\.fail\("AssigneeNotFound", "\.\.\."\);\n/);
+  assert.match(
+    create,
+    /\n {2}\/\/ if \(\.\.\.\) return ctx\.fail\("AssigneeNotFound", "The text the user reads\."\);\n/,
+  );
   assert.match(create, /\n {2}return \{\n {4}task_id: taskRow\.id,\n/);
   // Nothing says who archived the task, so the event is not emitted by a guess.
   const archive = files.once[handlerPath("task.archive")]!;
@@ -203,6 +251,37 @@ test("a handler draft emits what it has the values for, and leaves the rest as l
   assert.match(archive, /\n {2}\/\/ {3}archived_by_id: \.\.\.,\n/);
   assert.equal(/\n {2}ctx\.emit/.test(archive), false);
   assert.match(archive, /is not written yet/);
+});
+
+test("a made-up value fits the pattern and the lengths of its field, and is another one each time", () => {
+  const text = (constraints: object, nth = 1) =>
+    JSON.parse(sample({}, { type: "string", constraints }, nth));
+  assert.equal(text({ pattern: "[A-Z0-9-]+", min_len: 2, max_len: 20 }), "AA");
+  assert.equal(text({ pattern: "[A-Z]{2}-[0-9]{3}" }), "AA-000");
+  assert.equal(text({ pattern: "(draft|done)_[0-9]+" }), "draft_0");
+  assert.equal(text({ min_len: 6 }), "textxx");
+  assert.equal(text({}, 2), "text2");
+  // A pattern that is not read gives the plain text; the test it lands in is marked todo.
+  assert.equal(text({ pattern: "[^a-z]+" }), "text");
+  assert.equal(sample({}, { type: "email" }, 2), '"someone2@example.com"');
+});
+
+test("a valid service whose names become one name in the generated types is refused, and says which", () => {
+  const doc = structuredClone(taskhub);
+  doc.types ??= {};
+  doc.types.Role = { values: ["a", "b"] };
+  assert.throws(
+    () => generate(doc),
+    (err: Error) => {
+      assert.ok(err instanceof NamesTaken);
+      assert.match(err.message, /Role: gen\/types\.ts would have two types of this name\./);
+      assert.match(
+        err.message,
+        /Give the enum Role another name in the service, such as "UserRole"/,
+      );
+      return true;
+    },
+  );
 });
 
 test("a first test is written with a new handler, and is not missed later", () => {
@@ -258,70 +337,156 @@ test("the drafts of a new app compile, and its first tests do not fail the run",
   }
 });
 
-test("vard-app new starts an app, and gen takes it from a service to screens in the order of the steps", () => {
+test("vard-app new starts an app, and gen takes it from a service to screens in the order of the steps", async () => {
   // Inside the repository, so that the app finds the packages it imports.
   const out = mkdtempSync(join(root, "test/.new-app-"));
   const fixture = (file: string) => readFileSync(join(root, "test/fixtures/tasks", file), "utf8");
-  const quiet = (run: () => number) => {
+  const quiet = async (run: () => number | Promise<number>) => {
     const { log, error } = console;
     console.log = console.error = () => {};
     try {
-      return run();
+      return await run();
     } finally {
       Object.assign(console, { log, error });
     }
   };
   try {
-    assert.equal(
-      quiet(() => main(["new", out])),
-      0,
-    );
+    assert.equal(await quiet(() => main(["new", out, "--empty"])), 0);
     for (const file of ["package.json", "tsconfig.json", "AGENTS.md", ".gitignore"]) {
       assert.ok(existsSync(join(out, file)), file);
     }
+    assert.equal(existsSync(join(out, "service.vard.ts")), false);
     // Nothing is generated before there is a service, and the answer says what to write.
-    assert.equal(
-      quiet(() => main(["gen", out])),
-      2,
-    );
+    assert.equal(await quiet(() => main(["gen", out])), 2);
 
     // Steps 1 to 3: the service, and then the server around it. Nothing of the browser yet.
     writeFileSync(join(out, "service.vard.ts"), fixture("service.vard.ts"));
-    assert.equal(
-      quiet(() => main(["gen", out])),
-      0,
-    );
+    assert.equal(await quiet(() => main(["gen", out])), 0);
     assert.ok(existsSync(join(out, "gen/app.ts")));
     assert.ok(existsSync(join(out, "service.ts")));
     assert.equal(existsSync(join(out, "web")), false);
-    assert.equal(
-      quiet(() => main(["check", out])),
-      0,
-    );
+    assert.equal(await quiet(() => main(["check", out])), 0);
 
     // Steps 5 to 7: the screens, and web/ with them.
     writeFileSync(join(out, "interface.vard-ui.ts"), fixture("interface.vard-ui.ts"));
-    assert.equal(
-      quiet(() => main(["check", out])),
-      1,
-    );
-    assert.equal(
-      quiet(() => main(["gen", out])),
-      0,
-    );
+    assert.equal(await quiet(() => main(["check", out])), 1);
+    assert.equal(await quiet(() => main(["gen", out])), 0);
     assert.match(readFileSync(join(out, "web/App.tsx"), "utf8"), /gen\/ui\/app\.tsx/);
-    assert.equal(
-      quiet(() => main(["check", out])),
-      0,
+    assert.equal(await quiet(() => main(["check", out])), 0);
+
+    // A later round from step 1: the view loses a field that a screen shows. The screens do not
+    // build, and the service is generated all the same, so that step 4 can go on.
+    const service = fixture("service.vard.ts");
+    const fields = 'fields: ["id", "version", "title", "status", "due_on", "cost"]';
+    assert.ok(service.includes(fields));
+    writeFileSync(
+      join(out, "service.vard.ts"),
+      service.replace(fields, 'fields: ["id", "version", "status", "due_on", "cost"]'),
     );
+    const screensBefore = readFileSync(join(out, "vard-ui.json"), "utf8");
+    assert.equal(await quiet(() => main(["gen", out])), 1);
+    assert.equal(
+      readFileSync(join(out, "gen/vard.json"), "utf8"),
+      readFileSync(join(out, "vard.json"), "utf8"),
+    );
+    assert.doesNotMatch(
+      readFileSync(join(out, "gen/types.ts"), "utf8"),
+      /TaskListItem = \{[^}]*title/,
+    );
+    assert.equal(readFileSync(join(out, "vard-ui.json"), "utf8"), screensBefore);
+    assert.ok(existsSync(join(out, "gen/ui/app.tsx")));
+    assert.equal(await quiet(() => main(["check", out])), 1);
+    writeFileSync(join(out, "service.vard.ts"), service);
+    assert.equal(await quiet(() => main(["gen", out])), 0);
+    assert.equal(await quiet(() => main(["check", out])), 0);
 
     // The start files are never written again.
-    assert.equal(
-      quiet(() => main(["new", out])),
-      2,
-    );
+    assert.equal(await quiet(() => main(["new", out])), 2);
   } finally {
     // On Windows a file that was just written can still be held for a moment.
+    rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("vard-app new starts a small app that is whole: generated, typed and tested, with nothing left to do", async () => {
+  // Inside the repository, so that the app finds the packages it imports.
+  const out = mkdtempSync(join(root, "test/.new-app-My Shop "));
+  const { log, error } = console;
+  console.log = console.error = () => {};
+  try {
+    assert.equal(await main(["new", out]), 0);
+    const service = readFileSync(join(out, "service.vard.ts"), "utf8");
+    // The service has the name of its folder, as an id and as a name people read.
+    assert.match(
+      service,
+      /service: \{ id: "new_app_my_shop_\w+", name: "New app My Shop \w+", version: "0\.1\.0" \}/,
+    );
+    assert.equal(await main(["gen", out]), 0);
+    assert.equal(await main(["check", out]), 0);
+
+    const tsc = spawnSync(
+      process.execPath,
+      [join(root, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", out],
+      { encoding: "utf8" },
+    );
+    assert.equal(tsc.status, 0, tsc.stdout);
+    const tests = readdirSync(join(out, "test")).map((file) => join(out, "test", file));
+    const run = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...tests],
+      { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+    );
+    assert.equal(run.status, 0, run.stdout);
+    // The handlers came with the app, so no draft of a test was written, and none is todo.
+    assert.match(run.stdout, /^# todo 0$/m);
+    assert.match(run.stdout, /^# fail 0$/m);
+    assert.deepEqual(readdirSync(join(out, "test")).sort(), ["app.test.ts", "note.test.ts"]);
+
+    // Every command of an app is a script, and each names something that is there.
+    const scripts = JSON.parse(readFileSync(join(out, "package.json"), "utf8")).scripts;
+    assert.deepEqual(Object.keys(scripts), [
+      "gen",
+      "check",
+      "test",
+      "test:watch",
+      "typecheck",
+      "dev",
+      "dev:api",
+      "dev:web",
+      "build",
+      "start",
+      "db:reset",
+    ]);
+    const guide = readFileSync(join(out, "AGENTS.md"), "utf8");
+    for (const name of Object.keys(scripts)) {
+      const said = name === "test" || name === "start" ? `npm ${name}` : `npm run ${name}`;
+      assert.ok(guide.includes(`\`${said}\``), `AGENTS.md does not say ${said}`);
+    }
+    for (const said of guide.matchAll(/`npm run ([\w:]+)`/g)) {
+      assert.ok(said[1]! in scripts, `AGENTS.md says npm run ${said[1]}, which is no script`);
+    }
+
+    // init makes the same app in an empty folder, and never writes into one that has files.
+    assert.equal(await main(["init", out, "--no-install"]), 2);
+    const empty = join(out, "test", ".init");
+    assert.equal(await main(["init", empty, "--no-install"]), 0);
+    assert.equal(
+      readFileSync(join(empty, "test/note.test.ts"), "utf8"),
+      readFileSync(join(out, "test/note.test.ts"), "utf8"),
+    );
+    assert.ok(JSON.parse(readFileSync(join(empty, "package.json"), "utf8")).scripts.dev);
+    rmSync(empty, { recursive: true });
+
+    // The database for development is removed by its command, and only that file.
+    mkdirSync(join(out, "data"));
+    const id = JSON.parse(readFileSync(join(out, "vard.json"), "utf8")).service.id;
+    writeFileSync(join(out, "data", `${id}.db`), "");
+    writeFileSync(join(out, "data", "other.db"), "");
+    assert.equal(await main(["reset", out]), 0);
+    assert.deepEqual(readdirSync(join(out, "data")), ["other.db"]);
+    assert.equal(await main(["reset", out]), 0);
+  } finally {
+    Object.assign(console, { log, error });
     rmSync(out, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });
@@ -338,7 +503,7 @@ test("a package.json that is there keeps what it has, and gets what an app needs
   assert.deepEqual([after.name, after.version, after.type], ["my-app", "3.0.0", "module"]);
   assert.equal(after.scripts.gen, "vard-app gen");
   assert.equal(after.scripts.start, "node server.js");
-  assert.match(after.scripts.test, /^node --test/);
+  assert.match(after.scripts.test, /^node --disable-warning=ExperimentalWarning --test/);
   assert.equal(after.devDependencies["vard-app"], "github:davidtoska/vard-app");
   assert.equal(after.devDependencies.typescript, "^6.0.0");
   assert.ok(after.devDependencies["vard-spec"]);

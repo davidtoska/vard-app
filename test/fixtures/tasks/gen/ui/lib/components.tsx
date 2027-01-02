@@ -7,8 +7,10 @@ import {
   type FormEvent,
   isValidElement,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -33,11 +35,14 @@ import {
   blocked,
   broughtLabel,
   commandBody,
+  confirmKey,
   errorCode,
   type FieldMeta,
   type Filter,
   type First,
+  type Format,
   fieldErrors,
+  fill,
   filterField,
   filterFirst,
   firstOf,
@@ -46,11 +51,15 @@ import {
   isNothing,
   listRequest,
   type Mistake,
+  mistakeText,
+  nextSort,
   offered,
   optionLabel,
   type Row,
   readableName,
   relationMeta,
+  type Sort,
+  sortState,
   type Text as TextValue,
   tabKey,
   type ViewMeta,
@@ -73,6 +82,29 @@ export { Failure } from "./inputs.tsx";
 
 /** Inside a row there is little room: a form is folded until the user asks for it. */
 const InRow = createContext(false);
+
+/**
+ * What a row of a table is called. Every row has the same buttons, so the name of a button in a
+ * row says which row it is for.
+ */
+const RowName = createContext("");
+
+/** The name of a button or a link for a screen reader: its text, and the row it belongs to. */
+const inRow = (label: string, row: string) => (row ? `${label}: ${row}` : undefined);
+
+/** The level of the next heading. A title inside a group with a title is one level below it. */
+const Level = createContext(2);
+
+function Heading({ id, children }: { id?: string; children: ReactNode }) {
+  const Tag = `h${Math.min(useContext(Level), 6)}` as "h2";
+  return <Tag id={id}>{children}</Tag>;
+}
+
+/** What is inside something with a title: its headings are one level down. */
+function Below({ titled, children }: { titled: boolean; children: ReactNode }) {
+  const level = useContext(Level);
+  return <Level.Provider value={titled ? level + 1 : level}>{children}</Level.Provider>;
+}
 
 // --- The application ----------------------------------------------------------------------------
 
@@ -98,7 +130,11 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
     main.current?.focus();
   }, [place]);
   return (
-    <div className="vui-app">
+    <div className="vui-app" lang={ui.language}>
+      {/* The first stop of the keyboard: past the menu, which is the same on every screen. */}
+      <button type="button" className="vui-skip" onClick={() => main.current?.focus()}>
+        {ui.words.skip}
+      </button>
       <header className="vui-header">
         <a className="vui-name" href={address({ screen: ui.ui.start })}>
           {ui.ui.name}
@@ -131,7 +167,7 @@ function Shell({ screens }: Pick<ProviderProps, "screens">) {
         )}
       </header>
       {/* A new address is a new screen: nothing the user typed follows along. */}
-      <main className="vui-main" key={place} ref={main} tabIndex={-1} lang={ui.language}>
+      <main className="vui-main" key={place} ref={main} tabIndex={-1}>
         {Component && <Component params={ui.here.params ?? {}} />}
       </main>
     </div>
@@ -161,13 +197,38 @@ export function Screen({ title, children }: { title: TextValue; children: ReactN
   );
 }
 
-/** That a view is waiting, said so that a screen reader reads it too. */
-function Waiting() {
+/**
+ * That a view is waiting, said so that a screen reader reads it too. With `quiet` it is only for
+ * a screen reader: the eye is shown that the view waits in a way that moves nothing on the screen.
+ */
+function Waiting({ quiet }: { quiet?: boolean }) {
   const ui = useUi();
   return (
-    <p className="vui-muted vui-waiting" role="status">
+    <p className={quiet ? "vui-hidden" : "vui-muted vui-waiting"} role="status">
       {ui.words.waiting}
     </p>
+  );
+}
+
+/** Where rows will be: it takes about the room they will take, so that the screen does not jump. */
+function Skeleton({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="vui-skeleton" aria-hidden="true">
+      {Array.from({ length: lines }, (_, index) => (
+        <span key={index} />
+      ))}
+    </div>
+  );
+}
+
+/** A value that is not there. A dash for the eye, and words for a screen reader. */
+function NoValue() {
+  const ui = useUi();
+  return (
+    <span className="vui-none">
+      <span aria-hidden="true">{ui.words.none}</span>
+      <span className="vui-hidden">{ui.words.noValue}</span>
+    </span>
   );
 }
 
@@ -234,7 +295,8 @@ function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path
   const ui = useUi();
   const found = viewField(meta, path);
   const value = at(row, path);
-  if (isNothing(value)) return null;
+  // An empty cell looks like a mistake of the screen. Nothing is shown as a dash.
+  if (isNothing(value)) return <NoValue />;
   if (found?.field.type === "file" && !found.field.array) {
     return <FileValue row={row} path={path} entity={found.entity} />;
   }
@@ -262,67 +324,152 @@ interface TableProps {
   busy?: boolean;
   /** The id of the text that names the table. */
   labelledBy?: string;
+  /** The order the rows were asked for in. */
+  sort?: readonly Sort[];
+  /** The fields the user may order the rows by. */
+  sortable?: readonly string[];
+  onSort?(field: string): void;
+  /** The rows, for the one that moves the keyboard to a row. */
+  body?: RefObject<HTMLTableSectionElement | null>;
+}
+
+/**
+ * The parts of a table, said once more. As cards, and on a narrow screen, the look gives the
+ * parts another `display`, and some browsers then forget that they are a table. A role that is
+ * written out is kept.
+ */
+const PART = {
+  table: { role: "table" },
+  group: { role: "rowgroup" },
+  row: { role: "row" },
+  head: { role: "columnheader" },
+  cell: { role: "cell" },
+} as const;
+
+const SORT_MARK = { ascending: "↑", descending: "↓", none: "↕" } as const;
+
+/** What a row is called: its first value that is a text of its own, and not a file or an option. */
+function nameOf(meta: ViewMeta | undefined, row: Row, columns: Shown[], ui: Format): string {
+  for (const column of columns) {
+    const value = at(row, column.field);
+    const field = viewField(meta, column.field)?.field;
+    if (isNothing(value) || field?.type === "file" || field?.choice_set) continue;
+    return formatValue(value, field, ui);
+  }
+  return "";
 }
 
 /** Rows as a table: a column for each field, and the label of the column with each value. */
 function Table(props: TableProps) {
   const ui = useUi();
-  const { meta, columns, layout = "table", density = "normal" } = props;
+  const { meta, columns, layout = "table", density = "normal", sortable = [] } = props;
   const label = (column: Shown) => (column.label ? ui.t(column.label) : readableName(column.field));
+  // A click anywhere in a row opens it. The keyboard has the link in the row, and a click on a
+  // button, a link or a field of the row is not a click on the row.
+  const follow = (event: MouseEvent, to: Go) => {
+    const target = event.target as Element;
+    if (target.closest?.("a, button, input, select, textarea, summary, label, dialog, form")) {
+      return;
+    }
+    // The user is marking text, not opening the row.
+    if (window.getSelection?.()?.toString()) return;
+    ui.go(to);
+  };
   return (
-    <table
-      className={`vui-table vui-${layout} vui-${density}`}
-      aria-busy={props.busy || undefined}
-      aria-labelledby={props.labelledBy}
-    >
-      <thead>
-        <tr>
-          {columns.map((column, place) => (
-            <th key={`${place} ${column.field}`} scope="col">
-              {label(column)}
-            </th>
-          ))}
-          {props.rowActions && (
-            <th scope="col">
-              <span className="vui-hidden">{ui.words.actions}</span>
-            </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {props.rows.map((row, index) => {
-          const to = props.open?.(row);
-          return (
-            <tr key={rowKey(row, index)}>
-              {columns.map((column, place) => {
-                const value = <Value meta={meta} row={row} path={column.field} />;
-                // The text of the first column opens the row. A row without one, or with a file
-                // there, is opened by a link of its own: every row can be opened.
-                const opens = place === 0 && offered(to);
-                const plain =
-                  !isNothing(at(row, column.field)) &&
-                  viewField(meta, column.field)?.field.type !== "file";
-                return (
-                  <td key={`${place} ${column.field}`} data-label={label(column)}>
-                    {opens && plain ? <a href={address(to)}>{value}</a> : value}
-                    {opens && !plain && (
-                      <a className="vui-open" href={address(to)}>
-                        {ui.words.open}
-                      </a>
-                    )}
+    // A wide table moves sideways inside its own frame, and the page stays where it is.
+    <div className="vui-scroll">
+      <table
+        {...PART.table}
+        className={`vui-table vui-${layout} vui-${density}`}
+        aria-busy={props.busy || undefined}
+        aria-labelledby={props.labelledBy}
+      >
+        <thead {...PART.group}>
+          <tr {...PART.row}>
+            {columns.map((column, place) => {
+              const can = sortable.includes(column.field) && props.onSort !== undefined;
+              const state = sortState(props.sort, column.field);
+              return (
+                <th
+                  {...PART.head}
+                  key={`${place} ${column.field}`}
+                  scope="col"
+                  aria-sort={can ? state : undefined}
+                >
+                  {can ? (
+                    <button
+                      type="button"
+                      className="vui-sort"
+                      onClick={() => props.onSort!(column.field)}
+                    >
+                      {label(column)}
+                      <span className="vui-sort-mark" aria-hidden="true">
+                        {SORT_MARK[state]}
+                      </span>
+                    </button>
+                  ) : (
+                    label(column)
+                  )}
+                </th>
+              );
+            })}
+            {props.rowActions && (
+              <th {...PART.head} scope="col">
+                <span className="vui-hidden">{ui.words.actions}</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody {...PART.group} ref={props.body}>
+          {props.rows.map((row, index) => {
+            const to = props.open?.(row);
+            const name = nameOf(meta, row, columns, ui);
+            return (
+              <tr
+                {...PART.row}
+                key={rowKey(row, index)}
+                className={offered(to) ? "vui-opens" : undefined}
+                tabIndex={-1}
+                onClick={offered(to) ? (event) => follow(event, to) : undefined}
+              >
+                {columns.map((column, place) => {
+                  const value = <Value meta={meta} row={row} path={column.field} />;
+                  // The text of the first column opens the row. A row without one, or with a file
+                  // there, is opened by a link of its own: every row can be opened.
+                  const opens = place === 0 && offered(to);
+                  const plain =
+                    !isNothing(at(row, column.field)) &&
+                    viewField(meta, column.field)?.field.type !== "file";
+                  return (
+                    <td {...PART.cell} key={`${place} ${column.field}`} data-label={label(column)}>
+                      {opens && plain ? <a href={address(to)}>{value}</a> : value}
+                      {opens && !plain && (
+                        <a
+                          className="vui-open"
+                          href={address(to)}
+                          aria-label={inRow(ui.words.open, name)}
+                        >
+                          {ui.words.open}
+                        </a>
+                      )}
+                    </td>
+                  );
+                })}
+                {props.rowActions && (
+                  <td {...PART.cell} className="vui-row-actions">
+                    <div className="vui-actions">
+                      <InRow.Provider value={true}>
+                        <RowName.Provider value={name}>{props.rowActions(row)}</RowName.Provider>
+                      </InRow.Provider>
+                    </div>
                   </td>
-                );
-              })}
-              {props.rowActions && (
-                <td className="vui-actions">
-                  <InRow.Provider value={true}>{props.rowActions(row)}</InRow.Provider>
-                </td>
-              )}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -371,14 +518,39 @@ export function List(props: ListProps) {
     Object.fromEntries(Object.entries(first).map(([param, from]) => [param, from.state])),
   );
   const applied = useLater(states, 250);
-  const asked = { params: props.params, filters, sort: props.sort };
+  // The user may order the rows by a column the view can be ordered by. The order of the document
+  // comes after it, and is the whole order again when the user lets go of the column.
+  const [chosen, setChosen] = useState<Sort | null>(null);
+  const sort = useMemo(
+    () =>
+      chosen ? [chosen, ...(props.sort ?? []).filter((s) => s.field !== chosen.field)] : props.sort,
+    [chosen, JSON.stringify(props.sort)],
+  );
+  const asked = { params: props.params, filters, sort };
   const { request, errors } = listRequest(meta, asked, applied, first);
   // What the user typed is not a value, or a param the view needs is empty: the view is not asked.
   const stopped = Object.keys(errors).length > 0;
   const rows = useRows(props.view, request, stopped);
 
+  // After "Show more" the keyboard, and a screen reader, go on at the first of the new rows.
+  const body = useRef<HTMLTableSectionElement>(null);
+  const from = useRef<number | null>(null);
+  const count = rows.rows.length;
+  useEffect(() => {
+    const start = from.current;
+    if (start === null || count <= start) return;
+    from.current = null;
+    (body.current?.childNodes[start] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  }, [count]);
+  const more = () => {
+    from.current = count;
+    rows.more();
+  };
+  const number = (n: number) => new Intl.NumberFormat(ui.language).format(n);
+  const waiting = rows.state === "waiting" || rows.asking;
+
   return (
-    <div className="vui-list">
+    <div className="vui-list" aria-busy={(!stopped && waiting) || undefined}>
       {filters.length > 0 && (
         <div className="vui-filters">
           {filters.map((filter) => {
@@ -392,7 +564,9 @@ export function List(props: ListProps) {
                 state={states[filter.param]}
                 onChange={(state) => setStates((now) => ({ ...now, [filter.param]: state }))}
                 options={filter.options}
-                errors={error ? [ui.words[error]] : []}
+                errors={
+                  error ? [mistakeText(error, ui, filterField(meta, filter.param).field)] : []
+                }
                 announce
               />
             );
@@ -401,10 +575,11 @@ export function List(props: ListProps) {
       )}
       {!stopped && (
         <>
-          {(rows.state === "waiting" || rows.asking) && <Waiting />}
+          {waiting && <Waiting quiet />}
+          {rows.state === "waiting" && <Skeleton />}
           {rows.state === "error" && <Failure error={rows.error} retry={rows.retry} />}
           {rows.state === "empty" && (
-            <p className="vui-muted">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>
+            <p className="vui-empty">{props.empty ? ui.t(props.empty) : ui.words.noRows}</p>
           )}
           {rows.state === "rows" && (
             <Table
@@ -416,20 +591,34 @@ export function List(props: ListProps) {
               open={props.open}
               rowActions={props.rowActions}
               busy={rows.asking}
+              sort={sort}
+              sortable={meta?.sort_by}
+              onSort={(field) => setChosen((now) => nextSort(now, field))}
+              body={body}
             />
           )}
           {/* The rows that are shown stay when the next page could not be read. */}
           {rows.moreError !== null && <Failure error={rows.moreError} retry={rows.more} />}
-          {rows.hasMore && rows.moreError === null && (
-            <button
-              type="button"
-              className={button()}
-              disabled={rows.loadingMore || rows.asking}
-              aria-busy={rows.loadingMore || undefined}
-              onClick={rows.more}
-            >
-              {ui.words.more}
-            </button>
+          {/* Where the user is: how many rows are shown, of how many when the view says so. */}
+          {rows.state === "rows" && (rows.hasMore || rows.total !== null) && (
+            <div className="vui-paging">
+              <span className="vui-muted" aria-live="polite">
+                {rows.total === null
+                  ? fill(ui.words.showing, { n: number(count) })
+                  : fill(ui.words.showingOf, { n: number(count), total: number(rows.total) })}
+              </span>
+              {rows.hasMore && rows.moreError === null && (
+                <button
+                  type="button"
+                  className={button()}
+                  disabled={rows.loadingMore || rows.asking}
+                  aria-busy={rows.loadingMore || undefined}
+                  onClick={more}
+                >
+                  {ui.words.more}
+                </button>
+              )}
+            </div>
           )}
         </>
       )}
@@ -471,10 +660,10 @@ function RelatedRows({
   const found = at(row, table.relation);
   const rows = Array.isArray(found) ? (found as Row[]) : [];
   return (
-    <section className="vui-related">
-      {table.title && <h3 id={id}>{ui.t(table.title)}</h3>}
+    <section className="vui-related" aria-labelledby={table.title ? id : undefined}>
+      {table.title && <Heading id={id}>{ui.t(table.title)}</Heading>}
       {rows.length === 0 ? (
-        <p className="vui-muted">{table.empty ? ui.t(table.empty) : ui.words.noRows}</p>
+        <p className="vui-empty">{table.empty ? ui.t(table.empty) : ui.words.noRows}</p>
       ) : (
         <Table
           meta={relationMeta(view, table.relation)}
@@ -493,19 +682,26 @@ export function Detail(props: DetailProps) {
   const meta = Object.hasOwn(ui.meta.views, props.view) ? ui.meta.views[props.view] : undefined;
   const rows = useRows(props.view, { params: props.params ?? {}, limit: 1 });
   const row = rows.rows[0];
-  if (rows.state === "waiting") return <Waiting />;
+  if (rows.state === "waiting") {
+    return (
+      <div className="vui-detail" aria-busy="true">
+        <Waiting quiet />
+        <Skeleton lines={Math.min(props.fields.length, 4)} />
+      </div>
+    );
+  }
   if (rows.state === "error") return <Failure error={rows.error} retry={rows.retry} />;
   if (!row) {
     return (
-      <>
-        {rows.asking && <Waiting />}
-        <p className="vui-muted">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>
-      </>
+      <div className="vui-detail" aria-busy={rows.asking || undefined}>
+        {rows.asking && <Waiting quiet />}
+        <p className="vui-empty">{props.missing ? ui.t(props.missing) : ui.words.missing}</p>
+      </div>
     );
   }
   return (
     <div className="vui-detail" aria-busy={rows.asking || undefined}>
-      {rows.asking && <Waiting />}
+      {rows.asking && <Waiting quiet />}
       <dl>
         {props.fields.map((shown, place) => (
           <div key={`${place} ${shown.field}`}>
@@ -541,13 +737,15 @@ interface ConfirmProps {
 
 /**
  * The question of an action or a form with `confirm`. The keyboard is moved into it, to the answer
- * that changes nothing, and back to where it was when the user has answered. Escape answers no.
+ * that changes nothing, and back to where it was when the user has answered. Escape answers no,
+ * and Tab stays among the answers: also in a browser that cannot show a dialog above the page.
  */
 function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
   const ui = useUi();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const no = useRef<HTMLButtonElement>(null);
+  const buttons = (): HTMLElement[] => Array.from(dialog.current?.querySelectorAll("button") ?? []);
   useEffect(() => {
     const element = dialog.current;
     const before = document.activeElement;
@@ -569,22 +767,48 @@ function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
       aria-modal="true"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-text`}
+      data-emphasis={emphasis}
       onCancel={(event) => {
         event.preventDefault();
         onNo();
       }}
+      // A click beside the question, on what is behind it, answers no.
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onNo();
+      }}
+      onKeyDown={(event) => {
+        const all = buttons();
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        const to = confirmKey(event.key, event.shiftKey, at, all.length);
+        if (to === null) return;
+        event.preventDefault();
+        if (to === "no") onNo();
+        else all[to]?.focus();
+      }}
     >
-      <h2 id={`${id}-title`}>{title}</h2>
-      <p id={`${id}-text`}>{text}</p>
-      <div className="vui-actions">
-        <button ref={no} type="button" className={button("normal")} onClick={onNo}>
-          {ui.words.cancel}
-        </button>
-        <button type="button" className={button(emphasis ?? "primary")} onClick={onYes}>
-          {ui.words.confirm}
-        </button>
+      <div className="vui-confirm-body">
+        <h2 id={`${id}-title`}>{title}</h2>
+        <p id={`${id}-text`}>{text}</p>
+        <div className="vui-actions">
+          <button ref={no} type="button" className={button("normal")} onClick={onNo}>
+            {ui.words.cancel}
+          </button>
+          <button type="button" className={button(emphasis ?? "primary")} onClick={onYes}>
+            {ui.words.confirm}
+          </button>
+        </div>
       </div>
     </dialog>
+  );
+}
+
+/** Why a button cannot be used: a value it needs is missing. Said to a screen reader too. */
+function Stuck({ id }: { id: string }) {
+  const ui = useUi();
+  return (
+    <span id={id} className="vui-muted vui-stuck">
+      {ui.words.cannot}
+    </span>
   );
 }
 
@@ -646,15 +870,26 @@ export function Form(props: FormProps) {
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
   const [checked, setChecked] = useState(0);
+  const summary = useRef<HTMLElement>(null);
+  const label = props.submit ? ui.t(props.submit) : ui.words.submit;
+  const name = props.title ? ui.t(props.title) : label;
+  const row = useContext(RowName);
   // After a command that went well, the form is shown again with its first values. Until the user
   // types, they follow the row: a form that stays after a save shows what was saved, and not what
   // the row held before it.
   const [touched, setTouched] = useState(false);
-  const running = useCommand(props.command, props.after, () => {
-    setTouched(false);
-    setFilled(start());
-    setOpen(false);
-  });
+  const running = useCommand(
+    props.command,
+    props.after,
+    () => {
+      setTouched(false);
+      setFilled(start());
+      setOpen(false);
+      // The form folds, and the keyboard was inside it: it goes to the button that opens it.
+      if (folded) summary.current?.focus();
+    },
+    `${ui.words.done}: ${name}`,
+  );
   const firsts = JSON.stringify(props.fields.map((field) => firstOf(fieldOf(field.input), field)));
   useEffect(() => {
     if (!touched) setFilled(start());
@@ -664,12 +899,12 @@ export function Form(props: FormProps) {
   const invalid = code === "ValidationError" ? fieldErrors(running.error) : [];
   const shownInputs = new Set(props.fields.map((f) => f.input));
   const others = invalid.filter((e) => !shownInputs.has(e.field));
-  const label = props.submit ? ui.t(props.submit) : ui.words.submit;
   const messagesOf = (input: string) => {
     const messages = invalid.filter((e) => e.field === input).map((e) => String(e.message));
     const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
-    return mistake ? [...messages, ui.words[mistake]] : messages;
+    return mistake ? [...messages, mistakeText(mistake, ui, fieldOf(input))] : messages;
   };
+  const stuck = blocked(inputs, props.values);
 
   // The keyboard is moved to the first field with an error: after a check here, and after the
   // answer of the service.
@@ -697,8 +932,15 @@ export function Form(props: FormProps) {
 
   const form = (
     <>
-      <form className="vui-form" onSubmit={submit} noValidate aria-busy={running.busy || undefined}>
-        {props.title && !folded && <h2>{ui.t(props.title)}</h2>}
+      <form
+        className="vui-form"
+        onSubmit={submit}
+        noValidate
+        aria-busy={running.busy || undefined}
+        aria-labelledby={props.title && !folded ? `${id}-title` : undefined}
+        aria-label={folded ? (inRow(name, row) ?? name) : undefined}
+      >
+        {props.title && !folded && <Heading id={`${id}-title`}>{ui.t(props.title)}</Heading>}
         {props.fields.map((field) => (
           <Field
             key={field.input}
@@ -726,14 +968,17 @@ export function Form(props: FormProps) {
         <button
           type="submit"
           className={button(props.emphasis)}
-          disabled={running.busy || uploading > 0 || blocked(inputs, props.values)}
+          disabled={running.busy || uploading > 0 || stuck}
+          aria-busy={running.busy || undefined}
+          aria-describedby={stuck ? `${id}-stuck` : undefined}
         >
           {label}
         </button>
+        {stuck && <Stuck id={`${id}-stuck`} />}
       </form>
       {asking && props.confirm && (
         <Confirm
-          title={props.title ? ui.t(props.title) : label}
+          title={name}
           text={ui.t(props.confirm)}
           emphasis={props.emphasis}
           onNo={() => setAsking(null)}
@@ -756,8 +1001,8 @@ export function Form(props: FormProps) {
         if (event.currentTarget.open) setSeen(true);
       }}
     >
-      <summary className={button(props.emphasis, true)}>
-        {props.title ? ui.t(props.title) : label}
+      <summary ref={summary} className={button(props.emphasis, true)} aria-label={inRow(name, row)}>
+        {name}
       </summary>
       {(seen || open) && form}
     </details>
@@ -779,30 +1024,42 @@ export interface ActionProps {
 
 export function Action(props: ActionProps) {
   const ui = useUi();
+  const id = useId();
   const folded = useContext(InRow);
+  const row = useContext(RowName);
   const known = Object.hasOwn(ui.meta.commands, props.command);
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
   const [asking, setAsking] = useState(false);
-  const running = useCommand(props.command, props.after);
+  const label = ui.t(props.label);
+  const running = useCommand(props.command, props.after, undefined, `${ui.words.done}: ${label}`);
   const run = () => {
     setAsking(false);
     void running.send(commandBody(inputs, props.values).body);
   };
+  const stuck = blocked(inputs, props.values);
   return (
     <span className="vui-action">
       <button
         type="button"
         className={button(props.emphasis, folded)}
-        disabled={running.busy || blocked(inputs, props.values)}
+        disabled={running.busy || stuck}
         aria-busy={running.busy || undefined}
+        aria-label={inRow(label, row)}
+        aria-describedby={stuck ? `${id}-stuck` : undefined}
+        title={stuck ? ui.words.cannot : undefined}
         onClick={() => (props.confirm ? setAsking(true) : run())}
       >
         <Icon name={props.icon} />
-        {ui.t(props.label)}
+        {label}
       </button>
+      {stuck && (
+        <span id={`${id}-stuck`} className="vui-hidden">
+          {ui.words.cannot}
+        </span>
+      )}
       {asking && props.confirm && (
         <Confirm
-          title={ui.t(props.label)}
+          title={label}
           text={ui.t(props.confirm)}
           emphasis={props.emphasis}
           onYes={run}
@@ -824,10 +1081,13 @@ export interface GroupProps {
 
 export function Group({ title, layout = "stack", children }: GroupProps) {
   const ui = useUi();
+  const id = useId();
   return (
-    <section className={`vui-group vui-${layout}`}>
-      {title && <h2>{ui.t(title)}</h2>}
-      <div className="vui-children">{children}</div>
+    <section className={`vui-group vui-${layout}`} aria-labelledby={title ? id : undefined}>
+      {title && <Heading id={id}>{ui.t(title)}</Heading>}
+      <div className="vui-children">
+        <Below titled={title !== undefined}>{children}</Below>
+      </div>
     </section>
   );
 }
@@ -862,8 +1122,8 @@ export function Tabs({ title, children }: { title?: TextValue; children: ReactNo
     document.getElementById(`${id}-tab-${to}`)?.focus();
   };
   return (
-    <section className="vui-group">
-      {title && <h2 id={`${id}-title`}>{ui.t(title)}</h2>}
+    <section className="vui-group" aria-labelledby={title ? `${id}-title` : undefined}>
+      {title && <Heading id={`${id}-title`}>{ui.t(title)}</Heading>}
       <div className="vui-tabs" role="tablist" aria-labelledby={title ? `${id}-title` : undefined}>
         {tabs.map((tab, index) => (
           <button
@@ -881,17 +1141,20 @@ export function Tabs({ title, children }: { title?: TextValue; children: ReactNo
           </button>
         ))}
       </div>
-      {tabs.map((tab, index) => (
-        <div
-          key={tab.key}
-          role="tabpanel"
-          id={`${id}-panel-${index}`}
-          aria-labelledby={`${id}-tab-${index}`}
-          hidden={index !== open}
-        >
-          {seen.includes(index) && tab}
-        </div>
-      ))}
+      <Below titled={title !== undefined}>
+        {tabs.map((tab, index) => (
+          <div
+            key={tab.key}
+            role="tabpanel"
+            id={`${id}-panel-${index}`}
+            aria-labelledby={`${id}-tab-${index}`}
+            hidden={index !== open}
+          >
+            {/* The name of a tab is the title of what is in it. */}
+            {seen.includes(index) && <Below titled>{tab}</Below>}
+          </div>
+        ))}
+      </Below>
     </section>
   );
 }
@@ -920,9 +1183,10 @@ export interface LinkProps {
 /** A way to another screen. A way with a `null` for a param is not offered. */
 export function Link({ label, icon, to }: LinkProps) {
   const ui = useUi();
+  const row = useContext(RowName);
   if (!offered(to)) return null;
   return (
-    <a className="vui-link" href={address(to)}>
+    <a className="vui-link" href={address(to)} aria-label={inRow(ui.t(label), row)}>
       <Icon name={icon} />
       {ui.t(label)}
     </a>

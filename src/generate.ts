@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { validate } from "vard-format";
 import { schemaSql } from "../runtime/schema.ts";
-import { handlerDraft, handlerPath, testDraft, testPath } from "./drafts.ts";
+import { handlerDraft, handlerPath, sample, testDraft, testPath } from "./drafts.ts";
 import { metaFile } from "./meta.ts";
 import { REACT_RUNTIME, webScaffold } from "./react.ts";
 import { LIBRARIES, PACKAGE, ROOT } from "./self.ts";
@@ -32,6 +32,8 @@ export interface Generated {
    */
   alongside: Record<string, { of: string; text: string }>;
   warnings: string[];
+  /** The warnings that are the generator's own. The rest are those of the two validators. */
+  own: string[];
 }
 
 export class InvalidDocument extends Error {
@@ -41,6 +43,20 @@ export class InvalidDocument extends Error {
       `The document is not valid vard/1:\n${errors.map((e) => `  ${e.code} ${e.path}: ${e.message}`).join("\n")}`,
     );
     this.errors = errors;
+  }
+}
+
+/** A document that is valid, with names that become the same name in gen/types.ts. */
+export class NamesTaken extends Error {
+  constructor(doc: Doc, names: string[]) {
+    const lines = names.map((name) => {
+      const enumOfName = doc.types?.[name] ? `the enum ${name}` : null;
+      const what = enumOfName ?? `"${name}"`;
+      return `  ${name}: gen/types.ts would have two types of this name. Give ${what} another name in the service${name === "Role" ? ', such as "UserRole": Role is the roles of the service' : ""}.`;
+    });
+    super(
+      `The service is valid, and cannot be generated from: two of its names become the same name in the generated types.\n${lines.join("\n")}`,
+    );
   }
 }
 
@@ -54,6 +70,7 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
   const checked = validate(doc);
   if (!checked.valid) throw new InvalidDocument(checked.errors);
   const types = emitTypes(doc);
+  if (types.taken.length) throw new NamesTaken(doc, types.taken);
   const commands = Object.keys(doc.commands);
 
   const gen: Record<string, string> = {
@@ -79,15 +96,24 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
 
   const once: Record<string, string> = {};
   for (const command of commands) once[handlerPath(command)] = handlerDraft(doc, command);
-  if (options.scaffold) Object.assign(once, scaffold(doc));
   const alongside: Generated["alongside"] = {};
+  if (options.scaffold) {
+    // The first test comes with the server, and is the app's own from then on: when it is
+    // removed or merged with others, it does not come back.
+    const { [APP_TEST]: appTest, ...start } = scaffold(doc);
+    Object.assign(once, start);
+    alongside[APP_TEST] = { of: "src/main.ts", text: appTest! };
+  }
   if (options.scaffold) {
     for (const command of commands) {
       alongside[testPath(command)] = { of: handlerPath(command), text: testDraft(doc, command) };
     }
   }
   // web/ comes with the screens, and shows them. Nothing before the screens writes there.
-  if (options.scaffold && screens) Object.assign(once, webScaffold(doc));
+  if (options.scaffold && screens) {
+    const languages = (options.ui as { languages?: unknown[] }).languages ?? [];
+    Object.assign(once, webScaffold(doc, typeof languages[0] === "string" ? languages[0] : "en"));
+  }
   return {
     gen,
     once,
@@ -96,7 +122,9 @@ export function generate(doc: Doc, options: GenerateOptions = {}): Generated {
       ...checked.warnings.map((w) => `${w.code} ${w.path}: ${w.message}`),
       ...types.warnings,
       ...(screens?.warnings ?? []),
+      ...(screens?.own ?? []),
     ],
+    own: [...types.warnings, ...(screens?.own ?? [])],
   };
 }
 
@@ -130,17 +158,25 @@ import {
   type Request as VardRequest,
   type Response as VardResponse,
 } from "./runtime/app.ts";
-import type { Handlers, Ports } from "./types.ts";
+import type { Handlers, Ports, Role, SignedInClient, StoredRows, SystemRows } from "./types.ts";
 
-export type { AppOptions, Credentials, Request, Response } from "./runtime/app.ts";
+export type { AppOptions, Request, Response } from "./runtime/app.ts";
 export { Problem } from "./runtime/app.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 
-export interface App extends RuntimeApp {
+export interface App extends Omit<RuntimeApp, "system"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
   /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
   fetch: Hono["fetch"];
+  /**
+   * Reads and writes stored rows as the application itself: without a caller, without policies
+   * and outside a command. It is for what no command can do, such as making the first user when
+   * the service is set up: \`await app.system((tx) => tx.User.create({ ... }))\`. Everything it
+   * writes is stored together, or not at all when the work throws. The work must not be async.
+   * Never give it something a request has sent without checking it first: nothing here does.
+   */
+  system<T>(work: (tx: SystemRows) => T): Promise<T>;
 }
 
 export const doc = JSON.parse(readFileSync(new URL("./vard.json", import.meta.url), "utf8"));
@@ -153,9 +189,26 @@ export function openDatabase(path = ":memory:"): DatabaseSync {
   return db;
 }
 
-export type Authenticate = AppOptions["authenticate"];
+/** Who a request comes from: a client and a role of this service, and the id of a stored User. */
+export interface Credentials {
+  client: SignedInClient;
+  /** The id of the caller's \`User\` row. */
+  id: string;
+  role: Role;
+}
 
-export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports"> {
+/**
+ * Finds out who is calling. Return \`null\` when the request has no credentials, and throw
+ * \`new Problem(401, "Unauthorized", "...")\` when they are not valid. \`read\` gives the stored
+ * rows, without policies: \`await read((tx) => tx.User.get(id))\`.
+ */
+export type Authenticate = (
+  request: VardRequest,
+  read: <T>(work: (tx: StoredRows) => T) => Promise<T>,
+) => Credentials | null | Promise<Credentials | null>;
+
+export interface Options extends Omit<AppOptions, "doc" | "handlers" | "ports" | "authenticate"> {
+  authenticate: Authenticate;
   /** Replaces handlers, for tests. */
   handlers?: Partial<Handlers>;
   ports?: Ports;
@@ -320,6 +373,7 @@ export function createApp(options: Options): App {
     call,
     handle: core.handle,
     bodyLimit: core.bodyLimit,
+    system: core.system,
     runtime: core.runtime,
   };
 }
@@ -327,7 +381,7 @@ export function createApp(options: Options): App {
 
 const TESTING = `${HEADER}import assert from "node:assert/strict";
 import type { Options } from "./app.ts";
-import { createApp, openDatabase } from "./app.ts";
+import { createApp, doc, openDatabase } from "./app.ts";
 import { insertRow } from "./runtime/runtime.ts";
 import { uuidv7 } from "./runtime/util.ts";
 import type {
@@ -338,36 +392,62 @@ import type {
   ClientName,
   CommandResult,
   Commands,
+  ErrorCode,
   FileFields,
   FileInputs,
+  Ports,
   Role,
   Rows,
+  SignedInClient,
+  SystemField,
   UploadedFile,
+  Values,
+  ViewArgs,
   ViewPage,
-  ViewRequest,
   Views,
 } from "./types.ts";
 
+/** A caller who is signed in: the id of a stored User, a role, and a client that signs in. */
 export interface TestActor {
   id: string;
   role: Role;
-  client: ClientName;
+  client: SignedInClient;
 }
 
-/** The answer to a failed request. See chapter 4 of the standard for the codes. */
+/**
+ * The answer to a failed request. \`code\` is what a test compares: \`ErrorCode\` in gen/types.ts
+ * lists them, and node_modules/vard-format/spec/4-http.md says what each means. The most common:
+ * ValidationError (422, with \`errors\` for each field), Forbidden (403: a policy says no),
+ * NotFound (404: no such row, or one the caller cannot see), Unauthorized (401),
+ * VersionConflict (409), UniqueConflict (409), ReferenceViolation (422), InvariantViolation (422).
+ */
 export interface Failure {
   ok: false;
   status: number;
-  code: string;
+  code: ErrorCode;
   detail: string;
   errors?: { field: string; message: string }[];
+  /** The headers of the answer, with their names in lower case. */
+  headers: Record<string, string>;
   /** What the log says about an InternalError. The answer to the caller never has it. */
   cause?: string;
 }
-export type Result<T> = ({ ok: true; status: number } & T) | Failure;
+/**
+ * An answer. When it went well, a view has its rows in \`items\` and \`page_info\`, and a command
+ * its output in \`data\`. \`headers\` has for example \`idempotent-replayed\`.
+ */
+export type Result<T> =
+  | ({ ok: true; status: number; headers: Record<string, string> } & T)
+  | Failure;
+
+/** What a row is seeded with: the fields it must have, and any other, system fields too. */
+export type Seed<E extends keyof Rows> = Values[E] &
+  Partial<Pick<Rows[E], Extract<keyof Rows[E], SystemField>>>;
 
 /** Fails the test unless the request went well, and gives the answer. */
-export function ok<T>(reply: Result<T>): { ok: true; status: number } & T {
+export function ok<T>(
+  reply: Result<T>,
+): { ok: true; status: number; headers: Record<string, string> } & T {
   if (!reply.ok) {
     const fields = (reply.errors ?? []).map((e) => \` \${e.field}: \${e.message}\`).join("");
     const cause = reply.cause ? \`\\nThe log says: \${reply.cause}\` : "";
@@ -378,21 +458,50 @@ export function ok<T>(reply: Result<T>): { ok: true; status: number } & T {
   return reply;
 }
 
-/** Fails the test unless the request was refused with this code, and gives the failure. */
-export function failed<T>(reply: Result<T>, code: string): Failure {
+/**
+ * Fails the test unless the request was refused with this code, and gives the failure. Test the
+ * code, and not only that the request failed: a wrong role that the service does not have is
+ * Unauthorized, and says nothing about the access rule.
+ */
+export function failed<T>(reply: Result<T>, code: ErrorCode): Failure {
   if (reply.ok) assert.fail(\`Expected \${code}, but the request went well.\`);
   assert.equal(reply.code, code, reply.detail);
   return reply;
 }
 
-export interface TestOptions extends Partial<Omit<Options, "db" | "authenticate" | "conformance">> {}
+export interface TestOptions
+  extends Partial<Omit<Options, "db" | "authenticate" | "conformance" | "ports">> {
+  /**
+   * The ports the test needs. One that is left out throws when a handler calls it, and says so.
+   */
+  ports?: { [P in keyof Ports]?: Partial<Ports[P]> };
+}
 
 /**
  * The whole application on a database in memory, for tests. Requests go through Hono and everything
  * a real request does, except the network: who is calling is given with \`as\`.
+ *
+ * - \`now\`: the clock, as a function that gives a time with a zone: \`() => "2027-03-01T09:00:00.000Z"\`.
+ * - \`ports\`: what a handler calls outside the service: \`{ Mail: { send(input) { ... } } }\`.
+ * - \`handlers\`: a handler to use instead of the one in src/handlers: \`{ "task.create": (ctx) => ... }\`.
+ * - \`onEvent\`: gets each event after its command: \`(event) => { event.name; event.payload }\`.
+ * - \`log\`: gets what the application reports: \`(entry) => { entry.event; entry.reason }\`.
  */
 export function createTestApp(options: TestOptions = {}) {
   const db = openDatabase();
+  // A port the test did not give is still there, and says what is missing when it is called.
+  const ports: Record<string, Record<string, unknown>> = {};
+  for (const [port, def] of Object.entries<{ methods: object }>(doc.ports ?? {})) {
+    const given = (options.ports as Record<string, Record<string, unknown>> | undefined)?.[port];
+    ports[port] = { ...given };
+    for (const method of Object.keys(def.methods)) {
+      ports[port][method] ??= () => {
+        throw new Error(
+          \`The test gave no \${port}.\${method}. Give it: createTestApp({ ports: { \${port}: { \${method}(input) { ... } } } }).\`,
+        );
+      };
+    }
+  }
   const emitted: { name: string; payload: Record<string, unknown> }[] = [];
   // Why a request ended as an InternalError. Only the log knows, so it is kept for the test.
   const causes: string[] = [];
@@ -405,7 +514,7 @@ export function createTestApp(options: TestOptions = {}) {
       }
       options.log?.(entry);
     },
-    ports: (options.ports ?? {}) as never,
+    ports: ports as never,
     db,
     authenticate: (request) => {
       const header = request.headers["x-test-actor"];
@@ -418,10 +527,14 @@ export function createTestApp(options: TestOptions = {}) {
   const actorHeaders = (actor: TestActor | null): Record<string, string> =>
     actor ? { "x-test-actor": JSON.stringify(actor) } : {};
 
-  const failure = (reply: { status: number; json?: unknown }, logged: number): Failure => {
+  const failure = (
+    reply: { status: number; headers: Record<string, string>; json?: unknown },
+    logged: number,
+  ): Failure => {
     const cause = reply.status === 500 ? causes.slice(logged).join("\\n") : "";
     const json = reply.json as Record<string, unknown>;
-    return { ok: false, ...json, ...(cause ? { cause } : {}) } as unknown as Failure;
+    const headers = reply.headers;
+    return { ok: false, ...json, headers, ...(cause ? { cause } : {}) } as unknown as Failure;
   };
 
   async function post<T>(actor: TestActor | null, path: string, body: unknown, headers = {}) {
@@ -438,7 +551,7 @@ export function createTestApp(options: TestOptions = {}) {
     });
     if (reply.status >= 400) return failure(reply, logged);
     const json = reply.json as Record<string, unknown>;
-    return { ok: true, status: reply.status, ...json } as Result<T>;
+    return { ok: true, status: reply.status, headers: reply.headers, ...json } as Result<T>;
   }
 
   return {
@@ -447,8 +560,10 @@ export function createTestApp(options: TestOptions = {}) {
     /** Makes requests as this caller. \`null\` is a caller without credentials. */
     as(actor: TestActor | null) {
       return {
-        view: <V extends keyof Views>(name: V, request: ViewRequest<V> = {}) =>
-          post<ViewPage<V>>(actor, \`/views/\${name}\`, request),
+        /** The rows are in \`items\`, and the number of rows on all pages in \`page_info.total\`. */
+        view: <V extends keyof Views>(name: V, ...[request]: ViewArgs<V>) =>
+          post<ViewPage<V>>(actor, \`/views/\${name}\`, request ?? {}),
+        /** The output is in \`data\`. */
         command: <C extends keyof Commands>(
           name: C,
           input: Commands[C]["body"],
@@ -488,7 +603,12 @@ export function createTestApp(options: TestOptions = {}) {
           });
           if (reply.status >= 400) return failure(reply, logged);
           const json = reply.json as Record<string, unknown>;
-          return { ok: true, status: reply.status, ...json } as Result<UploadedFile>;
+          return {
+            ok: true,
+            status: reply.status,
+            headers: reply.headers,
+            ...json,
+          } as Result<UploadedFile>;
         },
         download: async <E extends keyof FileFields>(
           entity: E,
@@ -511,20 +631,47 @@ export function createTestApp(options: TestOptions = {}) {
         },
       };
     },
-    /** Stores a row directly, without policies and without a command. Only for setting up a test. */
-    seed<E extends keyof Rows>(entity: E, values: Partial<Rows[E]>): Rows[E] {
+    /**
+     * Stores a row directly, without policies and without a command. Only for setting up a test.
+     * The limits and the invariants of the entity hold here too: a row that breaks one is not
+     * stored, and the error says which. A file field takes what \`t.file()\` gives.
+     */
+    seed<E extends keyof Rows>(entity: E, values: Seed<E>): Rows[E] {
       const caller = { actor: { id: null, role: null, kind: "test" }, client: "test", now: now() };
       // System fields are set by the runtime, so the ones given here are written afterwards.
       const system = ["id", "created_at", "updated_at", "version", "created_by_id"];
       const given = Object.entries(values as Record<string, unknown>);
-      const row = insertRow(rt, caller, entity, Object.fromEntries(given.filter(([k]) => !system.includes(k))));
-      let id = row.id as string;
-      for (const [field, value] of given.filter(([k]) => system.includes(k))) {
-        db.prepare(\`UPDATE "\${entity}" SET "\${field}" = ? WHERE "id" = ?\`).run(value as string, id);
-        if (field === "id") id = value as string;
-        row[field] = value;
+      // A row that is refused must not be left behind for the rest of the test.
+      db.exec("SAVEPOINT vard_seed");
+      try {
+        const own = Object.fromEntries(given.filter(([k]) => !system.includes(k)));
+        const row = insertRow(rt, caller, entity, own);
+        let id = row.id as string;
+        for (const [field, value] of given.filter(([k]) => system.includes(k))) {
+          db.prepare(\`UPDATE "\${entity}" SET "\${field}" = ? WHERE "id" = ?\`).run(value as string, id);
+          if (field === "id") id = value as string;
+          row[field] = value;
+        }
+        db.exec("RELEASE vard_seed");
+        return row as Rows[E];
+      } catch (err) {
+        db.exec("ROLLBACK TO vard_seed; RELEASE vard_seed");
+        throw err;
       }
-      return row as Rows[E];
+    },
+    /**
+     * Stores a file that no row has yet, and gives its id: the value of a file field in \`seed\`.
+     * A command gets its file from \`caller.upload(...)\`, and not from here.
+     */
+    file(
+      file: { filename?: string; contentType?: string; bytes?: Uint8Array } = {},
+    ): string {
+      const id = uuidv7();
+      const bytes = file.bytes ?? new TextEncoder().encode("text");
+      db.prepare(
+        \`INSERT INTO "_vard_files" ("id", "content", "filename", "content_type", "size", "created_at") VALUES (?, ?, ?, ?, ?, ?)\`,
+      ).run(id, bytes, file.filename ?? "file.txt", file.contentType ?? "text/plain", bytes.length, now());
+      return id;
     },
     /** Adds an option to a choice set, and gives its id. */
     option(set: ChoiceSetName, key: string, label = key, active = true): string {
@@ -557,8 +704,8 @@ const CLIENT = `${HEADER}import type {
   FileFields,
   FileInputs,
   UploadedFile,
+  ViewArgs,
   ViewPage,
-  ViewRequest,
   Views,
 } from "./types.ts";
 
@@ -597,29 +744,45 @@ export function createClient(options: ClientOptions) {
     }
     return send(base + path, { ...init, headers: merged });
   }
-  async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}) {
+  async function post<T>(
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+    signal?: AbortSignal,
+  ) {
     const reply = await request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
+      signal,
     });
     const json = await reply.json();
     if (!reply.ok) throw new ApiError(json);
     return json as T;
   }
   return {
-    view: <V extends keyof Views>(name: V, body: ViewRequest<V> = {}) =>
-      post<ViewPage<V>>(\`/views/\${name}\`, body),
-    /** Send an idempotency key when the command may be sent again after a failure. */
+    /** The rows are in \`items\`. A \`signal\` stops the request, for example when a screen is left. */
+    view: (<V extends keyof Views>(name: V, body?: object, req?: { signal?: AbortSignal }) =>
+      post<ViewPage<V>>(\`/views/\${name}\`, body ?? {}, {}, req?.signal)) as <
+      V extends keyof Views,
+    >(
+      name: V,
+      ...args: [...ViewArgs<V>, req?: { signal?: AbortSignal }]
+    ) => Promise<ViewPage<V>>,
+    /**
+     * The output is in \`data\`. Send an idempotency key when the command may be sent again after
+     * a failure.
+     */
     command: <C extends keyof Commands>(
       name: C,
       input: Commands[C]["body"],
-      req: { idempotencyKey?: string } = {},
+      req: { idempotencyKey?: string; signal?: AbortSignal } = {},
     ) =>
       post<CommandResult<C>>(
         \`/commands/\${name}\`,
         input,
         req.idempotencyKey ? { "Idempotency-Key": req.idempotencyKey } : {},
+        req.signal,
       ),
     options: {
       list: (set: ChoiceSetName, body: { include_archived?: boolean } = {}) =>
@@ -687,15 +850,18 @@ export function startFiles(name: string, version: string): Record<string, string
         type: "module",
         engines: { node: ">=22.18" },
         scripts: {
-          // One command for the steps that are generated, so that nobody has to know their order.
+          // Every command of an app is here, so that nobody has to know what is behind one.
           gen: "vard-app gen",
-          check: 'vard-app check && tsc --noEmit && node --test "test/*.test.ts"',
-          "dev:api": "vard-app dev",
-          "dev:web": "vite",
-          "build:web": "vite build",
-          start: "node src/main.ts",
+          check: `vard-app check && tsc --noEmit && ${TEST}`,
+          test: TEST,
+          "test:watch": TEST.replace("--test ", "--test --watch "),
           typecheck: "tsc --noEmit",
-          test: 'node --test "test/*.test.ts"',
+          dev: "vard-app dev",
+          "dev:api": "vard-app dev --api",
+          "dev:web": "vite",
+          build: "vite build",
+          start: "node --disable-warning=ExperimentalWarning src/main.ts",
+          "db:reset": "vard-app reset",
         },
         dependencies: {
           "@hono/node-server": "^2.2.0",
@@ -745,25 +911,124 @@ export function startFiles(name: string, version: string): Record<string, string
   };
 }
 
+// node:sqlite says that it is experimental once for each test file, and the result drowns in it.
+const TEST = 'node --disable-warning=ExperimentalWarning --test "test/*.test.ts"';
+
+/** A first User, when every field it must have is one a value can be made up for. */
+function firstUser(doc: Doc): string[] | null {
+  const values: string[] = [];
+  for (const [name, def] of Object.entries<any>(doc.entities.User?.fields ?? {})) {
+    if (def.nullable || def.default !== undefined) continue;
+    if (def.references || def.choice_set || def.type === "file") return null;
+    // A name that says what the row is, where the field takes it.
+    const plain = name === "name" && def.type === "string" && !def.array;
+    const limits = def.constraints ?? {};
+    const fits = !limits.pattern && (limits.min_len ?? 0) <= 10 && (limits.max_len ?? 10) >= 10;
+    const value = plain && fits ? '"First user"' : sample(doc, def);
+    values.push(`${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${value}`);
+  }
+  return values;
+}
+
+const APP_TEST = "test/app.test.ts";
+
+/** The first draft of src/ports.ts: every port of the service, with methods that are not written. */
+function portsDraft(doc: Doc): string {
+  const ports = Object.entries<any>(doc.ports ?? {}).map(([port, def]) => {
+    const methods = Object.keys(def.methods ?? {}).map(
+      (method) => `    ${method}(_input) {
+      throw new Error("The port ${port}.${method} is not written yet: see src/ports.ts.");
+    },`,
+    );
+    return `  ${port}: {\n${methods.join("\n")}\n  },`;
+  });
+  return `import type { Ports } from "../gen/types.ts";
+
+// What the commands call outside the service. This file is yours: vard-app wrote it once.
+// The type says which ports and methods the service has, and what each gets and gives back. A
+// port is called inside the transaction of its command: what it did outside is not undone if the
+// command then fails. Tests give their own, with createTestApp({ ports: { ... } }).
+export const ports: Ports = {
+${ports.join("\n")}
+};
+`;
+}
+
 function scaffold(doc: Doc): Record<string, string> {
   const id = doc.service.id as string;
-  const anonymous = Object.values<any>(doc.clients).some((c) => c.auth === "none");
+  const clients = Object.entries<any>(doc.clients);
+  const anonymous = clients.filter(([, c]) => c.auth === "none").map(([name]) => name);
+  const signedIn = clients.filter(([, c]) => c.auth !== "none").map(([name]) => name);
+  const hasPorts = Object.keys(doc.ports ?? {}).length > 0;
+  const devClient = signedIn.includes("web") ? "web" : signedIn[0];
+  const user = firstUser(doc);
+  const setUp = user
+    ? `// The first User cannot be made by a command, since nobody may run one yet. This makes one when
+// there is none, with values that are made up: change them to a real person. vard.system reads
+// and writes stored rows as the application itself, without policies.
+await vard.system((tx) => {
+  if (tx.User.count() === 0) tx.User.create({ ${user.join(", ")} });
+});`
+    : `// The first User cannot be made by a command, since nobody may run one yet. Make it here, when
+// there is none. vard.system reads and writes stored rows as the application itself:
+//   await vard.system((tx) => {
+//     if (tx.User.count() === 0) tx.User.create({ ... });
+//   });`;
+  const userFields = Object.keys(doc.entities.User?.fields ?? {});
+  const shownAs = ["name", "email"].find((field) => userFields.includes(field)) ?? "id";
+  const devHint =
+    devClient && doc.roles.length
+      ? `
+// FOR DEVELOPMENT ONLY, as in src/auth.ts: with "npm run dev" a request says itself who it is
+// from. The screens then sign in by themselves, with a line at the top to choose who to be, from
+// the users and the roles that /dev/users gives: see web/dev-sign-in.tsx.
+if (process.env.VARD_DEV_AUTH === "1") {
+  const client = ${JSON.stringify(devClient)};
+  const roles = ${JSON.stringify(doc.roles)};
+  server.get("/dev/users", async (c) => {
+    const users = await vard.system((tx) => tx.User.find({}, { limit: 200 }));
+    return c.json({ client, roles, users: users.map((u) => ({ id: u.id, name: String(u.${shownAs}) })) });
+  });
+  const [first] = await vard.system((tx) => tx.User.find({}, { limit: 1 }));
+  console.log("Development sign-in is on: a request says itself who it is from.");
+  console.log("Never run like this where others can reach the service.");
+  if (first) {
+    const actor = { client, id: first.id, role: roles[0] };
+    console.log(\`A request without the screens says who it is from in a header:\`);
+    console.log(\`  Vard-Dev-Actor: \${JSON.stringify(actor)}\`);
+    console.log(\`The roles are: \${roles.join(", ")}.\`);
+  }
+}
+`
+      : "";
   return {
     ...startFiles(id, doc.service.version),
+    ...(hasPorts ? { "src/ports.ts": portsDraft(doc) } : {}),
     "src/auth.ts": `import { type Authenticate, Problem } from "../gen/app.ts";
 
 // Who is calling? This file is yours: vard/1 leaves signing in to the application.
 //
-// Return the client, the id of the caller's User row and the role. Return null when the request
-// has no credentials${anonymous ? ": the caller is then anonymous where the spec allows it" : ""}. Throw
-// new Problem(401, "Unauthorized", "...") when credentials are wrong.
+// Return { client, id, role }, or null when the request has no credentials. Throw
+// new Problem(401, "Unauthorized", "...") when the credentials are wrong.
 //
-// The id must be the id of a stored User. The first User is not made by a command, since nobody
-// may run one yet: insert it when the service is set up, for example in src/main.ts.
-export const authenticate: Authenticate = (request) => {
-  // FOR DEVELOPMENT ONLY. With VARD_DEV_AUTH=1, a request says itself who it comes from:
-  //   Vard-Dev-Actor: {"client":"web","id":"<a User id>","role":"<a role>"}
-  // Replace this with sessions or tokens before anyone else can reach the service.
+// - client: the client the request came through${signedIn.length ? `: ${signedIn.map((c) => JSON.stringify(c)).join(" or ")}` : ""}. The service does not
+//   check how a client signs in: "auth" in the service is a word for people. What you return
+//   here is what decides, and the rules for a client and for its kind of caller rest on it. Work
+//   it out from what the request proves, such as a session cookie or an API key, and never from
+//   something the request only says.
+// - id: the id of a stored User. A request from anyone else is answered 401.
+// - role: one of ${doc.roles.map((r: string) => JSON.stringify(r)).join(", ") || "the roles of the service"}. The service does not say where the role of a user is kept:
+//   an app often has a field for it on User, and reads it here.
+// - null: ${anonymous.length ? `the caller is anonymous, through the client ${JSON.stringify(anonymous[0])}, where the service lists it` : "the request is answered 401, since the service has no client without sign-in"}.
+//
+// read gives the stored rows, without policies, for a session, a key or a role that is stored:
+//   const user = await read((tx) => tx.User.get(id));
+export const authenticate: Authenticate = (request, _read) => {
+  // FOR DEVELOPMENT ONLY. With VARD_DEV_AUTH=1, which "npm run dev" sets, a request says
+  // itself who it comes from:
+  //   Vard-Dev-Actor: {"client":"${devClient ?? "..."}","id":"<a User id>","role":"<a role>"}
+  // Replace this with sessions or tokens before anyone else can reach the service. Without the
+  // switch every request is without credentials, so "npm run start" lets nobody in as it is.
   if (process.env.VARD_DEV_AUTH === "1") {
     const header = request.headers["vard-dev-actor"];
     if (header !== undefined) {
@@ -778,28 +1043,38 @@ export const authenticate: Authenticate = (request) => {
 };
 `,
     "src/main.ts": `import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { createApp, openDatabase } from "../gen/app.ts";
 import { authenticate } from "./auth.ts";
-
+${hasPorts ? 'import { ports } from "./ports.ts";\n' : ""}
+// The server. This file is yours: vard-app wrote it once.
+//   PORT      where it listens. Default: 3000.
+//   HOST      the address it listens on. Default: every address of the machine, and only
+//             127.0.0.1 with "npm run dev".
+//   DATABASE  the file of the database. Default: data/${id}.db. It is made when it is missing.
 const vard = createApp({
   db: openDatabase(process.env.DATABASE ?? "data/${id}.db"),
   authenticate,
-  prefix: "/api",
-  ports: {${Object.keys(doc.ports ?? {}).length ? " /* one object per port in the spec */ " : ""}}${Object.keys(doc.ports ?? {}).length ? " as never" : ""},
+  prefix: "/api",${hasPorts ? "\n  ports," : ""}
   // Events are stored with the changes. Send them on from here: throw to get one again.
   onEvent: (event) => console.log("event", event.name, event.payload),
 });
 
-const server = new Hono();
-server.use("/api/*", cors());
-server.get("/health", (c) => c.json({ ok: true, service: "${id}" }));
-server.route("/", vard.hono);
+${setUp}
 
+const server = new Hono();
+server.get("/health", (c) => c.json({ ok: true, service: "${id}" }));
+${devHint}// Everything under /api is answered by the service, an address it does not have too.
+// The screens are served from here and by Vite in development, which both are the same origin
+// as /api. So no other origin is let in: add cors from "hono/cors", with the origins you trust,
+// only when a page on another origin must call the service.
+server.all("/api", (c) => vard.fetch(c.req.raw));
+server.all("/api/*", (c) => vard.fetch(c.req.raw));
+
+// The screens, when "npm run build" has built them.
 const distWeb = fileURLToPath(new URL("../dist/web", import.meta.url));
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -811,37 +1086,56 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".woff2": "font/woff2",
 };
-if (existsSync(distWeb)) {
-  server.get("*", (c) => {
-    const raw = new URL(c.req.url).pathname;
-    if (raw.startsWith("/api/")) return c.notFound();
-    const target = resolve(distWeb, raw === "/" ? "index.html" : raw.slice(1));
-    if (target.startsWith(distWeb + sep) && existsSync(target) && statSync(target).isFile()) {
-      const contentType = MIME[extname(target)] ?? "application/octet-stream";
-      return new Response(Uint8Array.from(readFileSync(target)), {
-        headers: { "Content-Type": contentType },
-      });
-    }
-    return new Response(Uint8Array.from(readFileSync(resolve(distWeb, "index.html"))), {
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    });
+const file = (path: string, type: string) =>
+  new Response(Uint8Array.from(readFileSync(path)), {
+    headers: { "Content-Type": type, "X-Content-Type-Options": "nosniff" },
   });
-}
+server.get("*", (c) => {
+  const path = new URL(c.req.url).pathname;
+  const target = resolve(distWeb, path === "/" ? "index.html" : path.slice(1));
+  if (target.startsWith(distWeb + sep) && existsSync(target) && statSync(target).isFile()) {
+    return file(target, MIME[extname(target)] ?? "application/octet-stream");
+  }
+  // The address of a screen gets the page, which shows the screen. A file that is not there is
+  // not there.
+  const index = join(distWeb, "index.html");
+  if (extname(path) === "" && existsSync(index)) return file(index, MIME[".html"]!);
+  return c.notFound();
+});
 
 const port = Number(process.env.PORT ?? 3000);
-serve({ fetch: server.fetch, port }, (info) => {
+// With the sign-in for development on, a request says itself who it is from: then only this
+// machine may reach the server. HOST names another address to listen on.
+const hostname = process.env.HOST ?? (process.env.VARD_DEV_AUTH === "1" ? "127.0.0.1" : undefined);
+serve({ fetch: server.fetch, port, hostname }, (info) => {
   console.log(\`${doc.service.name} is running at http://localhost:\${info.port}\`);
+  if (!existsSync(join(distWeb, "index.html"))) {
+    console.log(
+      'The screens are not built, so only /api answers here. "npm run dev" shows them on http://localhost:5173, and "npm run build" builds them for this server.',
+    );
+  }
 });
 `,
-    "test/app.test.ts": `import assert from "node:assert/strict";
+    [APP_TEST]: `import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTestApp } from "../gen/testing.ts";
 
 // Tests run the whole application through Hono on a database in memory, without mocks.
-//   const user = t.seed("User", { ... });
+//   const t = createTestApp();
+//   const user = t.seed("User", { ... });                       // a row, without a command
 //   const web = t.as({ id: user.id, role: "...", client: "..." });
-//   const page = await web.view("...");
-//   const done = await web.command("...", { ... });
+//   const page = ok(await web.view("...", { params: { ... }, count: true }));
+//   page.items                                                  // the rows of a view
+//   page.page_info.total                                        // with count: true
+//   const done = ok(await web.command("...", { ... }));
+//   done.data                                                   // the output of a command
+//   failed(await web.command("...", { ... }), "Forbidden");     // a refusal, by its code
+//
+// Who sees which rows and fields is decided by the views, and no draft tests them. Write a test
+// for each view with an access rule: as a caller who may see a row, and as one who may not.
+// A role the service does not have is answered Unauthorized, and proves nothing about a rule:
+// use a role the service has, and test for the code you expect.
+// A test file is yours to remove or to merge with others. It is not written again.
 
 test("the application starts", async () => {
   const t = createTestApp();

@@ -7,7 +7,10 @@ import { type Doc, type FieldDef, Problem, uuidv7 } from "./util.ts";
 
 export interface LogEntry {
   level: "info" | "error";
-  /** `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`. */
+  /**
+   * `internal_error`, `not_found`, `event_delivery_failed`, `unknown_actor`, and `unknown_caller`
+   * when what `authenticate` gave names no client, role or user of the service.
+   */
   event: string;
   operation?: string;
   /** Why, for the developer. Never sent to the caller. */
@@ -37,7 +40,10 @@ export interface RuntimeOptions {
   log?: (entry: LogEntry) => void;
   /** Called after the transaction, at least once per event. Throw to get the event again. */
   onEvent?: (event: StoredEvent) => void | Promise<void>;
-  /** The time of a request. Default: the clock. */
+  /**
+   * The time of a request, as a timestamp with a time zone: `2027-03-01T09:00:00.000Z`. Default:
+   * the clock. What it gives is checked, and stored in UTC with milliseconds.
+   */
   now?: () => string;
 }
 
@@ -71,6 +77,17 @@ function used(sql: string, params: Params): Params {
 export function createRuntime(options: RuntimeOptions): Runtime {
   const { db, doc } = options;
   prepareDatabase(db, doc);
+  // A port that is missing is found now, and not by the first caller of a command that uses it.
+  for (const [port, def] of Object.entries<any>(doc.ports ?? {})) {
+    for (const method of Object.keys(def.methods ?? {})) {
+      if (typeof options.ports?.[port]?.[method] !== "function") {
+        throw new Error(
+          `The port ${port}.${method} is not set up. Give it to createApp: ports: { ${port}: { ${method}(input) { ... } } }.`,
+        );
+      }
+    }
+  }
+  const clock = options.now ?? (() => new Date().toISOString());
   let queue: Promise<unknown> = Promise.resolve();
   let delivering = false;
   const rt: Runtime = {
@@ -81,7 +98,17 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       ((entry) => {
         if (entry.level === "error") console.error(`[vard] ${entry.event}`, entry);
       }),
-    now: options.now ?? (() => new Date().toISOString()),
+    // Times are compared as texts, so a clock that gives another form would answer wrong.
+    now: () => {
+      const given = clock();
+      const time = parseValue({ type: "timestamp" }, given);
+      if (!time.ok) {
+        throw new Error(
+          `The clock "now" gave ${JSON.stringify(given)}. It must give a time with a zone, such as "2027-03-01T09:00:00.000Z".`,
+        );
+      }
+      return time.value as string;
+    },
     all: (sql, params = {}) => db.prepare(sql).all(used(sql, params)) as Row[],
     get: (sql, params = {}) => db.prepare(sql).get(used(sql, params)) as Row | undefined,
     run: (sql, params = {}) => void db.prepare(sql).run(used(sql, params)),
@@ -163,7 +190,12 @@ function storable(rt: Runtime, name: string, def: FieldDef, value: any, current:
         ? rt.get(`SELECT * FROM "_vard_files" WHERE "id" = :id AND "attached" = 0`, { id })
         : undefined;
     if (!file || !acceptable(def.file, file.content_type) || file.size > def.file.max_bytes) {
-      throw new Problem(422, "ConstraintViolation", `${name} does not accept this file.`);
+      const why = !file
+        ? "there is no such file that is not already in use"
+        : file.size > def.file.max_bytes
+          ? `it is ${file.size} bytes, and at most ${def.file.max_bytes} are taken`
+          : `it is ${file.content_type}, and the field takes ${def.file.accept.join(", ")}`;
+      throw new Problem(422, "ConstraintViolation", `${name} does not accept this file: ${why}.`);
     }
     rt.run(`UPDATE "_vard_files" SET "attached" = 1 WHERE "id" = :id`, { id });
     return id;
@@ -185,8 +217,17 @@ function write(rt: Runtime, sql: string, params: Params): void {
 export function storageProblem(err: any): Problem | null {
   switch (err?.errcode) {
     case 2067: // SQLITE_CONSTRAINT_UNIQUE
-    case 1555: // SQLITE_CONSTRAINT_PRIMARYKEY
-      return new Problem(409, "UniqueConflict", "A value that must be unique is already in use.");
+    case 1555: {
+      // SQLITE_CONSTRAINT_PRIMARYKEY. SQLite names the columns: "... failed: User.email".
+      const columns = /failed: (.+)$/.exec(String(err.message))?.[1] ?? "";
+      const fields = columns.split(", ").map((column) => column.split(".").pop());
+      const named = columns ? `${fields.join(", ")}: ` : "";
+      const text =
+        fields.length > 1
+          ? "These values together must be unique, and are already in use."
+          : "A value that must be unique is already in use.";
+      return new Problem(409, "UniqueConflict", named + text);
+    }
     case 787: // SQLITE_CONSTRAINT_FOREIGNKEY
       return new Problem(
         422,
@@ -256,10 +297,32 @@ export function insertRow(rt: Runtime, caller: Caller, entity: string, values: R
       });
       throw new Problem(422, "ReferenceViolation", "The caller is not a stored user.");
     }
-    throw err;
+    throw namedReference(rt, fields, row, err);
   }
   checkInvariants(rt, entity, row.id);
   return presentRow(rt, entity, loadRow(rt, entity, row.id)!);
+}
+
+/**
+ * SQLite does not say which reference pointed at nothing. The field is found here, so that the
+ * answer names it, as the answer for a value that is not unique does.
+ */
+function namedReference(
+  rt: Runtime,
+  fields: Record<string, FieldDef>,
+  values: Row,
+  err: unknown,
+): unknown {
+  if (!(err instanceof Problem) || err.code !== "ReferenceViolation") return err;
+  for (const [name, def] of Object.entries(fields)) {
+    const id = values[name];
+    const table = def.references ?? (def.choice_set ? "_vard_options" : undefined);
+    if (!table || typeof id !== "string") continue;
+    if (!rt.get(`SELECT 1 AS "found" FROM ${q(table)} WHERE "id" = :id`, { id })) {
+      return new Problem(422, "ReferenceViolation", `${name}: points to nothing.`);
+    }
+  }
+  return err;
 }
 
 export function updateRow(rt: Runtime, now: string, entity: string, id: string, patch: Row): Row {
@@ -278,7 +341,11 @@ export function updateRow(rt: Runtime, now: string, entity: string, id: string, 
       replaced.push(current[name]);
     }
   });
-  write(rt, `UPDATE ${q(entity)} SET ${sets.join(", ")} WHERE "id" = :id`, params);
+  try {
+    write(rt, `UPDATE ${q(entity)} SET ${sets.join(", ")} WHERE "id" = :id`, params);
+  } catch (err) {
+    throw namedReference(rt, fields, patch, err);
+  }
   // A file that is no longer on a row must not be possible to download.
   for (const file of replaced) rt.run(`DELETE FROM "_vard_files" WHERE "id" = :file`, { file });
   checkInvariants(rt, entity, id);
@@ -290,6 +357,8 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
   // A cascade may delete rows that refer to each other, so references are checked at the end.
   rt.db.exec("PRAGMA defer_foreign_keys = ON;");
   const seen = new Set<string>();
+  // Rows that lost a reference. Each is one change, however many of its fields became null.
+  const emptied = new Map<string, { entity: string; id: string }>();
   const remove = (name: string, rowId: string) => {
     const key = `${name}:${rowId}`;
     if (seen.has(key)) return;
@@ -301,16 +370,18 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
         if (def.references !== name) continue;
         const sql = `SELECT "id" FROM ${q(other)} WHERE ${q(field)} = :id`;
         for (const referrer of rt.all(sql, { id: rowId })) {
-          if (seen.has(`${other}:${referrer.id}`)) continue;
+          const referrerKey = `${other}:${referrer.id}`;
+          if (seen.has(referrerKey)) continue;
           if (def.on_delete === "cascade") remove(other, referrer.id);
           else if (def.on_delete === "set_null") {
-            // This counts as a change of that row.
-            write(
-              rt,
-              `UPDATE ${q(other)} SET ${q(field)} = NULL, "updated_at" = :now, "version" = "version" + 1 WHERE "id" = :id`,
-              { now, id: referrer.id },
-            );
-            checkInvariants(rt, other, referrer.id);
+            // This counts as a change of that row: one change, the first time.
+            const first = !emptied.has(referrerKey);
+            emptied.set(referrerKey, { entity: other, id: referrer.id });
+            const change = first ? `, "updated_at" = :now, "version" = "version" + 1` : "";
+            write(rt, `UPDATE ${q(other)} SET ${q(field)} = NULL${change} WHERE "id" = :id`, {
+              now,
+              id: referrer.id,
+            });
           } else {
             throw new Problem(422, "ReferenceViolation", `${other} still refers to this.`);
           }
@@ -324,4 +395,8 @@ export function removeRow(rt: Runtime, now: string, entity: string, id: string):
     }
   };
   remove(entity, id);
+  // The invariants must hold for the row as it ends, and a cascade may have deleted it since.
+  for (const [key, row] of emptied) {
+    if (!seen.has(key)) checkInvariants(rt, row.entity, row.id);
+  }
 }

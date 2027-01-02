@@ -12,7 +12,8 @@ The types are a railing, not a cage. Judge a change by whether it makes the righ
 
 ## Where things are
 
-- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `new`, `gen` and `check`. `guide.ts` is the `AGENTS.md` a new app starts with.
+- `src/`: the generator. `generate.ts` decides the files, `types.ts` writes `gen/types.ts`, `meta.ts` writes `gen/meta.ts`, `cli.ts` is the `vard-app` command: `init`, `new`, `gen`, `check`, `dev` and `reset`. `guide.ts` is the `AGENTS.md` a new app starts with.
+- `template/`: the small app that `vard-app new` starts an app with: a service, its handlers, tests and a screen. It must stay whole: a test starts an app from it, and runs its `gen`, its types and its tests. Every command of an app is a script in the `package.json` that `startFiles` writes, and `guide.ts` names each of them.
 - `src/ui.ts`: writes `gen/ui` from a vard-ui/1 document: one file of React for each screen.
 - `ui-react/`: the components the screens are made of. It is copied as it is into an app as `gen/ui/lib`, so it can only import from React. It follows chapter 3 of vard-ui/1, and may not decide who sees or does what.
 - `runtime/`: the runtime. It is copied as it is into every app as `gen/runtime`, so it can only import from `vard-format` and Node.js.
@@ -41,7 +42,7 @@ The eight steps are in `docs/workflow.md`, and a step has the same number everyw
 - A mistake in one of the four libraries is reported as an issue in its repository on GitHub, not worked around here.
 - What using the four teaches us is reported the same way, whenever there is something to report: a message that misleads, something the format or the language cannot say, a hole in the docs. The issues are left to gather, and solved together when there are enough of them.
 - How an issue is written is in "Reporting what was in the way" in `node_modules/vard-ui-spec/docs/guide.md`. Every AI agent that uses a library follows it, in this repository and in an app made with `vard-app`.
-- The steps of building an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command or a generated file changes.
+- The steps of building an app, the files of an app, and where a change starts, are in `docs/workflow.md`. Keep it true when a step, a command, a script or a generated file changes. `docs/changing-a-service.md` says what is done by hand with a database when a service changes: keep it true when the runtime checks or changes a table differently.
 - The steps go one way: a step reads only what an earlier step has written, and knows nothing of the steps after it. A change to a command, a script or a generated file must keep that true.
 
 ## Never without a person's approval

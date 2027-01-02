@@ -64,12 +64,32 @@ export function canonicalJson(v: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
 }
 
-/** A UUID version 7: the time first, so that new rows sort last and indexes stay compact. */
+let lastMs = 0n;
+let counter = 0;
+
+/**
+ * A UUID version 7: the time first, so that new rows sort last and indexes stay compact. The ids
+ * that one process makes sort in the order they were made, also within one millisecond: twelve
+ * bits after the time count them.
+ */
 export function uuidv7(): string {
   const b = randomBytes(16);
-  const ms = BigInt(Date.now());
+  let ms = BigInt(Date.now());
+  if (ms > lastMs) {
+    // Start low, so that there is room to count, and not at 0, so that the start cannot be guessed.
+    counter = ((b[6]! & 0x07) << 8) | b[7]!;
+  } else {
+    ms = lastMs;
+    counter += 1;
+    if (counter > 0xfff) {
+      ms += 1n;
+      counter = 0;
+    }
+  }
+  lastMs = ms;
   for (let i = 0; i < 6; i++) b[i] = Number((ms >> BigInt(8 * (5 - i))) & 0xffn);
-  b[6] = (b[6]! & 0x0f) | 0x70;
+  b[6] = 0x70 | (counter >> 8);
+  b[7] = counter & 0xff;
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = b.toString("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;

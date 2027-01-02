@@ -15,6 +15,8 @@ import {
   address,
   blocked,
   commandBody,
+  compareDecimal,
+  confirmKey,
   errorText,
   type Format,
   filterFirst,
@@ -22,14 +24,18 @@ import {
   formatValue,
   fromState,
   listRequest,
+  mistakeText,
+  nextSort,
   offered,
   optionLabel,
+  outside,
   pickLanguage,
   Reads,
   readAddress,
   rowsStep,
   Sender,
   type ServiceMeta,
+  sortState,
   tabKey,
   toState,
   WAITING,
@@ -157,6 +163,7 @@ test("the generator writes gen/ui only when it gets an interface", () => {
   assert.deepEqual(web(withUi).sort(), [
     "vite.config.ts",
     "web/App.tsx",
+    "web/dev-sign-in.tsx",
     "web/env.d.ts",
     "web/index.html",
     "web/main.tsx",
@@ -214,15 +221,97 @@ test("a number is only what the field shows, and a time keeps its seconds", () =
 
 const format: Format = { language: "en", words: wordsFor("en"), enumLabel: () => undefined };
 
-test("an empty field is left out when it may be, and is null otherwise", () => {
+test("an empty field is left out when it may be, is null when it must be there, and is an error when a value is needed", () => {
   const inputs = {
     title: { type: "string" },
+    note: { type: "string", nullable: true },
     due_on: { type: "date", nullable: true, optional: true },
     project_id: { type: "uuid" },
   };
-  const { body, errors } = commandBody(inputs, { project_id: "p1" }, { title: "", due_on: "" });
-  assert.deepEqual(body, { project_id: "p1", title: null });
-  assert.deepEqual(errors, {});
+  const states = { title: "", note: "", due_on: "" };
+  const { body, errors } = commandBody(inputs, { project_id: "p1" }, states);
+  assert.deepEqual(body, { project_id: "p1", note: null });
+  // Neither left out nor null: the service would only refuse it, so it is said at the field.
+  assert.deepEqual(errors, { title: "needed" });
+});
+
+test("a list nobody touched is left out, and only a list the user emptied is sent as empty", () => {
+  const inputs = {
+    tags: { type: "string", array: true, optional: true },
+    codes: { type: "string", array: true, nullable: true, optional: true },
+    parts: { type: "string", array: true },
+  };
+  const none = {
+    tags: firstOf(inputs.tags, {}),
+    codes: firstOf(inputs.codes, {}),
+    parts: firstOf(inputs.parts, {}),
+  };
+  // Nothing was there and nothing is there: the stored list is not touched.
+  const untouched = commandBody(inputs, {}, { tags: [], codes: [], parts: [] }, none);
+  assert.deepEqual(untouched, { body: { parts: [] }, errors: {} });
+  // A value that was added and left empty is not a value.
+  assert.deepEqual(commandBody(inputs, {}, { tags: [""], parts: ["a"] }, none).body, {
+    parts: ["a"],
+  });
+  // The list had values, and the user took them away: that is what is sent.
+  const had = {
+    tags: firstOf(inputs.tags, { initial: ["a", "b"] }),
+    codes: firstOf(inputs.codes, { initial: ["x"] }),
+  };
+  assert.deepEqual(commandBody(inputs, {}, { tags: [], codes: [] }, had).body, {
+    tags: [],
+    codes: null,
+  });
+  assert.deepEqual(commandBody(inputs, {}, { tags: ["b"], codes: ["x"] }, had).body, {
+    tags: ["b"],
+    codes: ["x"],
+  });
+});
+
+test("a value outside a limit of its input is an error in the words of the renderer", () => {
+  const inputs = {
+    code: { type: "string", constraints: { min_len: 2, max_len: 4, pattern: "[A-Z]+" } },
+    points: { type: "int", constraints: { min: 1, max: 5 } },
+    price: { type: "decimal", scale: 2, constraints: { min: "0.50", max: "1000.00" } },
+    names: { type: "string", array: true, constraints: { max_len: 3 } },
+  };
+  const errorsOf = (states: Record<string, unknown>) => commandBody(inputs, {}, states).errors;
+  const fine = { code: "ABC", points: "5", price: "0,5", names: ["abc"] };
+  assert.deepEqual(commandBody(inputs, {}, fine), {
+    body: { code: "ABC", points: 5, price: "0.50", names: ["abc"] },
+    errors: {},
+  });
+  assert.deepEqual(errorsOf({ ...fine, code: "ABCDE" }), { code: { limit: "tooLong", n: 4 } });
+  assert.deepEqual(errorsOf({ ...fine, code: "A" }), { code: { limit: "tooShort", n: 2 } });
+  assert.deepEqual(errorsOf({ ...fine, code: "abc" }), { code: "badPattern" });
+  assert.deepEqual(errorsOf({ ...fine, points: "0" }), { points: { limit: "tooSmall", n: 1 } });
+  assert.deepEqual(errorsOf({ ...fine, points: "6" }), { points: { limit: "tooLarge", n: 5 } });
+  assert.deepEqual(errorsOf({ ...fine, names: ["ab", "abcd"] }), {
+    names: { limit: "tooLong", n: 3 },
+  });
+  // A length is counted as the service counts it, and a decimal is compared as the text it is.
+  assert.equal(outside("😀😀😀😀", inputs.code)?.toString(), "badPattern");
+  assert.equal(
+    outside("😀😀😀😀😀", { type: "string", constraints: { max_len: 4 } }) !== null,
+    true,
+  );
+  assert.equal(outside("😀😀😀😀", { type: "string", constraints: { max_len: 4 } }), null);
+  assert.deepEqual(errorsOf({ ...fine, price: "0.49" }), {
+    price: { limit: "tooSmall", n: "0.50" },
+  });
+  assert.equal(compareDecimal("12345678901234567890.12", "12345678901234567890.13"), -1);
+  assert.equal(compareDecimal("-0.5", "0.50") < 0, true);
+  assert.equal(compareDecimal("-2", "-10") > 0, true);
+  assert.equal(compareDecimal("007.10", "7.1"), 0);
+  // The message has the limit in the form of the user's language.
+  const large = { limit: "tooLarge", n: "1000.00" } as const;
+  assert.equal(mistakeText(large, format, inputs.price), "Must be at most 1,000.00.");
+  assert.equal(mistakeText({ limit: "tooLong", n: 4 }, format), "At most 4 characters.");
+  const nb = { ...format, language: "nb", words: wordsFor("nb") };
+  assert.equal(mistakeText("needed", nb), "Her trengs en verdi.");
+  assert.equal(mistakeText({ limit: "tooShort", n: 2 }, nb), "Minst 2 tegn.");
+  // A pattern this engine cannot read is left to the service.
+  assert.equal(outside("a", { type: "string", constraints: { pattern: "(" } }), null);
 });
 
 test("a switch that nobody touched is left out, or starts at the default of the service", () => {
@@ -404,11 +493,11 @@ test("a value from initial that the user emptied is null when the input may be n
     done: firstOf(inputs.done, { initial: true }),
   };
   const emptied = { due_on: "", note: "", title: "", done: null };
-  // Emptied: null where the input takes null. Otherwise left out when it may be, null when not.
-  assert.deepEqual(commandBody(inputs, {}, emptied, first).body, {
-    due_on: null,
-    title: null,
-    done: null,
+  // Emptied: null where the input takes null. Otherwise left out when it may be, and an error
+  // at the field when a value is needed.
+  assert.deepEqual(commandBody(inputs, {}, emptied, first), {
+    body: { due_on: null, done: null },
+    errors: { title: "needed" },
   });
   // Empty from the start: nothing was emptied, and a field that may be left out is left out.
   const empty = { due_on: firstOf(inputs.due_on, {}), done: firstOf(inputs.done, {}) };
@@ -662,8 +751,13 @@ test("the components import only from React, and never give React a text as HTML
       /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML|\beval\(/,
       file,
     );
-    // What a view returned is only in the memory of the screen that asked for it.
-    assert.doesNotMatch(text, /localStorage|sessionStorage|indexedDB|\.cookie\b/, file);
+    // What a view returned is only in the memory of the screen that asked for it. The one thing
+    // that is kept is the language the user chose.
+    const kept = text
+      .split("\n")
+      .filter((line) => !(file === "context.tsx" && line.includes("(LANGUAGE_KEY")))
+      .join("\n");
+    assert.doesNotMatch(kept, /localStorage|sessionStorage|indexedDB|\.cookie\b/, file);
   }
 });
 
@@ -698,6 +792,9 @@ const h = createElement as (
   props?: object | null,
   ...children: ReactNode[]
 ) => ReactElement;
+
+/** The look of the components, for the rules that only a style sheet can keep. */
+const css = readFileSync(join(root, "ui-react/ui.css"), "utf8").replaceAll("\r\n", "\n");
 
 const uuid = { type: "uuid" };
 const text = { type: "string" };
@@ -740,6 +837,14 @@ const meta: ServiceMeta = {
       },
     },
     "project.list": { entity: "Project", params: {}, fields: { id: uuid, name: text } },
+    // A view that can be ordered, and that says how many rows it has.
+    "task.page": {
+      entity: "Task",
+      params: { project_id: uuid },
+      fields: taskFields,
+      sort_by: ["title", "status"],
+      count: true,
+    },
     "user.list": { entity: "User", params: {}, fields: { id: uuid, name: text } },
   },
   commands: {
@@ -768,6 +873,14 @@ const meta: ServiceMeta = {
       },
     },
     "task.touch": { input: {}, idempotency: "optional" },
+    "note.write": {
+      input: {
+        body: { type: "string", constraints: { max_len: 1000 } },
+        code: { type: "string", optional: true, constraints: { max_len: 10 } },
+        amount: { type: "int", optional: true, constraints: { min: 1, max: 5 } },
+        due_on: { type: "date", nullable: true, optional: true },
+      },
+    },
     "project.rename": { input: { project_id: uuid, name: text } },
   },
 };
@@ -897,6 +1010,8 @@ const same = (found: unknown, wanted: unknown) =>
 const chosen = (select: FakeElement) => select.options.find((o) => o.selected)?.value;
 const cells = (host: FakeElement) =>
   all(one(host, "tbody"), "tr").map((row) => all(row, "td").map(textOf));
+/** What a cell or a field of a detail says when there is no value: a dash, and words for it. */
+const NONE = "–No value";
 /** What is said about a field: its help and its errors. */
 const described = (field: FakeElement) =>
   (field.getAttribute("aria-describedby") ?? "")
@@ -1181,7 +1296,7 @@ test("a field with a choice set is shown as the label of its option", async () =
     ),
     api.client,
   );
-  assert.deepEqual(cells(host), [["Red"], ["Blue"], ["Blue"], [""]]);
+  assert.deepEqual(cells(host), [["Red"], ["Blue"], ["Blue"], [NONE]]);
   assert.deepEqual(all(host, "dt").map(textOf), ["Label"]);
   assert.deepEqual(all(host, "dd").map(textOf), ["Blue"]);
   // The options of the set are asked for once, for everything on the screen that shows them.
@@ -1231,15 +1346,17 @@ test("a detail shows the rows of a relation: all of them, in the order the view 
   // A detail asks for one row.
   assert.deepEqual(api.asked("project.get"), [{ params: { project_id: "p1" }, limit: 1 }]);
   assert.deepEqual(all(first.host, "dd").map(textOf), ["Apollo"]);
-  const title = one(first.host, "h3");
+  const title = one(first.host, "h2");
   assert.equal(textOf(title), "Due first");
+  // The rows are a part of the page with a name: the title above them.
+  assert.equal(one(first.host, "section").getAttribute("aria-labelledby"), title.id);
   assert.equal(one(first.host, "table").getAttribute("aria-labelledby"), title.id);
   assert.deepEqual(all(first.host, "th").map(textOf), ["Title", "State", "Assignee", "Label"]);
   assert.deepEqual(cells(first.host), [
     ["Second", "Done", "Ada", "Red"],
-    ["First", "To do", "", ""],
+    ["First", "To do", NONE, NONE],
     // A value is plain text, whatever it looks like.
-    ["<b>Third</b>", "To do", "Bo", ""],
+    ["<b>Third</b>", "To do", "Bo", NONE],
   ]);
   assert.equal(first.host.querySelector("b"), null);
   // The rows are only shown: nothing opens them, and nothing can be done with them.
@@ -1270,6 +1387,8 @@ test("a form starts with the defaults, and a switch nobody set is left out", asy
   const title = fieldOf(host, "Title");
   assert.deepEqual(described(title), ["What must be done."]);
   assert.equal(title.getAttribute("aria-required"), "true");
+  // A title of 200 characters is one line. See the test of a long text for more.
+  assert.equal(title.localName, "input");
   assert.equal(chosen(fieldOf(host, "Status")), "todo");
   assert.equal(fieldOf(host, "Notify").checked, true);
   assert.equal(fieldOf(host, "Notify").getAttribute("role"), "switch");
@@ -1304,10 +1423,15 @@ test("a form starts with the defaults, and a switch nobody set is left out", asy
   await write(fieldOf(host, "Points"), "");
   await write(fieldOf(host, "Cost"), "12,5");
   await submit(host);
+  // The title is needed, and empty: it is said at the field, and nothing is sent.
+  assert.equal(api.calls.command.length, 1);
+  assert.deepEqual(described(fieldOf(host, "Title")), ["What must be done.", "A value is needed."]);
+  same(dom.document.activeElement, fieldOf(host, "Title"));
+  await write(fieldOf(host, "Title"), "Second");
+  await submit(host);
   assert.deepEqual(api.calls.command[1]!.input, {
     project_id: "p1",
-    // Required, and empty: sent as null, and the service answers.
-    title: null,
+    title: "Second",
     status: "done",
     notify: false,
     urgent: true,
@@ -1430,6 +1554,8 @@ test("the fields of a form follow the row until the user types, and after the co
   assert.deepEqual(all(host, "dd").map(textOf), ["E"]);
   assert.equal(fieldOf(host, "Name").value, "E");
   assert.equal(one(host, "details").open, false);
+  // The keyboard was in the form that folded: it is at the button that opens it again.
+  same(dom.document.activeElement, one(host, "summary"));
   await close();
 });
 
@@ -1611,6 +1737,10 @@ test("an action with a null for an input that does not take it is shown, but can
     api.client,
   );
   assert.equal(buttonOf(host, "Rename").disabled, true);
+  // Why it cannot be used is said with the button.
+  assert.deepEqual(described(buttonOf(host, "Rename")), [
+    "This cannot be done here: a value is missing.",
+  ]);
   await press(host, "Rename");
   assert.equal(api.calls.command.length, 0);
   // A way with a null for a param is not offered.
@@ -1982,6 +2112,76 @@ test("each screen has its address, its title and the menu, in the language of th
   await act(async () => dom.go(""));
   assert.equal(textOf(one(host, "h1")), "Prosjekter");
   await close();
+  dom.window.localStorage.clear();
+});
+
+test("the language the user chose is remembered, and the whole page is in it", async () => {
+  const api = fakeService({});
+  const screens = {
+    home: {
+      component: () => h(lib.Screen, { title: { en: "Projects", nb: "Prosjekter" } }, null),
+      params: {},
+    },
+  };
+  const told: string[] = [];
+  const app = (more: object = {}) =>
+    mount(
+      h(lib.VardUi, {
+        client: api.client,
+        meta,
+        ui: shell,
+        screens,
+        onLanguage: (language: string) => told.push(language),
+        ...more,
+      }),
+    );
+  const html = dom.document.documentElement;
+  const first = await app();
+  // The page says which language it is in: the menu and the screen, and not only the screen.
+  assert.equal(html.getAttribute("lang"), "en");
+  assert.equal(one(first.host, ".vui-app").getAttribute("lang"), "en");
+  await write(one(first.host, "select"), "nb");
+  assert.equal(html.getAttribute("lang"), "nb");
+  assert.equal(one(first.host, ".vui-app").getAttribute("lang"), "nb");
+  // The application hears the choice, and may keep it with a profile.
+  assert.deepEqual(told, ["nb"]);
+  await first.close();
+
+  // The next visit starts in the language that was chosen, whatever the browser asks for.
+  const second = await app();
+  assert.equal(textOf(one(second.host, "h1")), "Prosjekter");
+  assert.equal(chosen(one(second.host, "select")), "nb");
+  await second.close();
+  // A language the application gives comes first.
+  const third = await app({ language: "en" });
+  assert.equal(textOf(one(third.host, "h1")), "Projects");
+  await third.close();
+  // What was kept is only used when the interface has that language.
+  dom.window.localStorage.setItem("vui-language", "de");
+  const fourth = await app();
+  assert.equal(textOf(one(fourth.host, "h1")), "Projects");
+  await fourth.close();
+  dom.window.localStorage.clear();
+});
+
+test("the application can give the screens a language, and hear the one the user chose", () => {
+  const app = generateUi(ui, service).gen["gen/ui/app.tsx"]!;
+  assert.match(app, /language\?: string;/);
+  assert.match(app, /onLanguage\?: \(language: string\) => void;/);
+  assert.match(app, /language=\{language\}\s+onLanguage=\{onLanguage\}/);
+});
+
+test("the first stop of the keyboard leads past the menu, to the screen", async () => {
+  const api = fakeService({});
+  const screens = { home: { component: () => h(lib.Screen, { title: "Home" }, null), params: {} } };
+  const { host, close } = await mount(
+    h(lib.VardUi, { client: api.client, meta, ui: shell, screens }),
+  );
+  const first = one(host, ".vui-app").querySelector("button, a, select, input");
+  assert.equal(textOf(first), "Skip to the content");
+  await act(async () => first!.click());
+  same(dom.document.activeElement, one(host, "main"));
+  await close();
 });
 
 test("a value that may be null can be emptied, and a time nobody changed goes back as it was", async () => {
@@ -2100,4 +2300,497 @@ test("the look follows the document, and a value is never an address to follow",
     ["#/home"],
   );
   await close();
+});
+
+// --- What a renderer is free to decide, and a user of a library expects -------------------------
+
+test("a form leaves out a list the user never touched, and sends one the user emptied", async () => {
+  const api = fakeService({});
+  const { host, close } = await show(create([{ input: "title" }, { input: "tags" }]), api.client);
+  await write(fieldOf(host, "Title"), "T");
+  await submit(host);
+  // Nothing was in the list, and nothing was put there: a stored list is not emptied by it.
+  assert.deepEqual(api.calls.command[0]!.input, { project_id: "p1", title: "T" });
+
+  // A value that was added and taken away again is the same as never touching the list.
+  const group = one(host, '[role="group"]');
+  await write(fieldOf(host, "Title"), "U");
+  await press(group, "Add");
+  // The keyboard is at the value that was added, and is not lost when it is removed.
+  same(dom.document.activeElement, one(group, "input"));
+  await press(group, "Remove");
+  same(dom.document.activeElement, buttonOf(group, "Add"));
+  await submit(host);
+  assert.deepEqual(api.calls.command[1]!.input, { project_id: "p1", title: "U" });
+  await close();
+
+  // The list had values, and the user removed them: the command is told that it is empty.
+  const had = await show(create([{ input: "tags", initial: ["a", "b"] }]), api.client);
+  const rows = one(had.host, '[role="group"]');
+  // Each button says which value it removes.
+  assert.deepEqual(
+    all(rows, "button").map((b) => b.getAttribute("aria-label")),
+    ["Remove: 1", "Remove: 2", null],
+  );
+  await press(rows, "Remove");
+  await press(rows, "Remove");
+  await submit(had.host);
+  assert.deepEqual(api.calls.command[2]!.input, { project_id: "p1", tags: [] });
+  await had.close();
+});
+
+test("the user is told that a command went well, where a screen reader reads it", async () => {
+  const answers = [
+    () => ({ data: {}, invalidates: [] }),
+    () => {
+      throw problem("ProjectArchived", "The project is archived.");
+    },
+    () => ({ data: {}, invalidates: [] }),
+  ];
+  const api = fakeService({ command: () => answers.shift()!() });
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(lib.Action, { command: "task.touch", label: { en: "Archive", nb: "Arkiver" } }),
+      create([{ input: "title" }], { submit: "Add" }),
+    ),
+    api.client,
+  );
+  // The place is there before anything is said in it: only then is a change read out.
+  const region = one(host, ".vui-toasts");
+  assert.deepEqual([region.getAttribute("aria-live"), textOf(region)], ["polite", ""]);
+  await press(host, "Archive");
+  assert.equal(textOf(region), "Done: Archive");
+  assert.equal(host.querySelector('[role="alert"]'), null);
+
+  // A command that failed is an error, and what went well before is no longer said.
+  await press(host, "Archive");
+  assert.equal(textOf(region), "");
+  assert.ok(textOf(one(host, '[role="alert"]')).startsWith("The project is archived."));
+
+  // A form says it with the text of its button.
+  await write(fieldOf(host, "Title"), "T");
+  await submit(host);
+  assert.equal(textOf(region), "Done: Add");
+  await close();
+});
+
+test("a field that must be filled in is marked for the eye and for a screen reader", async () => {
+  const api = fakeService({});
+  const form = create([{ input: "title" }, { input: "cost" }, { input: "notify" }]);
+  const { host, close } = await show(form, api.client);
+  const look = (label: string) =>
+    (fieldOf(host, label).parentNode as FakeElement).getAttribute("class");
+  assert.equal(look("Title"), "vui-field vui-needed");
+  assert.equal(fieldOf(host, "Title").getAttribute("aria-required"), "true");
+  // A field that may be left out, and a switch, which always has a value, are not.
+  assert.equal(look("Cost"), "vui-field");
+  assert.equal(fieldOf(host, "Cost").getAttribute("aria-required"), null);
+  assert.equal(look("Notify"), "vui-field");
+  // The mark is drawn by the look, so the label stays the text a screen reader reads.
+  assert.match(
+    css,
+    /\.vui-needed > label::after,\s+\.vui-needed > \.vui-label::after \{\s+content: " \*";/,
+  );
+  await close();
+});
+
+test("a value that is not there is a dash, with words for a screen reader", async () => {
+  const api = fakeService({
+    view: (name) =>
+      name === "project.get"
+        ? page([{ id: "p1", name: null }])
+        : page([{ id: "t1", title: "", status: "todo" }]),
+  });
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(lib.List, {
+        view: "task.list",
+        params: { project_id: "p1" },
+        columns: [{ field: "title" }, { field: "status" }],
+      }),
+      h(lib.Detail, {
+        view: "project.get",
+        params: { project_id: "p1" },
+        fields: [{ field: "name" }],
+      }),
+    ),
+    api.client,
+  );
+  assert.deepEqual(cells(host), [[NONE, "To do"]]);
+  assert.deepEqual(all(host, "dd").map(textOf), [NONE]);
+  // The dash is for the eye only, and the words for a screen reader only.
+  const [dash, words] = all(one(host, "dd"), "span").slice(1);
+  assert.deepEqual([textOf(dash!), dash!.getAttribute("aria-hidden")], ["–", "true"]);
+  assert.deepEqual([textOf(words!), words!.getAttribute("class")], ["No value", "vui-hidden"]);
+  await close();
+});
+
+const write_note = (fields: string[]) =>
+  h(lib.Form, { command: "note.write", fields: fields.map((input) => ({ input })) } as any);
+
+test("a long text is written over several lines, and a field says when its limit is near", async () => {
+  const api = fakeService({});
+  const { host, close } = await show(write_note(["body", "code", "amount"]), api.client);
+  // A text that may be long is a field of several lines, with the limit of the input.
+  const body = fieldOf(host, "Body");
+  assert.deepEqual([body.localName, body.getAttribute("maxlength")], ["textarea", "1000"]);
+  const code = fieldOf(host, "Code");
+  assert.deepEqual([code.localName, code.getAttribute("maxlength")], ["input", "10"]);
+  assert.equal(fieldOf(host, "Amount").getAttribute("inputmode"), "numeric");
+
+  // Far from the limit nothing is said. Near it, the field says how much is used.
+  await write(code, "1234567");
+  assert.deepEqual(described(code), []);
+  await write(code, "12345678");
+  assert.deepEqual(described(code), ["8 of 10 characters"]);
+
+  // A number outside the limits of its input is said at the field, and nothing is sent.
+  await write(body, "Hello");
+  await write(fieldOf(host, "Amount"), "9");
+  await submit(host);
+  assert.equal(api.calls.command.length, 0);
+  assert.deepEqual(described(fieldOf(host, "Amount")), ["Must be at most 5."]);
+  same(dom.document.activeElement, fieldOf(host, "Amount"));
+  await write(fieldOf(host, "Amount"), "5");
+  await submit(host);
+  assert.deepEqual(api.calls.command[0]!.input, { body: "Hello", code: "12345678", amount: 5 });
+  await close();
+});
+
+test("a date that may be empty can be emptied with a button, and a file above the limit is never sent", async () => {
+  const api = fakeService({});
+  const dated = h(lib.Form, {
+    command: "note.write",
+    fields: [{ input: "body" }, { input: "due_on", initial: "2027-01-15" }],
+  });
+  const { host, close } = await show(dated, api.client);
+  // Not every browser lets the user empty a date. The button says which field it empties.
+  const clear = buttonOf(host, "Clear");
+  const named = (clear.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .map((id) => textOf(dom.document.getElementById(id)));
+  assert.deepEqual(named, ["Clear", "Due on"]);
+  await act(async () => clear.click());
+  const due = fieldOf(host, "Due on");
+  assert.equal(due.value, "");
+  same(dom.document.activeElement, due);
+  // There is nothing more to empty.
+  assert.equal(
+    all(host, "button").some((b) => textOf(b) === "Clear"),
+    false,
+  );
+  await write(fieldOf(host, "Body"), "B");
+  await submit(host);
+  assert.deepEqual(api.calls.command[0]!.input, { body: "B", due_on: null });
+  await close();
+
+  const attach = h(lib.Form, {
+    command: "task.attach",
+    fields: [{ input: "attachment" }],
+    values: { task_id: "t1" },
+  });
+  const files = await show(attach, api.client);
+  const input = fieldOf(files.host, "Attachment");
+  // The input needs a file, and says so.
+  assert.equal(input.hasAttribute("required"), true);
+  await act(async () => {
+    input.files = [{ name: "big.pdf", size: 6 }];
+    fire(input, "change");
+  });
+  assert.equal(api.calls.upload.length, 0);
+  assert.match(textOf(one(files.host, '[role="alert"]')), /^The file is too large\. At most 5/);
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  await files.close();
+});
+
+test("a list says where the user is, can be ordered by a column, and a row opens wherever it is clicked", async () => {
+  const first = later();
+  const rows = [
+    { id: "1", title: "A", status: "todo" },
+    { id: "2", title: null, status: "done" },
+  ];
+  const api = fakeService({
+    view: (_name, body) =>
+      body.cursor
+        ? {
+            items: [{ id: "3", title: "C" }],
+            page_info: { has_more: false, next_cursor: null, total: 3 },
+          }
+        : api.calls.view.length === 1
+          ? first.promise
+          : { items: rows, page_info: { has_more: true, next_cursor: "c1", total: 3 } },
+  });
+  const list = h(lib.List, {
+    view: "task.page",
+    params: { project_id: "p1" },
+    columns: [{ field: "title" }, { field: "status", label: "State" }, { field: "label_id" }],
+    sort: [{ field: "status", dir: "asc" }],
+    open: (row: object) => ({ screen: "task", params: { task_id: lib.at(row, "id") } }),
+    rowActions: (row: object) =>
+      h(
+        "span",
+        null,
+        h(lib.Action, { command: "task.touch", label: "Archive" }),
+        h(lib.Link, { label: "Edit", to: { screen: "edit", params: { id: lib.at(row, "id") } } }),
+        h(lib.Form, { command: "project.rename", title: "Rename", fields: [{ input: "name" }] }),
+      ),
+  });
+  const { host, close } = await show(list, api.client);
+  // Waiting: the room of the rows is taken, and the words are for a screen reader.
+  const frame = one(host, ".vui-list");
+  assert.equal(frame.getAttribute("aria-busy"), "true");
+  assert.equal(one(host, ".vui-skeleton").getAttribute("aria-hidden"), "true");
+  assert.deepEqual(
+    [textOf(one(host, '[role="status"]')), one(host, '[role="status"]').getAttribute("class")],
+    ["Loading…", "vui-hidden"],
+  );
+  await act(async () =>
+    first.resolve({ items: rows, page_info: { has_more: true, next_cursor: "c1", total: 3 } }),
+  );
+  assert.equal(frame.getAttribute("aria-busy"), null);
+  assert.equal(host.querySelector(".vui-skeleton"), null);
+  // A view that can count is asked to, and the list says how far the user has come.
+  const status = [{ field: "status", dir: "asc" }];
+  assert.deepEqual(api.asked("task.page"), [
+    { params: { project_id: "p1" }, sort_by: status, count: true },
+  ]);
+  assert.equal(textOf(one(host, ".vui-paging")), "Showing 2 of 3Show more");
+
+  // A column the view can be ordered by says how it is ordered. Another column says nothing.
+  const heads = () => all(host, "th").map((th) => th.getAttribute("aria-sort"));
+  assert.deepEqual(heads(), ["none", "ascending", null, null]);
+  assert.equal(all(host, "th")[2]!.querySelector("button"), null);
+
+  // The buttons of a row say which row they are for. The row is named by its first value.
+  const named = (row: number) =>
+    all(all(one(host, "tbody"), "tr")[row]!, "button, a, summary").map(
+      (b) => b.getAttribute("aria-label") ?? textOf(b),
+    );
+  assert.deepEqual(named(0), ["A", "Archive: A", "Edit: A", "Rename: A"]);
+  assert.deepEqual(named(1), ["Open: Done", "Archive: Done", "Edit: Done", "Rename: Done"]);
+  // What is seen on the button is still its text.
+  assert.equal(textOf(buttonOf(host, "Archive")), "Archive");
+
+  // A click anywhere in the row opens it, and a click on a button of the row does not.
+  const row = all(one(host, "tbody"), "tr")[0]!;
+  await act(async () => void fire(all(row, "td")[1]!, "click"));
+  assert.equal(dom.window.location.hash, "#/task?task_id=1");
+  dom.window.location.hash = "";
+  await press(row, "Archive");
+  assert.deepEqual([dom.window.location.hash, api.calls.command.length], ["", 1]);
+
+  // The next page: the keyboard goes on at the first new row, and the list says where it is.
+  await press(host, "Show more");
+  const third = all(one(host, "tbody"), "tr")[2]!;
+  same(dom.document.activeElement, third);
+  assert.equal(textOf(one(host, ".vui-paging")), "Showing 3 of 3");
+
+  // The user orders by a column: upwards, downwards, and then as the document says again.
+  const title = () => one(all(host, "th")[0]!, "button");
+  const sorted = () => api.asked("task.page").at(-1).sort_by;
+  await act(async () => title().click());
+  await settle();
+  assert.deepEqual(sorted(), [{ field: "title", dir: "asc" }, ...status]);
+  // The list is asked again from its first page.
+  assert.equal(api.asked("task.page").at(-1).cursor, undefined);
+  assert.deepEqual(heads().slice(0, 2), ["ascending", "none"]);
+  await act(async () => title().click());
+  await settle();
+  assert.deepEqual(sorted(), [{ field: "title", dir: "desc" }, ...status]);
+  assert.deepEqual(heads().slice(0, 2), ["descending", "none"]);
+  await act(async () => title().click());
+  await settle();
+  assert.deepEqual(sorted(), status);
+  assert.deepEqual(heads().slice(0, 2), ["none", "ascending"]);
+  await close();
+});
+
+test("the order of a list goes round: upwards, downwards, and the order of the document", () => {
+  const up = nextSort(null, "title");
+  assert.deepEqual(up, { field: "title", dir: "asc" });
+  assert.deepEqual(nextSort(up, "title"), { field: "title", dir: "desc" });
+  assert.equal(nextSort({ field: "title", dir: "desc" }, "title"), null);
+  // Another column starts upwards.
+  assert.deepEqual(nextSort(up, "status"), { field: "status", dir: "asc" });
+  // Only the first field of the order shows in the head of its column.
+  const order = [
+    { field: "status", dir: "desc" as const },
+    { field: "title", dir: "asc" as const },
+  ];
+  assert.deepEqual(
+    ["status", "title", "id"].map((field) => sortState(order, field)),
+    ["descending", "none", "none"],
+  );
+});
+
+test("the question of a confirm keeps the keyboard inside it, and looks like what it asks about", async () => {
+  // Escape answers no. Tab goes round among the answers, and is the browser's own in between.
+  assert.equal(confirmKey("Escape", false, 1, 2), "no");
+  assert.deepEqual(
+    [confirmKey("Tab", false, 1, 2), confirmKey("Tab", true, 0, 2), confirmKey("Tab", false, 0, 2)],
+    [0, 1, null],
+  );
+  assert.equal(confirmKey("Enter", false, 0, 2), null);
+
+  const api = fakeService({});
+  const action = h(lib.Action, {
+    command: "task.touch",
+    label: "Delete",
+    confirm: "Delete this task?",
+    emphasis: "danger",
+  });
+  const { host, close } = await show(action, api.client);
+  await press(host, "Delete");
+  const dialog = one(host, "dialog");
+  // What cannot be taken back looks like it: the question, and the answer that does it.
+  assert.equal(dialog.getAttribute("data-emphasis"), "danger");
+  const [no, yes] = all(dialog, "button");
+  assert.equal(yes!.getAttribute("class"), "vui-button vui-danger");
+  assert.equal(no!.getAttribute("class"), "vui-button vui-normal");
+  // Tab at the last answer goes to the first, and back the other way.
+  yes!.focus();
+  const tab = await act(async () => fire(yes!, "keydown", { key: "Tab", shiftKey: false }));
+  assert.equal(tab.defaultPrevented, true);
+  same(dom.document.activeElement, no);
+  await act(async () => void fire(no!, "keydown", { key: "Tab", shiftKey: true }));
+  same(dom.document.activeElement, yes);
+  // A click in the question changes nothing. A click beside it, or Escape, answers no.
+  await act(async () => void fire(one(dialog, "p"), "click"));
+  assert.ok(host.querySelector("dialog"));
+  await act(async () => void fire(dialog, "click"));
+  assert.equal(host.querySelector("dialog"), null);
+  await press(host, "Delete");
+  await act(async () => void fire(one(host, "dialog"), "keydown", { key: "Escape" }));
+  assert.equal(host.querySelector("dialog"), null);
+  assert.equal(api.calls.command.length, 0);
+  await close();
+});
+
+test("a part of a screen with a title has that title as its name, and a heading at its depth", async () => {
+  const api = fakeService({});
+  const { host, close } = await show(
+    h(
+      "div",
+      null,
+      h(
+        lib.Group,
+        { title: "Outer" },
+        h(lib.Group, { title: "Inner" }, create([{ input: "title" }], { title: "New task" })),
+        h(lib.Group, null, create([{ input: "title" }], { title: "Beside" })),
+      ),
+      h(
+        lib.Tabs,
+        null,
+        h(lib.Tab, { title: "One" }, create([{ input: "title" }], { title: "In a tab" })),
+      ),
+    ),
+    api.client,
+  );
+  const heading = (text: string) => {
+    const found = all(host, "h2, h3, h4, h5, h6").find((h) => textOf(h) === text);
+    if (!found) assert.fail(`No heading "${text}"`);
+    return found;
+  };
+  // A title inside a group with a title is one level below it. A group without one adds none.
+  assert.deepEqual(
+    ["Outer", "Inner", "New task", "Beside", "In a tab"].map((t) => heading(t).localName),
+    ["h2", "h3", "h4", "h3", "h3"],
+  );
+  // A group and a form are named by their titles, so that a screen reader can go to them.
+  const named = (element: FakeElement) => {
+    const id = element.getAttribute("aria-labelledby");
+    return id === null ? "" : textOf(dom.document.getElementById(id));
+  };
+  assert.deepEqual(all(host, "section").map(named), ["Outer", "Inner", "", ""]);
+  assert.deepEqual(all(host, "form").map(named), ["New task", "Beside", "In a tab"]);
+  await close();
+});
+
+test("the look keeps the keyboard in sight, follows light and dark, and fits a narrow screen", () => {
+  /** The declarations of the rule with exactly this selector. */
+  const rule = (selector: string) => {
+    const start = `\n${selector} {\n`;
+    // Not the end of a longer list of selectors.
+    let at = css.indexOf(start);
+    while (at > 0 && css[at - 1] === ",") at = css.indexOf(start, at + 1);
+    if (at < 0) assert.fail(`No rule for ${selector}`);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  /** Everything inside the first block that starts with this line. */
+  const block = (start: string) => {
+    const at = css.indexOf(`\n${start} {\n`);
+    if (at < 0) assert.fail(`No block ${start}`);
+    return css.slice(at, css.indexOf("\n}\n", at));
+  };
+
+  // What the keyboard is at has a ring. The screen that got the keyboard because it is new has
+  // none, and that rule is the stronger one wherever it stands.
+  assert.match(rule(".vui-app :focus-visible"), /outline: 2px solid var\(--vui-focus\)/);
+  assert.match(
+    rule(".vui-app .vui-main:focus,\n.vui-app .vui-main:focus-visible"),
+    /outline: none/,
+  );
+  assert.doesNotMatch(css, /^\.vui-main:focus/m);
+  assert.doesNotMatch(css, /outline: (none|0)[^}]*\}\s*\.vui-app :focus-visible/);
+
+  // The values an application may change. None of the first ones has another name.
+  const values = block(":where(:root)");
+  const colours = ["bg", "surface", "text", "muted", "border", "primary", "on-primary"];
+  colours.push("danger", "on-danger", "warning", "error-bg");
+  for (const name of colours) {
+    // A colour has a light and a dark value, and follows what the user asked their system for.
+    assert.match(values, new RegExp(`--vui-${name}: light-dark\\(#[0-9a-f]{6}, #[0-9a-f]{6}\\);`));
+  }
+  for (const name of [
+    "font",
+    "font-code",
+    "size",
+    "radius",
+    "space",
+    "row",
+    "row-compact",
+    "width",
+  ]) {
+    assert.match(values, new RegExp(`\\n  --vui-${name}: `), name);
+  }
+  assert.match(values, /--vui-scheme: light dark;/);
+  assert.match(rule(".vui-app,\n.vui-toasts"), /color-scheme: var\(--vui-scheme\)/);
+
+  // The screens do not take the height of the window: something above them adds no scroll bar.
+  assert.doesNotMatch(css, /100vh|100dvh/);
+  assert.match(rule(":where(html:has(.vui-app))"), /background: var\(--vui-bg\)/);
+
+  // A long text in a table takes several lines, and a wide table moves inside its own frame.
+  assert.doesNotMatch(rule(".vui-table a"), /nowrap/);
+  assert.match(rule(".vui-table td"), /overflow-wrap: break-word/);
+  assert.match(rule(".vui-scroll"), /overflow-x: auto/);
+  assert.doesNotMatch(rule(".vui-list"), /overflow/);
+
+  // What the pointer is over shows.
+  for (const selector of [
+    ".vui-button:hover:not(:disabled)",
+    ".vui-nav a:hover",
+    ".vui-table tbody tr.vui-opens:hover",
+    ".vui-tabs button:hover",
+  ]) {
+    assert.match(rule(selector), /background: /, selector);
+  }
+
+  // A narrow screen: the menu moves sideways on one line, and a field is as wide as its form.
+  const narrow = css.split("@media (max-width: 640px) {").slice(1).join("\n");
+  assert.match(narrow, /\.vui-nav \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
+  assert.match(narrow, /\.vui-field,\s+\.vui-filters \.vui-field \{[^}]*max-width: none;/);
+  // A finger needs something large enough to hit.
+  assert.match(values, /--vui-target: 44px;/);
+  const coarse = block("@media (pointer: coarse)");
+  assert.match(
+    coarse,
+    /\.vui-button,[^}]*\.vui-field select \{\s+min-height: var\(--vui-target\);/,
+  );
+  // A user who asked for less movement gets none.
+  assert.match(block("@media (prefers-reduced-motion: reduce)"), /animation: none !important/);
 });
