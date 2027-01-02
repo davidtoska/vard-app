@@ -31,11 +31,14 @@ import { appGuide } from "./guide.ts";
 import { CSS_TARGET } from "./react.ts";
 import {
   APPROVE,
+  aboutReview,
   approvedBy,
   type Change,
   type Diff,
   firstVersion,
   isKept,
+  KEPT,
+  KEPT_FILE,
   keepReview,
   newReview,
   REVIEW_FILE,
@@ -289,6 +292,8 @@ function generateFrom(run: Run): number {
     console.error(err.message);
     return 1;
   }
+  // The app in a folder has a review. Who generates from the document alone does not take it away.
+  if (run.afterLanguages || existsSync(join(out, KEPT_FILE))) files.gen[KEPT_FILE] = KEPT;
   // A warning is said once: after the languages, only those that are the generator's own.
   const warnings = run.afterLanguages ? files.own : files.warnings;
   if (!run.beforeScreens) for (const warning of warnings) console.error(`warning: ${warning}`);
@@ -534,6 +539,8 @@ async function flow(args: string[], check: boolean): Promise<number> {
   // What nobody has approved is kept before anything else can fail.
   review = withService(review, await languageDiff(dir), service);
   const kept = isKept(dir, review);
+  const about = aboutReview(dir, review);
+  if (about) console.error(about);
   if (!check) keepReview(dir, review);
   sayWaiting(review.waiting);
   if (check && !kept) {
@@ -642,7 +649,8 @@ async function approve(args: string[]): Promise<number> {
         ...waiting.map((c) => `    ${c.code} ${c.path}\n      ${c.message}`),
       ]
     : waitingText(waiting);
-  console.log(list.join("\n"));
+  const about = aboutReview(dir, review);
+  console.log([...(about ? [about] : []), ...list].join("\n"));
   if (by === undefined) {
     console.log(`\nNothing was approved. When a person has read this and says yes: ${APPROVE}`);
     return 1;

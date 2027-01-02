@@ -175,7 +175,7 @@ The error codes there are, with what each means, are the type \`ErrorCode\` in \
 
 ## Rules
 
-- Never edit \`gen/\`, \`vard.json\`, \`service.ts\`, \`vard-ui.json\` or \`vard-review.json\` by hand.
+- Never edit \`gen/\`, \`vard.json\`, \`service.ts\`, \`vard-ui.json\` or \`vard-review.json\` by hand. Never remove the last one: then nothing counts as approved any more.
 - Who may see and do what is said in the service, and nowhere else. A screen that hides something protects nothing.
 - A screen shows only what a view returns, and runs only a command the service has. When a screen lacks something, add it to the service.
 - Before anyone else uses the app, a person approves its first version: \`npm run approve\` shows what it lets people do. Until then \`gen\` says nothing of it, so that you can build in peace.

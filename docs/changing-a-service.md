@@ -22,7 +22,11 @@ npm run approve                                # shows what waits, and approves 
 npx vard-app approve --by "Kari Nordmann"      # a person has read it, and says yes
 ```
 
-The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, and the service it then had counts as approved.
+The file holds the service as it was approved, and who approved it. A later change that nobody has to approve, such as access that is narrowed, is taken into it by `gen`. So when it is widened back to what was approved once, a person approves that again: people lost the access, and get it. The same goes for a field that was added and then removed: rows may have a value in it. Keep it with the code. An app that is being built for the first time has nothing approved, and `gen` says nothing of this: before anyone else uses it, `npm run approve` shows everything its first version lets people do. An app made before vard-app kept the file gets it with its next `gen`, which says so: the service it then had counts as approved.
+
+A change says the same whether it is made in one `gen` or in several. So a hidden field that is replaced by an open one is `review`, also when the new field came first and the old one went later: the open one may be the same data with a new name.
+
+**When `vard-review.json` is gone** from an app that has had one, nothing counts as approved: `gen` and `check` say so, and everything the service lets people do waits. Get the file back from git, as in `git checkout vard-review.json`, and run `gen` again. When that cannot be done, a person reads and approves all of it with `vard-app approve`. `gen/review-kept.txt` and the history in git are how vard-app knows that there was one.
 
 To see every change between two documents, with `breaking` and `info`:
 

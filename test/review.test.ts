@@ -1,11 +1,14 @@
 // What waits for a person is never lost: not when a run fails, not when a change is made in
 // several steps, and not because nobody read what was printed.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { allow, compile, defineService, diff, entity, f, view } from "vard-spec";
 import { main } from "../src/cli.ts";
+import { approvedBy, type Change, type Diff, withService } from "../src/review.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -168,12 +171,15 @@ test("what waits is kept when the run fails, over several changes, and until it 
 test("an app from before the file was kept loses nothing when it gets a newer vard-app", async () => {
   await withApp(async ({ out, run, read, service }) => {
     await run("gen");
+    // Such an app has neither the file nor what says in gen/ that there is one.
     rmSync(join(out, "vard-review.json"));
+    rmSync(join(out, "gen/review-kept.txt"), { force: true });
     // Nothing is said of what is already there, and everything of what changes from now on.
     assert.equal((await run("check")).status, 1);
     assert.equal(existsSync(join(out, "vard-review.json")), false);
     service(WIDER);
     const { said } = await run("gen");
+    assert.match(said, /from before vard-app kept vard-review\.json/);
     assert.match(said, /ACCESS_WIDENED/);
     assert.doesNotMatch(said, /COMMAND_ADDED/);
     assert.deepEqual(waiting(read("vard-review.json")), ["ACCESS_WIDENED"]);
@@ -266,4 +272,239 @@ test("what is narrowed while something else waits is not lost, and the other sti
     assert.match(said, /CLIENT_ADDED[^\n]*\n *"phone"/);
     assert.match(said, /ROLE_ADDED/);
   });
+});
+
+/** The body of a note as a field that nobody reads over the service, or as one that is open. */
+const SECRET: [string, string] = [
+  "done: f.bool().default(false),",
+  "done: f.bool().default(false),\n    secret: f.string().nullable(),",
+];
+const SHOWN: [string, string] = [
+  "done: f.bool().default(false),",
+  "done: f.bool().default(false),\n    shown: f.string().nullable(),",
+];
+const BOTH: [string, string] = [
+  "done: f.bool().default(false),",
+  "done: f.bool().default(false),\n    secret: f.string().nullable(),\n    shown: f.string().nullable(),",
+];
+const OPEN: [string, string] = [
+  'open: ["version", "title", "text", "done"',
+  'open: ["shown", "version", "title", "text", "done"',
+];
+
+test("a hidden field that is replaced by an open one waits, in one gen or in several", async () => {
+  await withApp(async ({ run, read, service }) => {
+    const replaced =
+      /ACCESS_WIDENED[^\n]*visibility\/open\n *"shown" is new, and is open[^\n]*"secret"/;
+    const approve = () => run("approve", "--by", "Kari Nordmann");
+    service(SECRET);
+    await run("gen");
+    await approve();
+    // In one gen.
+    service(SHOWN, OPEN);
+    assert.match((await run("gen")).said, replaced);
+    const atOnce = waiting(read("vard-review.json"));
+
+    // The new one first, which is nothing to approve, and then the old one goes.
+    service(SECRET);
+    await run("gen");
+    await approve();
+    service(BOTH, OPEN);
+    assert.doesNotMatch((await run("gen")).said, /review:/);
+    service(SHOWN, OPEN);
+    assert.match((await run("gen")).said, replaced);
+    assert.deepEqual(waiting(read("vard-review.json")).sort(), atOnce.sort());
+    // It is kept, and is said again until a person has approved it.
+    const kept = read("vard-review.json");
+    assert.equal((await run("check")).status, 0);
+    assert.match((await run("gen")).said, replaced);
+    assert.equal(read("vard-review.json"), kept);
+    await approve();
+    assert.doesNotMatch((await run("gen")).said, /review:|data:/);
+
+    // A person who has approved the two side by side is not asked when one of them goes.
+    service(BOTH);
+    await run("gen");
+    service(BOTH, OPEN);
+    await run("gen");
+    await approve();
+    service(SHOWN, OPEN);
+    assert.doesNotMatch((await run("gen")).said, /review:/);
+  });
+});
+
+test("a hidden field that nobody approved yet, and that an open one replaces, waits too", async () => {
+  await withApp(async ({ run, service }) => {
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    for (const changes of [[SECRET], [BOTH, OPEN]]) {
+      service(...changes);
+      assert.doesNotMatch((await run("gen")).said, /review:/);
+    }
+    service(SHOWN, OPEN);
+    assert.match((await run("gen")).said, /"shown" is new, and is open[^\n]*"secret"/);
+  });
+});
+
+test("what is taken out and put back as something wider waits", async () => {
+  await withApp(async ({ run, read, service }) => {
+    const clients = (kind: string): [string, string] => [
+      "  clients: {",
+      `  clients: {\n    kiosk: { label: "Kiosk", auth: "session", actor_kind: "${kind}" },`,
+    ];
+    service(clients("user"));
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    service();
+    assert.doesNotMatch((await run("gen")).said, /review:/);
+    service(clients("service"));
+    assert.match((await run("gen")).said, /review:[\s\S]*CHANGED \/clients\/kiosk\/actor_kind/);
+    assert.equal((await run("check")).status, 0);
+    // Taken back to what was approved, it waits no longer.
+    service(clients("user"));
+    assert.doesNotMatch((await run("gen")).said, /review:/);
+    assert.deepEqual(waiting(read("vard-review.json")), []);
+  });
+});
+
+test("a review that is gone approves nothing, and says so", async () => {
+  await withApp(async ({ out, run, read, write, service }) => {
+    await run("gen");
+    await run("approve", "--by", "Kari Nordmann");
+    service(WIDER);
+    await run("gen");
+    const lost = read("vard-review.json");
+    const said = /vard-review\.json was missing, and this app has had one[\s\S]*git checkout/;
+
+    // What waited still waits, with everything else that was approved in the file.
+    rmSync(join(out, "vard-review.json"));
+    const check = await run("check");
+    assert.equal(check.status, 1);
+    assert.match(check.said, said);
+    assert.equal(existsSync(join(out, "vard-review.json")), false);
+    const gen = await run("gen");
+    assert.match(gen.said, said);
+    assert.match(gen.said, /COMMAND_ADDED \/commands\/note\.create/);
+    assert.equal(JSON.parse(read("vard-review.json")).approved, null);
+    assert.equal((await run("check")).status, 0);
+
+    // It is said until the file is back, or a person has approved all of it.
+    assert.match((await run("gen")).said, said);
+    const shown = await run("approve");
+    assert.equal(shown.status, 1);
+    assert.match(shown.said, said);
+    write("vard-review.json", lost);
+    const back = await run("gen");
+    assert.doesNotMatch(back.said, said);
+    assert.match(back.said, /ACCESS_WIDENED/);
+    assert.equal(read("vard-review.json"), lost);
+
+    rmSync(join(out, "vard-review.json"));
+    // Nor is anything approved when gen/ goes with it, or is written from the document alone.
+    rmSync(join(out, "gen"), { recursive: true });
+    assert.match((await run("check")).said, said);
+    await run("gen");
+    rmSync(join(out, "vard-review.json"));
+    assert.equal(
+      await main([
+        "generate",
+        join(out, "vard.json"),
+        "--ui",
+        join(out, "vard-ui.json"),
+        "--check",
+      ]),
+      0,
+    );
+    await main(["generate", join(out, "vard.json"), "--ui", join(out, "vard-ui.json")]);
+    assert.match((await run("gen")).said, said);
+    assert.equal((await run("approve", "--by", "Kari Nordmann")).status, 0);
+    assert.doesNotMatch((await run("gen")).said, /review:|was missing/);
+  });
+});
+
+test("git knows that an app has had a review, also when nothing in the app does", async () => {
+  await withApp(async ({ out, run }) => {
+    const git = (...args: string[]) =>
+      assert.equal(spawnSync("git", args, { cwd: out, stdio: "ignore" }).status, 0, args.join(" "));
+    await run("gen");
+    git("init");
+    git("add", "vard-review.json");
+    git(
+      "-c",
+      "user.name=a",
+      "-c",
+      "user.email=a@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "a",
+    );
+    for (const file of ["vard-review.json", "gen/review-kept.txt"])
+      rmSync(join(out, file), { force: true });
+    assert.match((await run("gen")).said, /vard-review\.json was missing/);
+  });
+});
+
+/** One of the services that the test below goes between. */
+function variant({ row = "owner", fields = {} as Record<string, string>, kind = "", sees = "" }) {
+  const rows = { owner: allow.owner(), all: allow.authenticated() }[row]!;
+  const Note = entity("Note", {
+    fields: {
+      title: f.string(),
+      ...Object.fromEntries(Object.keys(fields).map((name) => [name, f.string().nullable()])),
+    },
+    visibility: {
+      row: rows,
+      open: ["title", ...Object.keys(fields).filter((name) => fields[name] === "open")] as any,
+    },
+  });
+  const web = { label: "Web", auth: "session", actor_kind: "user" } as const;
+  return compile(
+    defineService({
+      service: { id: "small", name: "Small", version: "1.0.0" },
+      clients: {
+        web: { ...web, default_exposed: true },
+        ...(kind ? { kiosk: { ...web, actor_kind: kind as "user" } } : {}),
+      },
+      roles: ["member"],
+      entities: [Note],
+      views: sees
+        ? [view("note.list", { from: Note, clients: sees.split(" ") as any, fields: ["id"] })]
+        : [],
+      commands: [],
+    }),
+  ) as Record<string, any>;
+}
+
+test("whatever steps a change is made in, all that waits in one gen waits", () => {
+  const services = [
+    variant({}),
+    variant({ row: "all" }),
+    variant({ fields: { secret: "hidden" } }),
+    variant({ fields: { secret: "hidden", shown: "open" } }),
+    variant({ fields: { shown: "open" } }),
+    variant({ kind: "user", sees: "web kiosk" }),
+    variant({ kind: "service", sees: "web kiosk" }),
+  ];
+  const names = (review: { waiting: Change[] }) =>
+    review.waiting
+      .filter((c) => c.level === "review")
+      .map((c) => `${c.code} ${c.path} ${/^"[^"]*"/.exec(c.message)?.[0] ?? ""}`);
+  const gen = (review: any, now: object) => withService(review, diff as Diff, now);
+  for (const from of services) {
+    const start = approvedBy(from, "Kari Nordmann");
+    for (const one of services) {
+      for (const two of services) {
+        const between = gen(gen(start, one), two);
+        for (const to of services) {
+          const many = gen(between, to);
+          const missing = names(gen(start, to)).filter((name) => !names(many).includes(name));
+          assert.deepEqual(missing, []);
+          // Another gen of the same service changes nothing.
+          assert.deepEqual(gen(many, to), many);
+        }
+      }
+    }
+  }
 });
