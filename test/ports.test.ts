@@ -1,0 +1,113 @@
+// A port whose answer must be stored, or that is slow: called after the commit, for an event, and
+// the answer is stored by a command that only the application runs.
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import type { StoredEvent } from "../runtime/runtime.ts";
+import { start, typesSay } from "./depot.ts";
+
+const until = async (holds: () => unknown) => {
+  for (let i = 0; i < 500 && !(await holds()); i++) await new Promise((r) => setTimeout(r, 2));
+  assert.ok(await holds(), "it did not happen in time");
+};
+
+/** The application as the guide says it: an event, the port, and a command with the answer. */
+function sender(send: (input: any, files: any) => unknown, db = new DatabaseSync(":memory:")) {
+  const s = start({
+    db,
+    handlers: {
+      "document.add": ({ tx, input }) => ({ document_id: tx.Document.create(input).id }),
+      "document.send": ({ emit, target }) => emit("DocumentSending", { document_id: target.id }),
+      "document.sent": ({ tx, target, input }) => {
+        tx.Document.update(target.id, { reference: input.reference });
+      },
+    },
+    ports: { Mail: { ping: () => ({}), send } },
+    onEvent: async (event: StoredEvent) => {
+      const { document_id } = event.payload;
+      const document = await s.app.system((tx) => tx.Document.get(document_id));
+      const sent = await s.app.ports.Mail.send({ to: "a@example.com", file: document.content.id });
+      const key = `DocumentSending:${event.seq}`;
+      await s.app.run("document.sent", { document_id, reference: sent.reference }, { key });
+    },
+  });
+  const document = () => s.app.system((tx) => tx.Document.find()[0]);
+  const make = () =>
+    s.app.system((tx, files) => {
+      const file = { filename: "a.csv", content_type: "text/csv", content: "a;b" };
+      return tx.Document.create({ name: "Letter", content: files.create(file) });
+    });
+  return { ...s, document, make };
+}
+
+test("a slow port keeps nobody waiting, and its answer is stored when it comes", async () => {
+  let answer = (_reference: string) => {};
+  let content = "";
+  const s = sender(async (input, files) => {
+    content = new TextDecoder().decode(files.read(input.file).content);
+    return { reference: await new Promise<string>((done) => (answer = done)) };
+  });
+  const { id } = await s.make();
+  assert.equal((await s.post("/commands/document.send", { document_id: id })).status, 200);
+  await until(() => content);
+  assert.equal(content, "a;b");
+  // The port has not answered, and the service does.
+  assert.equal((await s.post("/commands/booking.probe")).status, 200);
+  assert.equal((await s.post("/views/document.list")).json.items.length, 1);
+  assert.equal((await s.document()).reference, null);
+  answer("m-1");
+  await until(async () => (await s.document()).reference === "m-1");
+  assert.deepEqual(s.logged, []);
+});
+
+test("an event that is given again after the answer was stored does not change it", async () => {
+  const db = new DatabaseSync(":memory:");
+  let calls = 0;
+  const send = () => ({ reference: `m-${++calls}` });
+  const s = sender(send, db);
+  const { id } = await s.make();
+  await s.post("/commands/document.send", { document_id: id });
+  const waiting = () =>
+    db.prepare(`SELECT COUNT(*) AS "n" FROM "_vard_events" WHERE "delivered_at" IS NULL`).get()!.n;
+  await until(() => waiting() === 0);
+  // The server stopped after the command, and before the event was marked: it is given again.
+  db.exec(`UPDATE "_vard_events" SET "delivered_at" = NULL`);
+  const again = sender(() => ({ reference: "m-1" }), db);
+  again.app.runtime.deliverEvents();
+  await until(() => waiting() === 0);
+  assert.equal((await again.document()).version, 2);
+  assert.equal((await again.document()).reference, "m-1");
+  // With the key, an answer that is another one is refused, and not stored over the first.
+  await assert.rejects(
+    s.app.run("document.sent", { document_id: id, reference: "m-9" }, { key: "DocumentSending:1" }),
+    { code: "IdempotencyKeyReused" },
+  );
+});
+
+test("the port has the types of a call, also in the app that it is made in", () => {
+  const said = typesSay({
+    "src/main.ts": `import { createApp, openDatabase } from "../gen/app.ts";
+import type { Events } from "../gen/types.ts";
+import { authenticate } from "./auth.ts";
+import { ports } from "./ports.ts";
+
+const vard = createApp({
+  db: openDatabase(":memory:"),
+  authenticate,
+  ports,
+  onEvent: async (event) => {
+    if (event.name !== "DocumentSending") return;
+    const { document_id } = event.payload as Events["DocumentSending"];
+    const key = \`DocumentSending:\${event.seq}\`;
+    const document = await vard.system((tx) => tx.Document.get(document_id));
+    if (!document?.content) return;
+    const { reference } = await vard.ports.Mail.send({ to: "a", file: document.content.id });
+    // @ts-expect-error A letter goes to someone.
+    await vard.ports.Mail.send({ file: document.content.id });
+    await vard.run("document.sent", { document_id, reference }, { key });
+  },
+});
+`,
+  });
+  assert.equal(said, "");
+});

@@ -17,6 +17,7 @@ import type {
   Handlers,
   Job,
   MakesFiles,
+  PortCalls,
   Ports,
   ReadsFiles,
   Role,
@@ -31,7 +32,7 @@ export { Problem } from "./runtime/app.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 export type { Schedule } from "./runtime/system.ts";
 
-export interface App extends Omit<RuntimeApp, "system" | "run" | "schedule"> {
+export interface App extends Omit<RuntimeApp, "system" | "run" | "ports" | "schedule"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
   /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
@@ -57,6 +58,11 @@ export interface App extends Omit<RuntimeApp, "system" | "run" | "schedule"> {
       ? [input?: Commands[C]["body"], options?: { key?: string }]
       : [input: Commands[C]["body"], options?: { key?: string }]
   ): Promise<Commands[C]["output"]>;
+  /**
+   * The ports, for `onEvent`: `await vard.ports.Mail.send({ ... })`. No command waits for them
+   * here, so a slow one keeps nobody waiting. Store what it answers with `vard.run`.
+   */
+  ports: PortCalls;
   /**
    * Runs commands with `clients: []` at their times. Call it once, when the server starts. A time
    * is done once, also when several processes have the same database, and one that was missed while
@@ -261,6 +267,7 @@ export function createApp(options: Options): App {
     bodyLimit: core.bodyLimit,
     system: core.system,
     run: core.run as App["run"],
+    ports: core.ports as PortCalls,
     schedule: core.schedule,
     runtime: core.runtime,
   };

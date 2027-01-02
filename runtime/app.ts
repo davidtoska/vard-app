@@ -10,7 +10,7 @@ import {
   outSql,
   policySql,
 } from "./conditions.ts";
-import { isFilename, SIGNATURES, systemFiles } from "./files.ts";
+import { isFilename, SIGNATURES, systemFiles, systemPorts } from "./files.ts";
 import { createRuntime, type Runtime, type RuntimeOptions, storageProblem } from "./runtime.ts";
 import { decodeRow, q, toDb } from "./schema.ts";
 import { type Job, runAsSystem, type Schedule, schedule } from "./system.ts";
@@ -91,6 +91,8 @@ export interface App {
    * client can be run so. It throws a `Problem` when the command is refused, with its `code`.
    */
   run(command: string, input?: unknown, options?: { key?: string }): Promise<any>;
+  /** The ports, for `onEvent`: with the input only. They are called outside every transaction. */
+  ports: Record<string, any>;
   /** Runs such commands at their times. Call it once, when the application starts. */
   schedule(jobs: Job[]): Schedule;
   runtime: Runtime;
@@ -626,6 +628,7 @@ export function createApp(options: AppOptions): App {
     bodyLimit,
     system,
     run: (name, input, { key } = {}) => runAsSystem(rt, now, name, input, key),
+    ports: systemPorts(rt, now),
     schedule: (jobs) => schedule(rt, now, jobs),
     runtime: rt,
   };

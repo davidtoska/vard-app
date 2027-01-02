@@ -87,6 +87,32 @@ A file on a row, and in an input, is only its description or its id. The content
 - \`ctx.files.create({ filename: "march.csv", content_type: "text/csv", content: lines.join("\\n") })\` makes one, such as an export, and gives the id to write to a file field. Put the field in \`writes\`, and in a view: the screens then offer it as a download.
 - A port whose input has an \`f.file(...)\` gets a reader as its second argument: \`async send(input, files) { const file = files.read(input.file); ... }\`.
 
+### Ports: what is outside the service
+
+A command that calls a port holds its transaction open until the port answers. Everyone else waits, and what the port did is not undone when the command then fails. So a port that is slow, that can be down, or whose answer must be stored, is called after the commit:
+
+1. The command that the user runs stores that it is under way, such as \`status: "sending"\`, and emits an event.
+2. \`onEvent\` in \`src/main.ts\` calls the port. No transaction is open, and nobody waits.
+3. A command with \`clients: []\` stores the answer, and another one that it was refused. The screens show the status.
+
+\`\`\`ts
+onEvent: async (event) => {
+  if (event.name !== "InvoiceSending") return;
+  const { invoice_id } = event.payload as Events["InvoiceSending"];
+  const key = \`InvoiceSending:\${event.seq}\`;
+  const invoice = await vard.system((tx) => tx.Invoice.get(invoice_id));
+  if (!invoice || invoice.status !== "sending") return; // it was done the last time
+  const sent = await vard.ports.Invoices.send({ key, number: invoice.number, file: invoice.document.id });
+  if (sent.refused) await vard.run("invoice.refused", { invoice_id, reason: sent.refused }, { key });
+  else await vard.run("invoice.sent", { invoice_id, reference: sent.reference }, { key });
+},
+\`\`\`
+
+- An event is given at least once: again when \`onEvent\` throws, and when the server stopped before it was done. So give the service outside a key that is the same each time, such as the one above, and let it say that it has done that already.
+- Throw only for what may go well later, such as a service that is down: the events after this one wait for it. An answer that will never be yes is stored, as \`invoice.refused\` does. Let the port give it as a part of its output.
+- Give each call a time limit in \`src/ports.ts\`: \`fetch(url, { signal: AbortSignal.timeout(10_000) })\`.
+- A port that is quick, and whose answer the user must have now, can be called in the handler: declare it in \`uses_ports\`. Do every check first, call it last, and after it only store the answer. When it throws, the user is told \`InternalError\`: catch it, and \`return ctx.fail(...)\` with an error the command declares.
+
 ### Work at a time
 
 What no user starts, such as a reminder each morning or a booking that expires, is a command of its own with \`clients: []\`. No request can run it, and \`gen\` says \`EMPTY_CLIENTS\` of it, which is what you want here. Its \`access\` is never asked, so write \`allow.authenticated()\`, and it has no \`ctx.actor.id\`. The application runs it, from \`src/main.ts\`:

@@ -174,6 +174,7 @@ import type {
   Handlers,
   Job,
   MakesFiles,
+  PortCalls,
   Ports,
   ReadsFiles,
   Role,
@@ -188,7 +189,7 @@ export { Problem } from "./runtime/app.ts";
 export type { LogEntry, StoredEvent } from "./runtime/runtime.ts";
 export type { Schedule } from "./runtime/system.ts";
 
-export interface App extends Omit<RuntimeApp, "system" | "run" | "schedule"> {
+export interface App extends Omit<RuntimeApp, "system" | "run" | "ports" | "schedule"> {
   /** The Hono application implementing the vard/1 HTTP protocol. */
   hono: Hono;
   /** Web Standard fetch handler for @hono/node-server, tests, and edge adapters. */
@@ -214,6 +215,11 @@ export interface App extends Omit<RuntimeApp, "system" | "run" | "schedule"> {
       ? [input?: Commands[C]["body"], options?: { key?: string }]
       : [input: Commands[C]["body"], options?: { key?: string }]
   ): Promise<Commands[C]["output"]>;
+  /**
+   * The ports, for \`onEvent\`: \`await vard.ports.Mail.send({ ... })\`. No command waits for them
+   * here, so a slow one keeps nobody waiting. Store what it answers with \`vard.run\`.
+   */
+  ports: PortCalls;
   /**
    * Runs commands with \`clients: []\` at their times. Call it once, when the server starts. A time
    * is done once, also when several processes have the same database, and one that was missed while
@@ -418,6 +424,7 @@ export function createApp(options: Options): App {
     bodyLimit: core.bodyLimit,
     system: core.system,
     run: core.run as App["run"],
+    ports: core.ports as PortCalls,
     schedule: core.schedule,
     runtime: core.runtime,
   };
@@ -994,9 +1001,13 @@ function portsDraft(doc: Doc): string {
   return `import type { Ports } from "../gen/types.ts";
 
 // What the commands call outside the service. This file is yours: vard-app wrote it once.
-// The type says which ports and methods the service has, and what each gets and gives back. A
-// port is called inside the transaction of its command: what it did outside is not undone if the
-// command then fails. Tests give their own, with createTestApp({ ports: { ... } }).
+// The type says which ports and methods the service has, and what each gets and gives back.
+//
+// A command that calls one holds its transaction open until it answers: everyone waits, and what
+// it did outside is not undone if the command then fails. So let an event call it, unless it is
+// quick and the user must have the answer now: see "Ports" in AGENTS.md. Give each call a time
+// limit, such as fetch(url, { signal: AbortSignal.timeout(10_000) }).
+// Tests give their own, with createTestApp({ ports: { ... } }).
 // A file in an input is an id: files.read(input.file) gives its name, its type and its content.
 export const ports: Ports = {
 ${ports.join("\n")}

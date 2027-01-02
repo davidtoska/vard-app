@@ -132,6 +132,7 @@ A command with `clients: []` can be reached by no request, and the application i
 | | |
 |---|---|
 | `vard.run(command, input, { key })` | Runs it once, and gives the output. It throws a `Problem` with a `code` when it is refused. With a `key`, a second call with the same key and input does nothing, and gives the first answer |
+| `vard.ports.<Port>.<method>(input)` | Calls a port outside every transaction, for `onEvent`. Store the answer with `vard.run`, and a key such as the `seq` of the event. "Ports" in the `AGENTS.md` of an app has the whole pattern |
 | `vard.schedule([{ command, everyMinutes: 15 }, { command, at: "06:00", timeZone: "Europe/Oslo" }])` | Runs them at their times. Each time is done once, by one of the processes that share the database, and what was missed while no server ran is done once at the start. The time is kept in `_vard_schedule`, in the same transaction as the work. Returns `{ runDue(), stop() }` |
 
 ## React client & hooks

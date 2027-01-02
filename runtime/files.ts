@@ -139,6 +139,15 @@ export const systemFiles = (rt: Runtime, now: string) => ({
   create: (file: NewFile) => createFile(rt, now, file),
 });
 
+/** The ports for the application itself: after an event, when no command is waiting for them. */
+export const systemPorts = (rt: Runtime, now: () => string): Record<string, any> =>
+  Object.fromEntries(
+    Object.keys(rt.ports).map((port) => [
+      port,
+      callPort(rt, port, (id) => systemFiles(rt, now()).read(id)),
+    ]),
+  );
+
 /**
  * The port as the one who calls it has it: with the input only. The method also gets a reader of
  * the files that its input names, and `read` decides whether the caller itself may read them.
