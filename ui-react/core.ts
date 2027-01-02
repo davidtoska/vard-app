@@ -104,10 +104,22 @@ const WORDS = {
     tooShort: "At least {n} characters.",
     tooSmall: "Must be at least {n}.",
     tooLarge: "Must be at most {n}.",
-    badPattern: "This does not have the form that is needed.",
+    badPattern: "This is not written in the right way.",
+    badPatternLike: "This is not written in the right way. It can look like this: {n}",
+    grouped: "Write the number without a thousands separator, such as {n}.",
+    tooManyDecimals: "Too many decimals. At most {n}.",
+    notDecimal: "This is not a number that fits here. At most {n} decimals, and 18 digits in all.",
+    tooMany: "At most {n} values.",
+    notEmail: "This is not an email address.",
     fileTooLarge: "The file is too large. At most {n}.",
     typed: "{n} of {total} characters",
     cannot: "This cannot be done here: a value is missing.",
+    cannotSee: "This cannot be done here: it needs a value that is not shown to you.",
+    hidden: "Not shown to you",
+    unseen: "There may be a value here that is not shown to you.",
+    inUse: "This is already in use. Change one of the values.",
+    inUseOne: "{names}: this is already in use here. Choose something else.",
+    inUseMore: "{names}: these values are already in use together. Change one of them.",
     close: "Close",
     changedTo: "Changed meanwhile to: {value}",
     changedToo: "This has been changed meanwhile.",
@@ -116,6 +128,11 @@ const WORDS = {
     notAvailable: "Not available",
     noMatch: "Nothing matches.",
     toChoose: "{n} to choose from",
+    /**
+     * What the service says with a code of the standard. It writes `detail` in English, so here
+     * it is shown as it is. An application cannot use these codes for errors of its own.
+     */
+    codes: {} as Record<string, string>,
   },
   nb: {
     waiting: "Laster…",
@@ -155,10 +172,22 @@ const WORDS = {
     tooShort: "Minst {n} tegn.",
     tooSmall: "Må være minst {n}.",
     tooLarge: "Må være høyst {n}.",
-    badPattern: "Dette har ikke den formen som trengs.",
+    badPattern: "Dette er ikke skrevet på riktig måte.",
+    badPatternLike: "Dette er ikke skrevet på riktig måte. Det kan se slik ut: {n}",
+    grouped: "Skriv tallet uten tusenskille, for eksempel {n}.",
+    tooManyDecimals: "For mange desimaler. Høyst {n}.",
+    notDecimal: "Dette er ikke et tall som passer her. Høyst {n} desimaler, og 18 sifre i alt.",
+    tooMany: "Høyst {n} verdier.",
+    notEmail: "Dette er ikke en e-postadresse.",
     fileTooLarge: "Filen er for stor. Høyst {n}.",
     typed: "{n} av {total} tegn",
     cannot: "Dette kan ikke gjøres her: en verdi mangler.",
+    cannotSee: "Dette kan ikke gjøres her: det trengs en verdi som ikke vises for deg.",
+    hidden: "Vises ikke for deg",
+    unseen: "Her kan det være en verdi som ikke vises for deg.",
+    inUse: "Dette er allerede i bruk. Endre en av verdiene.",
+    inUseOne: "{names}: dette er allerede i bruk her. Velg noe annet.",
+    inUseMore: "{names}: disse verdiene er allerede i bruk sammen. Endre en av dem.",
     close: "Lukk",
     changedTo: "Endret i mellomtiden til: {value}",
     changedToo: "Dette er endret i mellomtiden.",
@@ -167,6 +196,22 @@ const WORDS = {
     notAvailable: "Ikke tilgjengelig",
     noMatch: "Ingen treff.",
     toChoose: "{n} å velge mellom",
+    codes: {
+      Forbidden: "Du har ikke tilgang til dette.",
+      ClientNotAllowed: "Dette kan ikke brukes herfra.",
+      NotFound: "Dette finnes ikke, eller du har ikke tilgang til det.",
+      IdempotencyConflict: "Dette er allerede i gang. Vent litt, og prøv igjen.",
+      FileTooLarge: "Filen er for stor.",
+      PayloadTooLarge: "Dette er for stort til å sendes.",
+      InvalidFile: "Denne filen kan ikke brukes her.",
+      InvalidOption: "Et av valgene kan ikke brukes her.",
+      OptionArchived: "Et av valgene kan ikke lenger brukes.",
+      ReferenceViolation: "Dette er fortsatt i bruk, eller det viser til noe som ikke finnes.",
+      ConstraintViolation: "En av verdiene kan ikke lagres slik den er.",
+      InvariantViolation: "Verdiene passer ikke sammen.",
+      ValidationError: "Noen av verdiene er ikke gyldige.",
+      InternalError: "Noe gikk galt i tjenesten.",
+    } as Record<string, string>,
   },
 };
 
@@ -217,14 +262,19 @@ export function pickLanguage(languages: readonly string[], wanted: readonly stri
 
 // --- Rows ---------------------------------------------------------------------------------------
 
-/** The value at a path in a row: `assignee.name`. Nothing on the way gives `null`. */
+/**
+ * The value at a path in a row: `assignee.name`. Nothing on the way gives `null`. A key that is
+ * not there gives `undefined`: the service leaves out what the caller may not read, and that is
+ * not the same as a value that is `null`.
+ */
 export function at(row: unknown, path: string): unknown {
   let value = row;
   for (const part of path.split(".")) {
+    if (value === undefined) return undefined;
     if (value === null || typeof value !== "object") return null;
     value = (value as Row)[part];
   }
-  return value ?? null;
+  return value;
 }
 
 /** What the field at a path in a row of the view is, and the entity that has it. */
@@ -313,7 +363,10 @@ function formatOne(value: unknown, field: FieldMeta, format: Format): string {
       if (typeof value !== "number") return String(value);
       // Three decimals are enough for a number, but never make a small one look like 0.
       const small = value !== 0 && Math.abs(value) < 0.001;
-      const options = small ? { maximumSignificantDigits: 3 } : {};
+      // A whole number has separators from five digits on, as in "12,500", so that a year is
+      // never "2,026". Nothing in the service says which numbers are years.
+      const whole = field.type === "int" ? ({ useGrouping: "min2" } as const) : {};
+      const options = small ? { maximumSignificantDigits: 3 } : whole;
       return new Intl.NumberFormat(format.language, options).format(value);
     }
     case "decimal": {
@@ -438,6 +491,56 @@ function writtenOut(value: number): string {
   return `${sign}${digits.slice(0, point).padEnd(point, "0")}${end ? `.${end}` : ""}`;
 }
 
+/**
+ * What a field for a number holds when the user wrote something else than digits with the decimal
+ * sign of their own language. What it means depends on that language: "1,250" is more than a
+ * thousand in English, and a little more than one in Norwegian. Anything that is only digits is
+ * held as the service writes it, with a point, and is shown with the sign of the language.
+ */
+export interface Written {
+  written: string;
+  language: string;
+}
+
+const isWritten = (state: unknown): state is Written =>
+  typeof state === "object" && state !== null && Object.hasOwn(state, "written");
+
+/** The sign before the decimals of a number in a language: a comma or a point. */
+function decimalSign(language: string): "," | "." {
+  const parts = new Intl.NumberFormat(language).formatToParts(1.5);
+  return parts.find((part) => part.type === "decimal")?.value === "," ? "," : ".";
+}
+
+/** What a field for a number holds after the user wrote a text in it. */
+export function numberState(text: string, language: string): string | Written {
+  const sign = decimalSign(language);
+  const plain = sign === "," ? /^-?\d*(,\d*)?$/ : /^-?\d*(\.\d*)?$/;
+  return plain.test(text) ? text.replace(",", ".") : { written: text, language };
+}
+
+/** What the field shows for what it holds: see `numberState`. */
+export function numberText(state: unknown, language: string): string {
+  if (isWritten(state)) return state.written;
+  return typeof state === "string" ? state.replaceAll(".", decimalSign(language)) : "";
+}
+
+/** A number with a sign between the thousands, whatever the sign is. */
+const GROUPED = /^-?\d{1,3}([.,'’\s])(?:\d{2,3}\1)*\d{3}(?:[.,]\d+)?$/u;
+
+/**
+ * The number the user wrote, with a point before its decimals. Nothing is guessed: a sign that can
+ * stand between the thousands, and is not the decimal sign of the language, is a mistake.
+ */
+function readNumber(text: string, sign: "," | "."): { number: string } | { error: Mistake } {
+  const plain = text.trim();
+  const [, whole, used, decimals] = /^(-?\d+)(?:([.,])(\d+))?$/.exec(plain) ?? [];
+  if (whole === undefined) return { error: GROUPED.test(plain) ? "grouped" : "invalidValue" };
+  if (used !== undefined && used !== sign && GROUPED.test(plain) && !/^-?0/.test(plain)) {
+    return { error: "grouped" };
+  }
+  return { number: decimals === undefined ? whole : `${whole}.${decimals}` };
+}
+
 /** What an input holds while the user fills it in, from a value of the service. */
 export function toState(value: unknown, field: FieldMeta): unknown {
   if (field.array) {
@@ -468,16 +571,134 @@ export type Mistake =
   | "needed"
   | "badPattern"
   | "notChosen"
-  | { limit: "tooLong" | "tooShort" | "tooSmall" | "tooLarge"; n: number | string };
+  | "notEmail"
+  /** A number with a sign between the thousands, or with one that may be that. */
+  | "grouped"
+  /** The caller may not read the value there is, so the form cannot know what to send. */
+  | "unseen"
+  | {
+      limit:
+        | "tooLong"
+        | "tooShort"
+        | "tooSmall"
+        | "tooLarge"
+        | "tooManyDecimals"
+        | "notDecimal"
+        | "tooMany";
+      n: number | string;
+    };
 
 /** A mistake in the words of the renderer, with the limit in the form of the user's language. */
 export function mistakeText(mistake: Mistake, format: Format, field?: FieldMeta): string {
+  if (mistake === "grouped") {
+    const digits = field?.type === "int" ? 0 : (field?.scale ?? 1);
+    const options = { useGrouping: false, minimumFractionDigits: digits };
+    const n = new Intl.NumberFormat(format.language, options).format(digits ? 1234.5 : 1234);
+    return fill(format.words.grouped, { n });
+  }
+  if (mistake === "badPattern") {
+    const n = field && exampleOf(field);
+    return n ? fill(format.words.badPatternLike, { n }) : format.words.badPattern;
+  }
   if (typeof mistake === "string") return format.words[mistake];
-  const number = field && ["int", "float", "decimal"].includes(field.type);
+  const number =
+    field &&
+    ["int", "float", "decimal"].includes(field.type) &&
+    (mistake.limit === "tooSmall" || mistake.limit === "tooLarge");
   const n = number
     ? formatValue(mistake.n, { ...field, array: false }, format)
     : new Intl.NumberFormat(format.language).format(Number(mistake.n));
   return fill(format.words[mistake.limit], { n });
+}
+
+/** The first characters of each kind that an example is made of. */
+const KIND = { d: "1234567890", A: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", a: "abcdefghijklmnopqrstuvwxyz" };
+
+/** The characters that a class such as `[A-Z0-9]` allows, as far as an example needs them. */
+function classOf(inside: string): string | null {
+  const range = /^(?:([A-Z])-([A-Z])|([a-z])-([a-z])|(\d)-(\d)|(\\d))/.exec(inside);
+  if (range) {
+    const [, A, Z, a, z, from, to] = range;
+    if (A && Z) return KIND.A.slice(KIND.A.indexOf(A), KIND.A.indexOf(Z) + 1);
+    if (a && z) return KIND.a.slice(KIND.a.indexOf(a), KIND.a.indexOf(z) + 1);
+    if (from && to) return "0123456789".slice(Number(from), Number(to) + 1);
+    return KIND.d;
+  }
+  return /^[A-Za-z0-9]+$/.test(inside) ? inside : null;
+}
+
+/**
+ * A text that fits the pattern of an input, such as "ABC-1234", so that the user sees what is
+ * asked for. Only for a pattern of plain characters, classes and counts, which is what a code or a
+ * number has. Any other gives `null`, and so does an example that does not fit after all.
+ */
+export function exampleOf(field: FieldMeta): string | null {
+  const pattern = field.constraints?.pattern;
+  if (pattern === undefined) return null;
+  const part =
+    /(\\d|\[(?!\^)[^\]\\]*(?:\\d)?[^\]\\]*\]|\\[-./()+*?[\]{}|]|[^\\()[\]{}|.*+?^$])(?:\{(\d+)(,(\d*))?\}|([*+?]))?/uy;
+  const used: Record<string, number> = {};
+  let text = "";
+  while (part.lastIndex < pattern.length) {
+    const found = part.exec(pattern);
+    if (!found) return null;
+    const [, one = "", least, open, most, sign] = found;
+    let count = 1;
+    if (least !== undefined) count = Number(least);
+    else if (sign === "+") count = 3;
+    else if (sign) count = 0;
+    if (open && count === 0 && most !== "0") count = 1;
+    if (count > 40) return null;
+    const allowed =
+      one === "\\d"
+        ? KIND.d
+        : one.startsWith("[")
+          ? classOf(one.slice(1, -1))
+          : one.startsWith("\\")
+            ? one.slice(1)
+            : one;
+    if (!allowed) return null;
+    const characters = [...allowed];
+    const literal = characters.length === 1;
+    for (let i = 0; i < count; i++) {
+      // The digits go on through the whole example, so that it looks like one.
+      const place = used[allowed] ?? 0;
+      text += characters[literal ? 0 : place % characters.length];
+      used[allowed] = place + 1;
+    }
+  }
+  return text !== "" && outside(text, { ...field, array: false }) === null ? text : null;
+}
+
+/**
+ * A message of the service for one field, as a mistake that the renderer has words for. The
+ * service writes to the one who calls it, in English. A message that is not known is `null`, and
+ * is shown as it is.
+ */
+export function knownMessage(message: string): Mistake | null {
+  if (message === "Is required." || message === "Must not be null.") return "needed";
+  if (message === "Does not match the required pattern.") return "badPattern";
+  if (message === "Must be an email address.") return "notEmail";
+  if (
+    /^Must be (a whole number|a number|true or false|a date, such as .+|a UUID|one of: .+|an RFC 3339 time with a time zone)\.$/.test(
+      message,
+    )
+  ) {
+    return "invalidValue";
+  }
+  const limits = [
+    ["tooShort", /^Must have at least (\d+) characters\.$/],
+    ["tooLong", /^Must have at most (\d+) characters\.$/],
+    ["tooMany", /^Must have at most (\d+) items\.$/],
+    ["notDecimal", /^Must be a decimal number in a text, with at most (\d+) decimals\.$/],
+    ["tooSmall", /^Must be at least (-?\d+(?:\.\d+)?)\.$/],
+    ["tooLarge", /^Must be at most (-?\d+(?:\.\d+)?)\.$/],
+  ] as const;
+  for (const [limit, form] of limits) {
+    const n = form.exec(message)?.[1];
+    if (n !== undefined) return { limit, n };
+  }
+  return null;
 }
 
 /** Compares two decimals as the texts they are, and never as floats: below 0, 0 or above 0. */
@@ -584,29 +805,31 @@ export function fromState(state: unknown, field: FieldMeta): Sent {
   if (isSearch(state)) return state.search.trim() ? { error: "notChosen" } : { empty: true };
   if (field.type === "bool") return typeof state === "boolean" ? { value: state } : { empty: true };
   if (field.type === "file") return state ? { value: (state as Uploaded).file } : { empty: true };
-  const text = typeof state === "string" ? state : "";
+  const text = isWritten(state) ? state.written : typeof state === "string" ? state : "";
   // A field with only spaces in it is empty, for every type but a text.
   if (text === "" || (field.type !== "string" && text.trim() === "")) return { empty: true };
   switch (field.type) {
     case "int":
-    case "float": {
+    case "float":
+    case "decimal": {
       // Digits only: Number() also reads "0x10" and "1e3", and rounds a whole number that is
       // too large to another one.
-      const plain = text.trim().replace(",", ".");
-      const form = field.type === "int" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/;
-      const number = Number(plain);
-      const ok = form.test(plain) && (field.type === "float" || Number.isSafeInteger(number));
+      const read = readNumber(text, isWritten(state) ? decimalSign(state.language) : ".");
+      if ("error" in read) {
+        // A text that no user wrote is only right or wrong.
+        return { error: isWritten(state) ? read.error : "invalidValue" };
+      }
+      const [whole = "", decimals = ""] = read.number.split(".");
+      if (field.type === "decimal") {
+        // Sent as text with its scale, and never as a float.
+        const scale = field.scale ?? 0;
+        if (decimals.length > scale) return { error: { limit: "tooManyDecimals", n: scale } };
+        const plain = whole.replace(/^(-?)0+(?=\d)/, "$1");
+        return { value: scale ? `${plain}.${decimals.padEnd(scale, "0")}` : plain };
+      }
+      const number = Number(read.number);
+      const ok = field.type === "float" || (decimals === "" && Number.isSafeInteger(number));
       return ok ? { value: number } : { error: "invalidValue" };
-    }
-    case "decimal": {
-      // Sent as text with its scale. More digits than the scale are sent as typed, and the
-      // service answers. Anything that is not written with digits is never sent.
-      const plain = text.trim().replace(",", ".");
-      const match = /^(-?\d+)(?:\.(\d+))?$/.exec(plain);
-      if (!match) return { error: "invalidValue" };
-      const scale = field.scale ?? 0;
-      if ((match[2]?.length ?? 0) > scale) return { value: plain };
-      return { value: scale ? `${match[1]}.${(match[2] ?? "").padEnd(scale, "0")}` : match[1] };
     }
     case "timestamp": {
       const date = new Date(text);
@@ -652,14 +875,22 @@ export function textShape(field: FieldMeta, state: unknown, short = false): "lon
     : null;
 }
 
-/** An action or a form with a `null` for an input that does not take `null` cannot be used. */
+/**
+ * An action or a form with a `null` for an input that does not take `null` cannot be used. Neither
+ * can one with a value that the caller may not read: what would be sent is not what there is.
+ */
 export function blocked(
   inputs: Record<string, FieldMeta>,
   values: Record<string, unknown> = {},
 ): boolean {
   return Object.entries(values).some(
-    ([name, value]) => (value === null || value === undefined) && !inputs[name]?.nullable,
+    ([name, value]) => value === undefined || (value === null && !inputs[name]?.nullable),
   );
+}
+
+/** Why an action or a form is `blocked`, in the words of the renderer. */
+export function blockedText(values: Record<string, unknown> = {}, words: Words): string {
+  return Object.values(values).includes(undefined) ? words.cannotSee : words.cannot;
 }
 
 /** What a field of a form started with: the value of the service, and what the input then held. */
@@ -668,6 +899,8 @@ export interface First {
   state: unknown;
   /** Whether the value came from `initial`, and not from the default of the input. */
   initial: boolean;
+  /** The caller may not read the value, so what it is now is not known. */
+  hidden?: boolean;
 }
 
 /**
@@ -677,7 +910,8 @@ export interface First {
 export function firstOf(field: FieldMeta, given: { initial?: unknown }): First {
   const initial = Object.hasOwn(given, "initial");
   const value = (initial ? given.initial : field.default) ?? null;
-  return { value, state: toState(value, field), initial };
+  const hidden = initial && given.initial === undefined;
+  return { value, state: toState(value, field), initial, ...(hidden ? { hidden } : {}) };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -781,6 +1015,12 @@ export function commandBody(
     const from = Object.hasOwn(first, name) ? first[name] : undefined;
     if (untouched(state, field, from)) {
       body[name] = from!.value;
+      continue;
+    }
+    // What is stored is not known here, and the user has not said what it is to be. An empty
+    // field would take away something that nobody has seen.
+    if (from?.hidden && same(state, from.state)) {
+      if (!field.optional && field.default === undefined) errors[name] = "unseen";
       continue;
     }
     const sent = fromState(state, field);
@@ -1015,6 +1255,24 @@ export interface Page {
 
 /** A choice among this few is made in a plain list. Among more, the user can search. */
 export const FEW = 20;
+
+/**
+ * The order of rows to choose from, by what the user reads: numbers and times by their value, and
+ * everything else as the language orders its words.
+ */
+export function byShown(field: FieldMeta | undefined, language: string) {
+  const words = new Intl.Collator(language, { numeric: true });
+  const dated = field?.type === "date" || field?.type === "timestamp";
+  return (a: { value: unknown; label: string }, b: { value: unknown; label: string }): number => {
+    const [x, y] = [a.value, b.value];
+    if (typeof x === "number" && typeof y === "number") return x - y;
+    if (typeof x === "string" && typeof y === "string") {
+      if (field?.type === "decimal") return compareDecimal(x, y);
+      if (dated) return x < y ? -1 : x > y ? 1 : 0;
+    }
+    return words.compare(a.label, b.label);
+  };
+}
 
 /** The rows to choose from that have been read so far. */
 export interface SoFar {
@@ -1268,12 +1526,35 @@ export function fieldErrors(error: unknown): { field: string; message: string }[
   return Array.isArray(errors) ? errors : [];
 }
 
-/** What to tell the user about a failed request: `detail`, never the code or the status. */
-export function errorText(error: unknown, words: Words): string {
+/** The stored fields that a `UniqueConflict` is about. The service names them first in `detail`. */
+export function conflictFields(error: unknown): string[] {
+  if (errorCode(error) !== "UniqueConflict") return [];
+  const named = /^(\w+(?:, \w+)*): /.exec(String(at(error, "message") ?? ""))?.[1];
+  return named ? named.split(", ") : [];
+}
+
+/**
+ * What to tell the user about a failed request: never the code or the status. An error of the
+ * standard is said in the words of the renderer when the language is not the one the service
+ * writes in, and the others with their `detail`. `label` gives the label of a field on the screen.
+ */
+export function errorText(
+  error: unknown,
+  words: Words,
+  label: (field: string) => string | undefined = () => undefined,
+): string {
   const code = errorCode(error);
   if (code === null) return words.noAnswer;
   if (code === "Unauthorized") return words.mustSignIn;
   if (code === "VersionConflict") return words.changed;
+  if (code === "UniqueConflict") {
+    // The name of a stored field says nothing to the user, and neither does one they cannot see.
+    const names = conflictFields(error).flatMap((field) => label(field) ?? []);
+    if (names.length === 0) return words.inUse;
+    const text = names.length === 1 ? words.inUseOne : words.inUseMore;
+    return fill(text, { names: names.join(", ") });
+  }
+  if (Object.hasOwn(words.codes, code)) return words.codes[code]!;
   const detail = at(error, "message");
   return typeof detail === "string" && detail !== "" && detail !== code ? detail : words.failed;
 }

@@ -49,7 +49,11 @@ export const screens: Record<string, ScreenDef> = {
 };
 
 export interface AppProps {
-  /** The client of the service, with the headers that say who is calling. */
+  /**
+   * The client of the service, with the headers that say who is calling. Another client is another
+   * user: what the one before asked for is not told to the next one. Give App a `key` that is
+   * new for each user too, and nothing that was typed or shown is left.
+   */
   client: VardClient;
   /** Lets the user sign in, when the service answers that they must. */
   onSignIn?: () => void;

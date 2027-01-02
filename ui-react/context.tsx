@@ -261,15 +261,24 @@ export function Provider(props: ProviderProps) {
   }, [language]);
 
   // What went well is said in one place that is always there, so that a screen reader reads it.
-  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  // It is said to the one who asked for it, and so is what failed: a new client is someone else.
+  // What was asked for with the client before keeps its own `announce` and `report`, and these
+  // say nothing when the one they belong to is gone.
+  const using = useRef(client);
+  using.current = client;
+  const [notice, setNotice] = useState<{ id: number; text: string; client: UiClient } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const said = useRef(0);
-  const announce = useCallback((text: string | null) => {
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = null;
-    setNotice(text === null ? null : { id: ++said.current, text });
-    if (text !== null) noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
-  }, []);
+  const announce = useCallback(
+    (text: string | null) => {
+      if (using.current !== client) return;
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      noticeTimer.current = null;
+      setNotice(text === null ? null : { id: ++said.current, text, client });
+      if (text !== null) noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+    },
+    [client],
+  );
   useEffect(
     () => () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -279,12 +288,16 @@ export function Provider(props: ProviderProps) {
 
   // What failed where the user no longer is. It is theirs: another one who signs in never sees it.
   const [failures, setFailures] = useState<
-    { id: number; what: string; error: unknown; retry?: () => void }[]
+    { id: number; what: string; error: unknown; retry?: () => void; client: UiClient }[]
   >([]);
-  const report = useCallback((what: string, error: unknown, retry?: () => void) => {
-    const id = ++said.current;
-    setFailures((now) => [...now, { id, what, error, retry }]);
-  }, []);
+  const report = useCallback(
+    (what: string, error: unknown, retry?: () => void) => {
+      if (using.current !== client) return;
+      const id = ++said.current;
+      setFailures((now) => [...now, { id, what, error, retry, client }]);
+    },
+    [client],
+  );
   useEffect(() => () => setFailures([]), [client]);
   const close = (id: number) => {
     setFailures((now) => now.filter((failure) => failure.id !== id));
@@ -387,11 +400,12 @@ export function Provider(props: ProviderProps) {
     onSignIn,
   ]);
 
+  const theirs = (said: { client: UiClient }) => said.client === client;
   return (
     <Context.Provider value={shared}>
       {children}
       <div className="vui-failures" lang={language}>
-        {failures.map(({ id, what, error, retry }) => (
+        {failures.filter(theirs).map(({ id, what, error, retry }) => (
           <div key={id} className="vui-error" role="alert">
             <span>
               {`${what}: ${
@@ -423,7 +437,7 @@ export function Provider(props: ProviderProps) {
         ))}
       </div>
       <div className="vui-toasts" aria-live="polite" aria-atomic="true" lang={language}>
-        {notice && (
+        {notice && theirs(notice) && (
           <p key={notice.id} className="vui-toast">
             <svg className="vui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d={ICONS.check} />
@@ -661,12 +675,19 @@ export interface RowsToChoose {
 /**
  * The rows of a view, for a list the user chooses from. The first ones are read at once, as many
  * as the view gives in one answer, and the rest when they are looked for: every row can be
- * reached, and nobody waits for all of them. Without a view, nothing is asked.
+ * reached, and nobody waits for all of them. Without a view, nothing is asked. `label` is the
+ * field the user reads.
  */
-export function useRowsToChoose(view: string | undefined, params: object = {}): RowsToChoose {
+export function useRowsToChoose(
+  view: string | undefined,
+  params: object = {},
+  label = "",
+): RowsToChoose {
   const { client, meta } = useUi();
   const known = view !== undefined && Object.hasOwn(meta.views, view) ? meta.views[view] : null;
-  const body = JSON.stringify({ params, limit: known?.max_limit ?? 100 });
+  // Not every row is read at once, so the service puts them in order when it can.
+  const sort = known?.sort_by?.includes(label) ? { sort_by: [{ field: label, dir: "asc" }] } : {};
+  const body = JSON.stringify({ params, ...sort, limit: known?.max_limit ?? 100 });
   const key = view === undefined ? null : `view ${view} ${body}`;
   const load = (before: unknown, version: number) =>
     readOn(
@@ -704,6 +725,24 @@ export function useShown() {
   return shown;
 }
 
+/**
+ * A state that belongs to the one who is signed in, such as an error, or a request that waits. It
+ * is `none` for the next one, and what is set by something the one before asked for is dropped.
+ */
+export function useTheirs<T>(none: T): readonly [T, (value: T) => void] {
+  const { client } = useUi();
+  const [held, hold] = useState({ client, value: none });
+  const using = useRef(client);
+  using.current = client;
+  const set = useCallback(
+    (value: T) => {
+      if (using.current === client) hold({ client, value });
+    },
+    [client],
+  );
+  return [held.client === client ? held.value : none, set];
+}
+
 /** What follows a command that went well. A function gets the output, and gives the way. */
 export type After = "stay" | "back" | ((output: Row) => Go | null);
 
@@ -728,11 +767,12 @@ export function useCommand(
   command: string,
   { name, where = name }: { name: string; where?: string },
   after: After = "stay",
-  onStay?: () => void,
+  /** The command went well and the user stays. Not `here`: someone else is signed in by now. */
+  onStay?: (here: boolean) => void,
 ): Running {
   const { client, meta, go, back, refresh, announce, report, words } = useUi();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useTheirs(false);
+  const [error, setError] = useTheirs<unknown>(null);
   const idempotency = meta.commands[command]?.idempotency;
   const keyed = idempotency === "optional" || idempotency === "required";
   // While the request runs, the user cannot send it again.
@@ -748,9 +788,14 @@ export function useCommand(
   const shown = useShown();
   const then = useRef({ after, onStay });
   then.current = { after, onStay };
+  // Who is signed in now, and who sent the last request from here.
+  const using = useRef(client);
+  using.current = client;
+  const asked = useRef(client);
 
   const follow = async (request: Promise<Result> | null): Promise<boolean> => {
     if (!request) return false;
+    asked.current = client;
     setBusy(true);
     setError(null);
     try {
@@ -758,9 +803,14 @@ export function useCommand(
       refresh(result.invalidates);
       announce(`${words.done}: ${name}`);
       if (!shown.current) return true;
+      if (using.current !== client) {
+        // The next one is not moved by it. What was sent is done with, and is not theirs to send.
+        if (asked.current === client) then.current.onStay?.(false);
+        return true;
+      }
       const { after, onStay } = then.current;
       if (after === "back") back();
-      else if (after === "stay") onStay?.();
+      else if (after === "stay") onStay?.(true);
       else {
         const to = after(result.data as Row);
         if (to) go(to);

@@ -148,14 +148,19 @@
   text-decoration: none;
   white-space: nowrap;
 }
+/* What is in the bar takes its colour from the bar, which may have a colour of its own, also the
+   primary one. Then nothing in it can be told by the primary colour. */
 .vui-nav a:hover {
-  background: var(--vui-hover);
+  background: color-mix(in srgb, var(--vui-header-text) 8%, transparent);
   color: var(--vui-header-text);
 }
 .vui-nav a[aria-current="page"] {
-  color: var(--vui-primary);
-  background: color-mix(in srgb, var(--vui-primary) 12%, transparent);
+  color: var(--vui-header-text);
+  background: color-mix(in srgb, var(--vui-header-text) 14%, transparent);
   font-weight: 600;
+}
+.vui-app .vui-header :focus-visible {
+  outline-color: var(--vui-header-text);
 }
 .vui-language {
   padding: 0.3rem 0.5rem;
@@ -488,6 +493,11 @@
   padding: var(--vui-row) 0.6rem;
   border-bottom: 1px solid var(--vui-border);
   vertical-align: middle;
+}
+/* Numbers stand under each other, digit under digit. */
+.vui-table .vui-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 /* A long text takes several lines, and a word longer than the column is broken. */
 .vui-table td {

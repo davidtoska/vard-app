@@ -7,9 +7,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useOptions, useRowsToChoose, useUi } from "./context.tsx";
+import { useOptions, useRowsToChoose, useTheirs, useUi } from "./context.tsx";
 import {
   at,
+  byShown,
   errorCode,
   errorText,
   FEW,
@@ -22,6 +23,8 @@ import {
   lengthOf,
   matchesSearch,
   needsValue,
+  numberState,
+  numberText,
   type Options,
   type Search,
   settled,
@@ -54,12 +57,18 @@ export function Icon({ name }: { name?: string }) {
  * An error, where the request was made. It shows `detail`, and never the code or the status.
  * `small` is an error at a field.
  */
-export function Failure(props: { error: unknown; retry?: () => void; small?: boolean }) {
+export function Failure(props: {
+  error: unknown;
+  retry?: () => void;
+  small?: boolean;
+  /** The label of a stored field on the screen, for an error that is about some of them. */
+  label?: (field: string) => string | undefined;
+}) {
   const ui = useUi();
   const code = errorCode(props.error);
   return (
     <div className={props.small ? "vui-field-error vui-failure" : "vui-error"} role="alert">
-      <span>{errorText(props.error, ui.words)}</span>
+      <span>{errorText(props.error, ui.words, props.label)}</span>
       {code === "Unauthorized" && ui.onSignIn && (
         <button type="button" className={button("normal", true)} onClick={ui.onSignIn}>
           {ui.words.signIn}
@@ -133,17 +142,21 @@ const TYPED: Choices = {
 /** The choices of an input: rows of a view, the active options of a set, or the values of an enum. */
 function useChoices(field: FieldMeta, options: Options | undefined): Choices {
   const ui = useUi();
-  const rows = useRowsToChoose(options?.view, options?.params);
+  const rows = useRowsToChoose(options?.view, options?.params, options?.label);
   const set = useOptions(options ? undefined : field.choice_set);
   if (options) {
     const shown = viewField(ui.meta.views[options.view], options.label)?.field;
-    const choices = rows.rows
+    const all = rows.rows
       .filter((row) => !isNothing(at(row, options.value)))
-      .map((row) => ({
-        value: String(at(row, options.value)),
-        label: formatValue(at(row, options.label), shown, ui),
-      }));
-    return { ...rows, choices };
+      .map((row) => {
+        const value = at(row, options.label);
+        // A row whose name the caller may not read is not one without a name.
+        const label = value === undefined ? ui.words.hidden : formatValue(value, shown, ui);
+        return { id: String(at(row, options.value)), value, label };
+      });
+    // A view has no order of its own. Until every row is read, they are as the service gave them.
+    if (rows.done) all.sort(byShown(shown, ui.language));
+    return { ...rows, choices: all.map(({ id, label }) => ({ value: id, label })) };
   }
   if (field.choice_set) {
     const active = (set.data ?? []).filter((option) => option.active);
@@ -162,7 +175,9 @@ function useChoices(field: FieldMeta, options: Options | undefined): Choices {
 function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...rest }: InputProps) {
   const ui = useUi();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useTheirs<unknown>(null);
+  const using = useRef(ui.client);
+  using.current = ui.client;
   const [refused, setRefused] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const chosen = useRef<File | null>(null);
@@ -189,8 +204,10 @@ function FileInput({ id, field, state, onChange, onBusy, disabled, upload, ...re
     onBusy?.(true);
     setError(null);
     try {
-      onChange(await ui.client.files.upload(upload.command, upload.input, file));
+      const sent = await ui.client.files.upload(upload.command, upload.input, file);
       chosen.current = null;
+      // A file is the one's who uploaded it. Someone else who is signed in by now gets none.
+      if (using.current === ui.client) onChange(sent);
     } catch (failure) {
       setError(failure ?? new Error("failed"));
     } finally {
@@ -308,7 +325,21 @@ function Combobox(props: {
   const [most, setMost] = useState(AT_A_TIME);
   const search = isSearch(state) ? state.search : null;
   const was = String(settled(state) ?? "");
-  const all = (found.choices ?? []).filter((choice) => !taken?.includes(choice.value));
+  // While the list is open, the choices stay where they are, and new ones come after them.
+  const places = useRef<Map<string, number> | null>(null);
+  const given = found.choices ?? [];
+  if (!open) places.current = null;
+  else {
+    places.current ??= new Map();
+    for (const { value } of given) {
+      if (!places.current.has(value)) places.current.set(value, places.current.size);
+    }
+  }
+  const placed = places.current;
+  const ordered = placed
+    ? [...given].sort((a, b) => placed.get(a.value)! - placed.get(b.value)!)
+    : given;
+  const all = ordered.filter((choice) => !taken?.includes(choice.value));
   const chosen = was === "" ? undefined : all.find((choice) => choice.value === was);
   const matching = search?.trim() ? all.filter((c) => matchesSearch(c.label, search)) : all;
   const offered =
@@ -683,6 +714,7 @@ function One(props: InputProps & { found: Choices }) {
       />
     );
   }
+  const number = ["int", "float", "decimal"].includes(field.type);
   const dated = field.type === "date" || field.type === "timestamp";
   const input = dated ? (
     <DateInput {...shared} {...KINDS[field.type]} {...AS_TYPED} state={state} onState={onChange} />
@@ -693,8 +725,9 @@ function One(props: InputProps & { found: Choices }) {
       {...(field.type === "string" ? {} : AS_TYPED)}
       maxLength={field.constraints?.max_len}
       minLength={field.constraints?.min_len}
-      value={text}
-      onChange={(e) => onChange(e.target.value)}
+      // A number has the decimal sign of the language, in the field as everywhere else.
+      value={number ? numberText(state, ui.language) : text}
+      onChange={(e) => onChange(number ? numberState(e.target.value, ui.language) : e.target.value)}
     />
   );
   // Not every browser has a way to empty a date. A date that may be empty gets one here. The

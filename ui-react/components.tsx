@@ -31,6 +31,7 @@ import {
   useRemembered,
   useRows,
   useShown,
+  useTheirs,
   useUi,
 } from "./context.tsx";
 import {
@@ -38,10 +39,12 @@ import {
   afterSave,
   at,
   blocked,
+  blockedText,
   broughtLabel,
   changedUnder,
   commandBody,
   confirmKey,
+  conflictFields,
   errorCode,
   type FieldMeta,
   type Filter,
@@ -56,6 +59,7 @@ import {
   formatValue,
   type Go,
   holdsNothing,
+  knownMessage,
   LONG_TEXT,
   listRequest,
   type Mistake,
@@ -249,13 +253,19 @@ function NoValue() {
   );
 }
 
+/** A value that the service left out: the caller may not read it. It is not said to be empty. */
+function NotShown() {
+  const ui = useUi();
+  return <span className="vui-none">{ui.words.hidden}</span>;
+}
+
 // --- Values -------------------------------------------------------------------------------------
 
 /** A file of a row: its name, and a way to download it when the row has its `id`. */
 function FileValue({ row, path, entity }: { row: Row; path: string; entity?: string }) {
   const ui = useUi();
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useTheirs<unknown>(null);
+  const [busy, setBusy] = useTheirs(false);
   const shown = useShown();
   const filename = String(at(row, `${path}.filename`) ?? "");
   const parts = path.split(".");
@@ -326,6 +336,7 @@ function Value({ meta, row, path }: { meta: ViewMeta | undefined; row: Row; path
   const ui = useUi();
   const found = viewField(meta, path);
   const value = at(row, path);
+  if (value === undefined) return <NotShown />;
   // An empty cell looks like a mistake of the screen. Nothing is shown as a dash.
   if (holdsNothing(value, found?.field)) return <NoValue />;
   if (found?.field.type === "file" && !found.field.array) {
@@ -377,6 +388,12 @@ const PART = {
   cell: { role: "cell" },
 } as const;
 
+/** Whether a column is numbers, which are read by their last digit: they stand under each other. */
+function isNumber(field: FieldMeta | undefined): boolean {
+  if (!field || field.array || field.choice_set) return false;
+  return ["int", "float", "decimal"].includes(field.type);
+}
+
 const SORT_MARK = { ascending: "↑", descending: "↓", none: "↕" } as const;
 
 /** What a row is called: its first value that is a text of its own, and not a file or an option. */
@@ -418,13 +435,18 @@ function Table(props: TableProps) {
         <thead {...PART.group}>
           <tr {...PART.row}>
             {columns.map((column, place) => {
-              const can = sortable.includes(column.field) && props.onSort !== undefined;
+              // Rows are not ordered by what the caller may not read: the button would do nothing.
+              const readable = props.rows.some((row) => at(row, column.field) !== undefined);
+              const can = sortable.includes(column.field) && props.onSort !== undefined && readable;
               const state = sortState(props.sort, column.field);
               return (
                 <th
                   {...PART.head}
                   key={`${place} ${column.field}`}
                   scope="col"
+                  className={
+                    isNumber(viewField(meta, column.field)?.field) ? "vui-number" : undefined
+                  }
                   aria-sort={can ? state : undefined}
                 >
                   {can ? (
@@ -472,7 +494,12 @@ function Table(props: TableProps) {
                   const plain =
                     !holdsNothing(at(row, column.field), field) && field?.type !== "file";
                   return (
-                    <td {...PART.cell} key={`${place} ${column.field}`} data-label={label(column)}>
+                    <td
+                      {...PART.cell}
+                      key={`${place} ${column.field}`}
+                      className={isNumber(field) ? "vui-number" : undefined}
+                      data-label={label(column)}
+                    >
                       {opens && plain ? <a href={address(to)}>{value}</a> : value}
                       {opens && !plain && (
                         <a
@@ -732,7 +759,9 @@ function RelatedRows({
   return (
     <section className="vui-related" aria-labelledby={table.title ? id : undefined}>
       {table.title && <Heading id={id}>{ui.t(table.title)}</Heading>}
-      {rows.length === 0 ? (
+      {found === undefined ? (
+        <p className="vui-empty">{ui.words.hidden}</p>
+      ) : rows.length === 0 ? (
         <p className="vui-empty">{table.empty ? ui.t(table.empty) : ui.words.noRows}</p>
       ) : (
         <Table
@@ -884,21 +913,24 @@ function Confirm({ title, text, emphasis, onYes, onNo }: ConfirmProps) {
 }
 
 /** Why a button cannot be used: a value it needs is missing. Said to a screen reader too. */
-function Stuck({ id }: { id: string }) {
-  const ui = useUi();
+function Stuck({ id, why }: { id: string; why: string }) {
   return (
     <span id={id} className="vui-muted vui-stuck">
-      {ui.words.cannot}
+      {why}
     </span>
   );
 }
 
 /** The error of a command, where the user asked for it. Only a request without an answer is tried again. */
-function CommandFailure({ running, retry }: { running: Running; retry?: () => void }) {
-  if (running.error === null) return null;
-  return (
-    <Failure error={running.error} retry={errorCode(running.error) === null ? retry : undefined} />
-  );
+function CommandFailure(props: {
+  running: Running;
+  retry?: () => void;
+  label?: (field: string) => string | undefined;
+}) {
+  const { error } = props.running;
+  if (error === null) return null;
+  const retry = errorCode(error) === null ? props.retry : undefined;
+  return <Failure error={error} retry={retry} label={props.label} />;
 }
 
 // --- form ---------------------------------------------------------------------------------------
@@ -927,6 +959,8 @@ export interface FormProps {
 
 export function Form(props: FormProps) {
   const ui = useUi();
+  // The fields have ids of `id`, a hyphen and the name of their input. The ids of the form itself
+  // have two hyphens, so that an input may be called "title" too.
   const id = useId();
   const folded = useContext(InRow);
   const known = Object.hasOwn(ui.meta.commands, props.command);
@@ -944,7 +978,9 @@ export function Form(props: FormProps) {
   const sent = useRef<{ body: string; states: Row } | null>(null);
   const [mistakes, setMistakes] = useState<Record<string, Mistake>>({});
   const [uploading, setUploading] = useState(0);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useTheirs(false);
+  // The fields that were changed after the last answer: what it said about them is old.
+  const [mended, setMended] = useState<readonly string[]>([]);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
   const [checked, setChecked] = useState(0);
@@ -956,10 +992,10 @@ export function Form(props: FormProps) {
   const where = inRow(name, row) ?? name;
   // After a command that went well, the form is shown again with its first values, which are those
   // of the row. What the user typed while the command ran was not sent, and stays.
-  const running = useCommand(props.command, { name, where }, props.after, () => {
+  const running = useCommand(props.command, { name, where }, props.after, (here) => {
     const kept = afterSave(typed, sent.current?.states ?? {}, first);
     setTyped(kept);
-    if (Object.keys(kept).length > 0) return;
+    if (Object.keys(kept).length > 0 || !here) return;
     setOpen(false);
     // The form folds, and the keyboard was inside it: it goes to the button that opens it.
     if (folded) summary.current?.focus();
@@ -969,8 +1005,22 @@ export function Form(props: FormProps) {
   const invalid = code === "ValidationError" ? fieldErrors(running.error) : [];
   const shownInputs = new Set(props.fields.map((f) => f.input));
   const others = invalid.filter((e) => !shownInputs.has(e.field));
+  const labelOf = (input: string) => {
+    const field = props.fields.find((f) => f.input === input);
+    return field && (field.label ? ui.t(field.label) : readableName(input));
+  };
+  const said = (message: string, field: FieldMeta) => {
+    const known = knownMessage(message);
+    return known ? mistakeText(known, ui, field) : message;
+  };
+  // A value that was in use is about the fields it names, and is old when one of them is changed.
+  const settledSince = conflictFields(running.error).some((name) => mended.includes(name));
   const messagesOf = (input: string) => {
-    const messages = invalid.filter((e) => e.field === input).map((e) => String(e.message));
+    const messages = mended.includes(input)
+      ? []
+      : invalid
+          .filter((e) => e.field === input)
+          .map((e) => said(String(e.message), fieldOf(input)));
     const mistake = Object.hasOwn(mistakes, input) ? mistakes[input] : undefined;
     return mistake ? [...messages, mistakeText(mistake, ui, fieldOf(input))] : messages;
   };
@@ -996,6 +1046,7 @@ export function Form(props: FormProps) {
       return;
     }
     sent.current = { body: JSON.stringify(body), states };
+    setMended([]);
     void running.send(body);
   };
   // The same request is only tried again while the form still holds it. After a change there is
@@ -1010,6 +1061,7 @@ export function Form(props: FormProps) {
       sent.current = { body: JSON.stringify(body), states };
       // The button of the error goes away, and the keyboard is at it.
       sendButton.current?.focus();
+      setMended([]);
       void running.retry();
     };
   };
@@ -1017,31 +1069,37 @@ export function Form(props: FormProps) {
   // The row is being asked for again, such as after the save before. What the form takes from it
   // is old until the answer is there, so the form is sent then.
   const around = useContext(Around);
-  const [queued, setQueued] = useState(false);
+  // "agreed": the user has answered yes to the question of the form.
+  const [queued, setQueued] = useTheirs<"asked" | "agreed" | null>(null);
   useEffect(() => {
-    if (!queued || around.asking) return;
-    setQueued(false);
+    if (queued === null || around.asking) return;
+    setQueued(null);
     // The row could not be read: the error is above it, and what was typed is still here.
-    if (!around.failed) send();
+    if (!around.failed) send(queued === "agreed");
   }, [queued, around.asking, around.failed]);
   const left = useRef(() => {});
   left.current = () => {
-    if (queued) ui.report(where, { code: "left" });
+    if (queued !== null) ui.report(where, { code: "left" });
   };
   useEffect(() => () => left.current(), []);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (queued || running.busy || uploading > 0 || stuck) return;
+  /** Sends the form when the row it takes its values from is the one the service has. */
+  const sendWhenRead = (agreed: boolean) => {
+    if (queued !== null || running.busy || uploading > 0 || stuck) return;
     if (!around.asking && !around.failed) {
-      send();
+      send(agreed);
       return;
     }
     if (!around.asking) around.retry();
-    setQueued(true);
+    setQueued(agreed ? "agreed" : "asked");
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    sendWhenRead(false);
   };
   /** That the row got another value for a field the user has changed. Saving writes over it. */
   const noteOf = (input: string) => {
     const from = first[input];
+    if (from?.hidden && !Object.hasOwn(typed, input)) return ui.words.unseen;
     if (!from || !changedUnder(typed[input], from)) return undefined;
     const field = fieldOf(input);
     const options = props.fields.find((f) => f.input === input)?.options;
@@ -1056,6 +1114,7 @@ export function Form(props: FormProps) {
   const change = (input: string, state: unknown) => {
     setTyped((now) => typeOver(now, input, state, first[input], running.busy));
     setMistakes(({ [input]: _, ...rest }) => rest);
+    setMended((now) => (now.includes(input) ? now : [...now, input]));
   };
 
   const form = (
@@ -1064,16 +1123,16 @@ export function Form(props: FormProps) {
         className="vui-form"
         onSubmit={submit}
         noValidate
-        aria-busy={running.busy || queued || undefined}
-        aria-labelledby={props.title && !folded ? `${id}-title` : undefined}
+        aria-busy={running.busy || queued !== null || undefined}
+        aria-labelledby={props.title && !folded ? `${id}--title` : undefined}
         aria-label={folded ? where : undefined}
       >
-        {props.title && !folded && <Heading id={`${id}-title`}>{ui.t(props.title)}</Heading>}
+        {props.title && !folded && <Heading id={`${id}--title`}>{ui.t(props.title)}</Heading>}
         {props.fields.map((field) => (
           <Field
             key={field.input}
             id={`${id}-${field.input}`}
-            label={field.label ? ui.t(field.label) : readableName(field.input)}
+            label={labelOf(field.input)!}
             help={field.help ? ui.t(field.help) : undefined}
             errors={messagesOf(field.input)}
             note={noteOf(field.input)}
@@ -1088,11 +1147,13 @@ export function Form(props: FormProps) {
         {others.length > 0 && (
           <ul className="vui-error" role="alert">
             {others.map((e, index) => (
-              <li key={`${index} ${e.field}`}>{String(e.message)}</li>
+              <li key={`${index} ${e.field}`}>{said(String(e.message), fieldOf(e.field))}</li>
             ))}
           </ul>
         )}
-        {code !== "ValidationError" && <CommandFailure running={running} retry={again()} />}
+        {code !== "ValidationError" && !settledSince && (
+          <CommandFailure running={running} retry={again()} label={labelOf} />
+        )}
         {code === "ValidationError" && invalid.length === 0 && <Failure error={running.error} />}
         <button
           type="submit"
@@ -1101,12 +1162,12 @@ export function Form(props: FormProps) {
           // A button that is disabled loses the keyboard. `submit` sends nothing while it is busy.
           disabled={uploading > 0 || stuck}
           aria-disabled={running.busy || undefined}
-          aria-busy={running.busy || queued || undefined}
-          aria-describedby={stuck ? `${id}-stuck` : undefined}
+          aria-busy={running.busy || queued !== null || undefined}
+          aria-describedby={stuck ? `${id}--stuck` : undefined}
         >
           {label}
         </button>
-        {stuck && <Stuck id={`${id}-stuck`} />}
+        {stuck && <Stuck id={`${id}--stuck`} why={blockedText(props.values, ui.words)} />}
       </form>
       {asking && props.confirm && (
         <Confirm
@@ -1116,7 +1177,8 @@ export function Form(props: FormProps) {
           onNo={() => setAsking(false)}
           onYes={() => {
             setAsking(false);
-            send(true);
+            // The row may have been asked for again while the question was open.
+            sendWhenRead(true);
           }}
         />
       )}
@@ -1161,7 +1223,7 @@ export function Action(props: ActionProps) {
   const row = useContext(RowName);
   const known = Object.hasOwn(ui.meta.commands, props.command);
   const inputs = known ? ui.meta.commands[props.command]!.input : {};
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useTheirs(false);
   const main = useRef<HTMLButtonElement>(null);
   const label = ui.t(props.label);
   const where = inRow(label, row);
@@ -1171,6 +1233,7 @@ export function Action(props: ActionProps) {
     void running.send(commandBody(inputs, props.values).body);
   };
   const stuck = blocked(inputs, props.values);
+  const why = blockedText(props.values, ui.words);
   return (
     <span className="vui-action">
       <button
@@ -1183,7 +1246,7 @@ export function Action(props: ActionProps) {
         aria-busy={running.busy || undefined}
         aria-label={inRow(label, row)}
         aria-describedby={stuck ? `${id}-stuck` : undefined}
-        title={stuck ? ui.words.cannot : undefined}
+        title={stuck ? why : undefined}
         onClick={() => {
           if (running.busy) return;
           if (props.confirm) setAsking(true);
@@ -1195,7 +1258,7 @@ export function Action(props: ActionProps) {
       </button>
       {stuck && (
         <span id={`${id}-stuck`} className="vui-hidden">
-          {ui.words.cannot}
+          {why}
         </span>
       )}
       {asking && props.confirm && (
